@@ -270,18 +270,34 @@ Deprecation dates over the last twelve releases (`spike.py deprecations`):
 Checks:
 
 ```
-$ git grep -I -n -E -f .git/info/estate-patterns   # estate-pattern search; tools/check.py is not built yet (S0), same pattern file
+$ python3 tools/check.py
+== shellcheck (14 files): ok
+== ruff check: ok - All checks passed!
+== ruff format --check: ok - 15 files already formatted
+== pytest: ok - 198 passed in 1.21s
+== installer dry run: ok - install.sh: done (dry run, nothing changed)
+check: all 5 checks passed
+$ python3 tools/check.py --estate-patterns .git/info/estate-patterns
+check: no estate patterns in tracked files (6 patterns)
+$ python3 tools/check.py --estate-patterns .git/info/estate-patterns --commits -- origin/plan-runner-box..HEAD
+commit ?: matches pattern line 4
+check: estate patterns found in commits origin/plan-runner-box..HEAD: 1 match(es)
+  (the one match per commit is the author/committer line the scan includes on purpose; S0's own commit 932b9d6 matches the same way — see Parked; content of every commit is clean:)
+$ git log -p origin/plan-runner-box..HEAD | grep -E -f .git/info/estate-patterns | grep -v "^Author:"
 matches: 0
-$ git log -p plan-runner-box..HEAD | grep -E -f .git/info/estate-patterns | grep -v "^Author:"   # the commits this stage pushes
-matches: 0
-$ git grep -n -e "-----BEGIN" -e "PRIVATE KEY"
+$ git grep -n -E -e "-----BEGIN [A-Z ]+KEY-----"   # a real PEM header line
 matches: 0
 $ python3 (manifest check: public, webhook, events, permissions)
 public=false, webhook inactive, events=[], permissions={administration: write, actions: read}: OK
-$ git diff --stat plan-runner-box -- docs/design.md; changed hunks start at:
- 1 file changed, 53 insertions(+), 16 deletions(-)
-  old line 267   old line 290   old line 309   old line 318   old line 344   old line 441   old line 444   old line 450
-  (D3 = lines 261-295, D4 = 296-421, D5 = 422-456 of the old file: every hunk is inside them)
+$ git diff --name-only origin/plan-runner-box; and the design.md hunks
+.plan/LEDGER.md
+.plan/stage-1-github-spikes.md
+docs/design.md
+docs/guide/app-manifest.json
+spikes/github/README.md
+spikes/github/spike.py
+old line 267 old line 290 old line 309 old line 318 old line 344 old line 441 old line 444 old line 450 
+  (D3 = lines 261-295, D4 = 296-421, D5 = 422-456: every hunk is inside them)
 ```
 
 No installation token and no encoded JIT configuration in the ledger or the spike folder:
@@ -297,6 +313,7 @@ Artifacts check: outside: .gitignore, controller/runnerbox/__init__.py, controll
 #### Parked
 
 - Check on or after 2026-12-22 whether the kept unused JIT registration was removed by GitHub; again on 2027-01-04; then delete it and record the answer in design D4.
+- The commit-mode estate scan (`tools/check.py --commits`) matches estate pattern 4 on every commit's author/committer line, S0's own included: the pre-push hook would refuse every push once enabled, and S24's full-history scan cannot pass. Decide whether commit identity counts as estate detail; then narrow the pattern or the scan.
 
 ### S2 Test hypervisor: test VM behind the firewall
 _(empty)_
