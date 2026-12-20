@@ -411,7 +411,34 @@ Artifacts check: match
 - No check covers the controller's runtime Python modules on the workstation or in CI: `tools/check.py` checks for pytest, ruff and shellcheck but not `jwt`/`cryptography`, so a missing `python3-jwt` shows as a test import error, not a named missing tool. Add both to its tool check with the apt hint.
 
 ### S7 Failover command
-_(empty)_
+
+#### Acceptance evidence (2026-12-21, from the stage worktree)
+
+`python3 -m pytest tests/test_failover.py -v`: 9 passed (`--off` with queued-run listing, `--on` with label and default label, dry run, one failing repo, already-unset variable, repo file with comments and duplicates, usage errors, `--off`/`--on` exclusive).
+
+Mock `gh` call log, `--off acme/a acme/b` then `--on acme/a` (queued runs are only listed; cancel and re-run commands are printed, never run):
+
+```
+variable delete CI_RUNNER --repo acme/a
+run list --repo acme/a --status queued --json databaseId,workflowName,headBranch --limit 100
+variable delete CI_RUNNER --repo acme/b
+run list --repo acme/b --status queued --json databaseId,workflowName,headBranch --limit 100
+variable set CI_RUNNER --body runnerbox --repo acme/a
+run list --repo acme/a --status queued --json databaseId,workflowName,headBranch --limit 100
+```
+
+`python3 tools/check.py`, exit 0:
+
+```
+== shellcheck (14 files): ok
+== ruff check: ok - All checks passed!
+== ruff format --check: ok - 19 files already formatted
+== pytest: ok - 240 passed in 4.15s
+== installer dry run: ok - install.sh: done (dry run, nothing changed)
+check: all 5 checks passed
+```
+
+Notes: `failover` removed from the stub list in `tests/test_stubs.py` since it is no longer a stub. `--off` on an already-unset variable counts as ok (404 from `gh`). `--on` takes `--label` (default `runnerbox`); the variable name is `--variable` (default `CI_RUNNER`).
 
 ### S8 Native runner spike §7-S3 on the test VM
 _(empty)_

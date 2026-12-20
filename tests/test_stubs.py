@@ -70,7 +70,6 @@ def test_slot_script_stub(script):
 SUBCOMMAND_STUBS = {
     "doctor": "runnerbox.cmd_doctor",
     "status": "runnerbox.cmd_status",
-    "failover": "runnerbox.cmd_failover",
     "runner-upgrade": "runnerbox.cmd_runner_upgrade",
 }
 
