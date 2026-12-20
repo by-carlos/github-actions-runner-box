@@ -56,6 +56,11 @@ per entry:
 - **What:** `python3 tools/check.py --estate-patterns <file> --commits -- <revs>` scans each commit's author and committer lines on purpose, and pattern line 4 of the local estate-pattern file matches the author identity on every commit in this repository (S0's merged commit 932b9d6 included; content of every commit is clean). Consequences: the tracked pre-push hook (`tools/hooks/pre-push`, opt-in) would refuse every push once enabled, and the full-history scan in the release stage (S24, frozen decision D-24) cannot pass. The operator decides whether the author identity is meant to be an estate detail; then either the pattern is narrowed, or the scan leaves out identity lines and the identity is checked another way.
 - **Why parked:** it changes S0's merged check entry point and a frozen decision's check (D-24), both outside the GitHub spike stage.
 
+### Make the check entry point name missing controller runtime modules
+- **From:** S6 · 2026-12-21
+- **What:** `tools/check.py` checks that pytest, ruff and shellcheck are present, but not the controller's runtime modules `jwt` (`python3-jwt`) and `cryptography` (`python3-cryptography`) from design D4. When one is missing, the run shows a test import error instead of a named missing tool with its apt hint. S6 hit this: `python3-jwt` was not on the workstation and the operator had to install it with sudo mid-stage. Add both modules to the tool check, with the hint `apt install python3-jwt python3-cryptography`.
+- **Why parked:** `tools/check.py` belongs to S0, outside S6's declared artifacts.
+
 ## Proposed issue set
 
 <!-- Written by SF on its clean pass and rewritten from scratch each time; empty
