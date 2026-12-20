@@ -22,7 +22,7 @@ D5 with the findings. The controller client stage (S6), the demand logic
 
 ## Steps
 
-- [ ] With the operator present, create the throwaway test App through the
+- [x] With the operator present, create the throwaway test App through the
   App manifest flow (a browser step, one form and one click). Commit the
   pre-filled manifest as the guide's shipped manifest, with `"public": false`,
   the webhook inactive (`hook_attributes.active: false`), no event
@@ -30,11 +30,11 @@ D5 with the findings. The controller client stage (S6), the demand logic
   outside the repository, as the test-App entry in Frozen decisions says, and
   on the operator's workstation: the spike script and every JIT configuration
   are minted there, and the key is never copied to the test VM.
-- [ ] The operator creates the private test repository holding only a
+- [x] The operator creates the private test repository holding only a
   workflow file and installs the test App on it; this is the repository the
   runner spike (S8) and live verification (S23) reuse, as the test-repos entry
   of Frozen decisions (D-17) says. No name of either goes in a tracked file.
-- [ ] Write a spike script that signs the App's RS256 token, obtains an
+- [x] Write a spike script that signs the App's RS256 token, obtains an
   installation token, lists the installation's repositories and mints a repo
   JIT configuration. Record: the `runner_group_id` a repo uses, whether the
   `self-hosted` label is added automatically, how custom labels behave, and
@@ -42,14 +42,14 @@ D5 with the findings. The controller client stage (S6), the demand logic
   or pastes the encoded JIT configuration or any token: it prints only the
   value's length and a short hash. Every registration it mints is deleted
   after the check, except the one kept for the next step.
-- [ ] Observe whether an unused JIT registration expires on its own. If the
+- [x] Observe whether an unused JIT registration expires on its own. If the
   answer needs more than this session, record the start time and park a dated
   follow-up with the exact check, which also deletes the kept registration.
-- [ ] Query the runner deprecation endpoint and record the response shape and
+- [x] Query the runner deprecation endpoint and record the response shape and
   the update window (§7-S4).
-- [ ] Stop at registration: no job is run here (job pickup is proven in the
+- [x] Stop at registration: no job is run here (job pickup is proven in the
   runner spike, per the Frozen decisions entry).
-- [ ] Amend design D3, D4 and D5 with each finding. If a finding fails the
+- [x] Amend design D3, D4 and D5 with each finding. If a finding fails the
   App approach, record the fallback as a pending frozen decision for the
   operator; never switch silently.
 

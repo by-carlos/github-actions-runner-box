@@ -1,0 +1,17 @@
+{
+  "name": "runner-box",
+  "url": "https://docs.github.com/actions/hosting-your-own-runners",
+  "description": "Mints single-use runner configurations for a runner box. Owner-only; no webhook.",
+  "hook_attributes": {
+    "url": "https://example.invalid/runner-box-webhook-unused",
+    "active": false
+  },
+  "public": false,
+  "default_events": [],
+  "default_permissions": {
+    "administration": "write",
+    "actions": "read"
+  },
+  "request_oauth_on_install": false,
+  "setup_on_update": false
+}

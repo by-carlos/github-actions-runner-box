@@ -15,7 +15,7 @@ protocol, finish protocol).
 | Stage | Status | Verified | Date | Result |
 |---|---|---|---|---|
 | S0 Repo skeleton, strict config parser, check entry point | done | yes | 2026-12-21 | Skeleton, strict config readers, stubs, check entry point and pre-push hook; check passes (198 tests) |
-| S1 GitHub-side spikes §7-S2 and §7-S4 | todo | — | — | — |
+| S1 GitHub-side spikes §7-S2 and §7-S4 | doing | yes | 2026-12-21 | App approach holds; labels explicit; cut-off 63-80d after next release; expiry check parked |
 | S2 Test hypervisor: test VM behind the firewall | todo | — | — | — |
 | S3 Isolation spike §7-S1 on the test VM | todo | — | — | — |
 | S4 OpenWrt spike §7-S5 (fw3 and fw4) | todo | — | — | — |
@@ -183,7 +183,137 @@ Artifacts check: outside: .gitignore, tests/box.env.sample
   change when the decisions are carried out (S25) or in the README stage.
 
 ### S1 GitHub-side spikes §7-S2 and §7-S4
-_(empty)_
+
+#### Answers (one line each)
+
+- **App on a personal account (§7-S2):** works. An App owned by the user account, installed on one selected private repo, mints repo JIT configs (201).
+- **Permissions sufficient (§7-S2):** yes. Administration write and Actions read (GitHub adds Metadata read) cover the JIT call, runner list/get/delete, `actions/runs?status=queued|in_progress`, `rate_limit` and the deprecation endpoint.
+- **Runner group (§7-S2):** `runner_group_id: 1` (the default group); `0` is refused with 404. Reading a runner back returns no group field.
+- **`self-hosted` label (§7-S2):** NOT added automatically. Labels are exactly the ones passed, all of type `read-only`; no OS or architecture label at registration.
+- **Custom labels (§7-S2):** accepted as given; a duplicate runner name on the repo is refused with 409.
+- **Expiry of unused JIT configurations (§7-S2):** open. An unused registration is listed `offline` right after minting; one is kept (minted 2026-12-20T20:44Z) and the check is parked with a date (below).
+- **Update window (§7-S4):** a version has no dates while current; `runtime_deprecates_at` is set 63-80 days after the next release, and appears some days after that release (none yet 11 days after 2.339.0).
+- **Deprecation response shape (§7-S4):** `{runner_version, registration_deprecates_at, runtime_deprecates_at}`, dates ISO 8601 or `null`; `registration_deprecates_at` is `null` for every recent version.
+- **Also found:** installation tokens are 383 characters (stateless `ghs_` format), not 40; the installation's core rate limit is 5000/h.
+
+#### For later stages
+
+- **S6 (GitHub client):** treat the installation token as an opaque string of any length; pass `self-hosted` explicitly; `runner_group_id: 1`; handle 409 on a reused name; the JIT response carries the runner id. Design D4 now says this.
+- **S8 (runner spike):** check whether the runner adds OS and architecture labels once it connects (design D4, Labels). The test repo holds one `workflow_dispatch`-only workflow with `runs-on: [self-hosted, runnerbox]`; edit it as the spike needs. The App key stays on the operator's workstation; the handoff file names where.
+- **S15 (heartbeat):** use the earlier non-null deprecation date; `null` means no cut-off announced (design D5).
+
+#### As built
+
+- `docs/guide/app-manifest.json`: owner-only, webhook inactive, no events, Administration write + Actions read. Its homepage URL is a neutral GitHub docs page: the first draft named the account, the estate-pattern search caught it, and the unpushed commits were rebuilt without it.
+- `spikes/github/spike.py` (stdlib + `openssl`): `form`, `convert`, `check`, `deprecations`, `runner`. State dir outside the repo (`--state-dir` / `RUNNERBOX_SPIKE_DIR`).
+- Gotcha: the manifest redirect puts `?code=...&state=...` in the address bar; pasting more than the code gives 404 on the conversion. `convert` now takes the whole URL at a hidden prompt and checks `state`.
+- Created on the account with the operator's yes: the private test repo and the test App (names only in the local handoff file, D-5 / D-17). No job was run (D-4).
+
+#### Acceptance evidence
+
+Spike run (`spike.py check --repo <owner>/<test repo> --keep`), ids and repo names redacted:
+
+```
+== App and installation ==
+GET /app                           200
+app owner type                     User
+app permissions                    {"actions": "read", "administration": "write", "metadata": "read"}
+app events                         []
+installation target type           User
+installation permissions           {"actions": "read", "administration": "write", "metadata": "read"}
+repository_selection               selected
+installation token                 len=383 sha256=6c7c0b8a886a expires_at=2026-12-20T21:44:24Z
+token permissions                  {"actions": "read", "administration": "write", "metadata": "read"}
+GET /installation/repositories     200
+  repository                       #e1ee88e4 private=True
+rate limit (core)                  limit=5000
+== Polling calls (design D4) ==
+GET runs?status=queued             200 total=0
+GET runs?status=in_progress        200 total=0
+GET actions/runners                200
+== JIT registration (design §7-S2) ==
+mint (custom label only)           201
+  encoded_jit_config               len=4124 sha256=0a41eb4e0630
+  response                         runner #d4735e3a group=1 status=offline ephemeral=None labels=['runnerbox-spike(read-only)']
+  GET runner                       200 runner #d4735e3a group=None status=offline ephemeral=None labels=['runnerbox-spike(read-only)']
+mint (self-hosted + custom)        201
+  encoded_jit_config               len=4124 sha256=01f187b11e08
+  response                         runner #4e074085 group=1 status=offline ephemeral=None labels=['runnerbox-spike(read-only)', 'self-hosted(read-only)']
+  GET runner                       200 runner #4e074085 group=None status=offline ephemeral=None labels=['runnerbox-spike(read-only)', 'self-hosted(read-only)']
+mint duplicate name                409 Already exists - A runner with the name *** already exists.
+mint runner_group_id=0             404 Not Found
+kept for the expiry check          runner #4e074085 minted 2026-12-20T20:44:35Z
+delete                             runner #d4735e3a -> 204
+== Runner deprecation (design §7-S4) ==
+latest actions/runner              2.339.1
+deprecations/2.339.1               200 {"registration_deprecates_at": null, "runner_version": "2.339.1", "runtime_deprecates_at": null}
+deprecations/2.300.0               200 {"registration_deprecates_at": "2026-09-29T00:00:00Z", "runner_version": "2.300.0", "runtime_deprecates_at": "2025-01-15T17:39:44Z"}
+```
+
+Deprecation dates over the last twelve releases (`spike.py deprecations`):
+
+```
+2.339.1                            published=2026-12-16T14:41:58Z prerelease=False registration_deprecates_at=None runtime_deprecates_at=None (200)
+2.339.0                            published=2026-12-10T10:41:57Z prerelease=False registration_deprecates_at=None runtime_deprecates_at=None (200)
+2.338.2                            published=2026-10-26T14:45:12Z prerelease=False registration_deprecates_at=None runtime_deprecates_at=None (200)
+2.338.1                            published=2026-10-22T14:14:46Z prerelease=True registration_deprecates_at=None runtime_deprecates_at=2027-01-04T16:53:28Z (200)
+2.338.0                            published=2026-10-06T13:55:11Z prerelease=False registration_deprecates_at=None runtime_deprecates_at=2027-01-04T16:53:28Z (200)
+2.337.0                            published=2026-08-26T14:33:29Z prerelease=False registration_deprecates_at=None runtime_deprecates_at=2026-12-25T15:32:22Z (200)
+2.336.0                            published=2026-07-20T17:45:55Z prerelease=False registration_deprecates_at=None runtime_deprecates_at=2026-11-05T08:04:55Z (200)
+2.335.1                            published=2026-06-09T01:32:05Z prerelease=False registration_deprecates_at=None runtime_deprecates_at=2026-09-24T15:30:55Z (200)
+2.335.0                            published=2026-06-08T17:08:55Z prerelease=False registration_deprecates_at=None runtime_deprecates_at=2026-08-14T16:59:37Z (200)
+2.334.0                            published=2026-04-21T18:54:03Z prerelease=False registration_deprecates_at=None runtime_deprecates_at=2026-08-10T17:08:55Z (200)
+2.333.1                            published=2026-03-27T17:01:07Z prerelease=False registration_deprecates_at=None runtime_deprecates_at=2026-06-30T15:52:45Z (200)
+2.333.0                            published=2026-03-18T17:30:37Z prerelease=False registration_deprecates_at=None runtime_deprecates_at=2026-05-29T17:27:54Z (200)
+```
+
+Checks:
+
+```
+$ python3 tools/check.py
+== shellcheck (14 files): ok
+== ruff check: ok - All checks passed!
+== ruff format --check: ok - 15 files already formatted
+== pytest: ok - 198 passed in 1.21s
+== installer dry run: ok - install.sh: done (dry run, nothing changed)
+check: all 5 checks passed
+$ python3 tools/check.py --estate-patterns .git/info/estate-patterns
+check: no estate patterns in tracked files (6 patterns)
+$ python3 tools/check.py --estate-patterns .git/info/estate-patterns --commits -- origin/plan-runner-box..HEAD
+commit ?: matches pattern line 4
+check: estate patterns found in commits origin/plan-runner-box..HEAD: 1 match(es)
+  (the one match per commit is the author/committer line the scan includes on purpose; S0's own commit 932b9d6 matches the same way — see Parked; content of every commit is clean:)
+$ git log -p origin/plan-runner-box..HEAD | grep -E -f .git/info/estate-patterns | grep -v "^Author:"
+matches: 0
+$ git grep -n -E -e "-----BEGIN [A-Z ]+KEY-----"   # a real PEM header line
+matches: 0
+$ python3 (manifest check: public, webhook, events, permissions)
+public=false, webhook inactive, events=[], permissions={administration: write, actions: read}: OK
+$ git diff --name-only origin/plan-runner-box; and the design.md hunks
+.plan/LEDGER.md
+.plan/stage-1-github-spikes.md
+docs/design.md
+docs/guide/app-manifest.json
+spikes/github/README.md
+spikes/github/spike.py
+old line 267 old line 290 old line 309 old line 318 old line 344 old line 441 old line 444 old line 450 
+  (D3 = lines 261-295, D4 = 296-421, D5 = 422-456: every hunk is inside them)
+```
+
+No installation token and no encoded JIT configuration in the ledger or the spike folder:
+
+```
+$ grep -rnE "ghs_[A-Za-z0-9_]{10,}|[A-Za-z0-9+/=]{100,}" .plan/LEDGER.md spikes/github/; echo "exit=$?"
+exit=1   (1 = no match)
+```
+
+Actuals: 2026-12-20T20:30:54.729Z → 2026-12-20T20:49:55.446Z · 19 min · tokens in=196 out=66045 cache_read=14885310 cache_write=230628 · subagents=1
+Artifacts check: match
+
+#### Parked
+
+- Check on or after 2026-12-22 whether the kept unused JIT registration was removed by GitHub; again on 2027-01-04; then delete it and record the answer in design D4.
+- The commit-mode estate scan (`tools/check.py --commits`) matches estate pattern 4 on every commit's author/committer line, S0's own included: the pre-push hook would refuse every push once enabled, and S24's full-history scan cannot pass. Decide whether commit identity counts as estate detail; then narrow the pattern or the scan.
 
 ### S2 Test hypervisor: test VM behind the firewall
 _(empty)_
