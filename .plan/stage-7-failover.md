@@ -18,18 +18,18 @@ the box is down and to return to the box afterwards. The operations guide
 
 ## Steps
 
-- [ ] Replace the `failover` stub with the subcommand: `--off` deletes the
+- [x] Replace the `failover` stub with the subcommand: `--off` deletes the
   consumer's runner-selection repository variable on every served repo and
   `--on` sets it, looping `gh variable delete` or `gh variable set`. The
   variable name and its meaning are in design D16.
-- [ ] Take the repo list from an explicit argument or file (the command runs
+- [x] Take the repo list from an explicit argument or file (the command runs
   anywhere `gh` is signed in; it never reads the box's key).
-- [ ] After the variable change, list the queued runs of each repo and print
+- [x] After the variable change, list the queued runs of each repo and print
   the commands to cancel and re-run them, since changing the variable does not
   move runs already queued. Print, do not run them.
-- [ ] Add a dry-run mode, report each repo's result on its own line, and exit
+- [x] Add a dry-run mode, report each repo's result on its own line, and exit
   non-zero if any repo failed.
-- [ ] Test with a mock `gh` on the path, through pytest with subprocess.
+- [x] Test with a mock `gh` on the path, through pytest with subprocess.
 
 <!-- Checkboxes are the resume mechanism: a session that stops mid-stage marks
 the row `doing`, ticks the boxes it finished, and writes a handoff note in the
