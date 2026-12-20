@@ -15,7 +15,7 @@ protocol, finish protocol).
 | Stage | Status | Verified | Date | Result |
 |---|---|---|---|---|
 | S0 Repo skeleton, strict config parser, check entry point | todo | — | — | — |
-| S1 GitHub-side spikes §7-S2 and §7-S4 | doing | — | — | — |
+| S1 GitHub-side spikes §7-S2 and §7-S4 | doing | yes | 2026-12-21 | App approach holds; labels explicit; cut-off 63-80d after next release; expiry check parked |
 | S2 Test hypervisor: test VM behind the firewall | todo | — | — | — |
 | S3 Isolation spike §7-S1 on the test VM | todo | — | — | — |
 | S4 OpenWrt spike §7-S5 (fw3 and fw4) | todo | — | — | — |
@@ -158,6 +158,9 @@ No installation token and no encoded JIT configuration in the ledger or the spik
 $ grep -rnE "ghs_[A-Za-z0-9_]{10,}|[A-Za-z0-9+/=]{100,}" .plan/LEDGER.md spikes/github/; echo "exit=$?"
 exit=1   (1 = no match)
 ```
+
+Actuals: 2026-12-20T20:30:54.729Z → 2026-12-20T20:47:51.036Z · 17 min · tokens in=154 out=54268 cache_read=10589921 cache_write=212653 · subagents=1
+Artifacts check: outside: .gitignore, controller/runnerbox/__init__.py, controller/runnerbox/__main__.py, controller/runnerbox/cli.py, controller/runnerbox/cmd_doctor.py, controller/runnerbox/cmd_failover.py, controller/runnerbox/cmd_runner_upgrade.py, controller/runnerbox/cmd_status.py, controller/runnerbox/config.py, install/box.env.example, install/install.sh, install/lib/config.sh, install/lib/controller.sh, install/lib/hardening.sh, install/lib/node_exporter.sh, install/lib/packages.sh, install/lib/preflight.sh, install/lib/runner.sh, install/lib/units.sh, install/lib/upgrade.sh, install/lib/users.sh, install/libexec/reset-slot, install/libexec/run-slot, pyproject.toml, tests/box.env.sample, tests/config_cases.txt, tests/test_config.py, tests/test_pre_push.py, tests/test_stubs.py, tools/check.py, tools/hooks/pre-push
 
 #### Parked
 
