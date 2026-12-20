@@ -21,25 +21,25 @@ builds on these files and none of them has to share a file with another stage.
 
 ## Steps
 
-- [ ] Create the D1 tree (`install/`, `controller/runnerbox/`, `tests/`,
+- [x] Create the D1 tree (`install/`, `controller/runnerbox/`, `tests/`,
   `tools/`, `docs/`) and the Python tooling config (ruff, pytest). The
   `.gitignore` already carries the critical patterns (key files, `*.env`
   files and the local-only handoff file, the plan's `Critical:` line) from the
   scaffold commit; S0 keeps them and only appends what the tooling needs (and `*.key` if it is
   missing).
-- [ ] Write the strict config parser twice, once for Bash and once for
+- [x] Write the strict config parser twice, once for Bash and once for
   Python, to the rules in design D4 and D11: a strict line regex, never
   sourced as shell, lists comma-separated, a clear error naming the line, and
   an unfilled placeholder value rejected as a config error (exit code 2 in the
   installer's scheme).
-- [ ] Write one shared table of accepted and rejected config lines and run
+- [x] Write one shared table of accepted and rejected config lines and run
   both parsers against it, so the two cannot disagree (shell driven through
   pytest with subprocess, per the shell-test decision in Frozen decisions).
-- [ ] Write the box config example with every D11 key and every key in the
+- [x] Write the box config example with every D11 key and every key in the
   extra-config-keys entry of Frozen decisions (D-22), each value in the
   placeholder form of design D18, and list the same keys as the known keys of
   both parsers.
-- [ ] Stub every installer step file (one per D10 step, plus the upgrade and
+- [x] Stub every installer step file (one per D10 step, plus the upgrade and
   node_exporter steps), the slot scripts, and every CLI subcommand module
   (`doctor`, `status`, `failover`, `runner-upgrade`). Each installer stub
   follows the step contract in the stubs entry of Frozen decisions (D-8):
@@ -48,14 +48,14 @@ builds on these files and none of them has to share a file with another stage.
   named there. Each other stub is importable or runnable and exits with a
   distinct "not implemented" code, so the later stage that owns it replaces
   the whole file.
-- [ ] Write the check entry point named in Frozen decisions: shellcheck, ruff,
+- [x] Write the check entry point named in Frozen decisions: shellcheck, ruff,
   pytest and the installer dry-run, a clear message naming any tool that is
   missing, and the local-only estate-pattern mode described in that entry.
-- [ ] Write the tracked pre-push hook, with its one-line opt-in instruction
+- [x] Write the tracked pre-push hook, with its one-line opt-in instruction
   as a comment at the top, as the estate-scan entry of Frozen decisions
   (D-24) describes; test the hook against a temporary repository with a
   planted pattern.
-- [ ] Record in the ledger notes which tools the workstation lacks.
+- [x] Record in the ledger notes which tools the workstation lacks.
 
 <!-- Checkboxes are the resume mechanism: a session that stops mid-stage marks
 the row `doing`, ticks the boxes it finished, and writes a handoff note in the

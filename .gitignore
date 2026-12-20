@@ -5,4 +5,11 @@ docs/superpowers/
 # Secrets and private estate notes: never committed (plan Critical line).
 *.pem
 *.env
+*.key
 HANDOFF.md
+
+# Python tooling caches.
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
