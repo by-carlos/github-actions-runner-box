@@ -14,7 +14,7 @@ protocol, finish protocol).
 
 | Stage | Status | Verified | Date | Result |
 |---|---|---|---|---|
-| S0 Repo skeleton, strict config parser, check entry point | doing | yes | 2026-12-21 | Skeleton, strict config readers, stubs, check entry point and pre-push hook; check passes (198 tests) |
+| S0 Repo skeleton, strict config parser, check entry point | done | yes | 2026-12-21 | Skeleton, strict config readers, stubs, check entry point and pre-push hook; check passes (198 tests) |
 | S1 GitHub-side spikes §7-S2 and §7-S4 | todo | — | — | — |
 | S2 Test hypervisor: test VM behind the firewall | todo | — | — | — |
 | S3 Isolation spike §7-S1 on the test VM | todo | — | — | — |
