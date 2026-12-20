@@ -20,7 +20,7 @@ protocol, finish protocol).
 | S3 Isolation spike §7-S1 on the test VM | todo | — | — | — |
 | S4 OpenWrt spike §7-S5 (fw3 and fw4) | todo | — | — | — |
 | S5 CI workflow and required-check ruleset | todo | — | — | — |
-| S6 Controller GitHub client | doing | — | — | — |
+| S6 Controller GitHub client | doing | yes | 2026-12-21 | GitHub client: App auth, owner guard before every mint, discovery, JIT mint/delete; 35 tests |
 | S7 Failover command | todo | — | — | — |
 | S8 Native runner spike §7-S3 on the test VM | todo | — | — | — |
 | S9 Controller demand logic and ledger | todo | — | — | — |
@@ -402,6 +402,9 @@ Check entry point, `python3 tools/check.py`, exit 0:
 == installer dry run: ok - install.sh: done (dry run, nothing changed)
 check: all 5 checks passed
 ```
+
+Actuals: 2026-12-20T21:35:00.662Z → 2026-12-20T21:43:52.098Z · 9 min · tokens in=90 out=33279 cache_read=4938757 cache_write=243243 · subagents=0
+Artifacts check: match
 
 #### Parked
 
