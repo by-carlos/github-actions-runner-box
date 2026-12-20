@@ -39,12 +39,6 @@ per entry:
   dropped because <reason>>
 -->
 
-### Update the design document's test-tool references from bats to pytest
-- **From:** S0 · 2026-12-21
-- **What:** `docs/design.md` still names `bats` for shell tests in two places: the proposed tree in D1 ("tests/ shell (bats) and Python (pytest)") and the CI list in D18 ("ShellCheck, `bats`, ruff and pytest"). Plan decision D-6 replaced bats with pytest driving shell through subprocess (bats is not on the workstation, and the run-to-end allow list refuses direct `bash`). Both lines should say pytest + subprocess so a reader of the design does not add bats to CI.
-- **Why parked:** S0 only builds files; the design text belongs to the decision-carry stage (S25) or the README stage, and S0's Artifacts do not include `docs/design.md`.
-- **Went to:**
-
 ## Proposed issue set
 
 <!-- Written by SF on its clean pass and rewritten from scratch each time; empty

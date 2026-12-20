@@ -14,8 +14,8 @@ protocol, finish protocol).
 
 | Stage | Status | Verified | Date | Result |
 |---|---|---|---|---|
-| S0 Repo skeleton, strict config parser, check entry point | done | yes | 2026-12-21 | Skeleton, strict config readers, stubs, check entry point and pre-push hook; check passes (198 tests) |
-| S1 GitHub-side spikes §7-S2 and §7-S4 | todo | — | — | — |
+| S0 Repo skeleton, strict config parser, check entry point | todo | — | — | — |
+| S1 GitHub-side spikes §7-S2 and §7-S4 | doing | — | — | — |
 | S2 Test hypervisor: test VM behind the firewall | todo | — | — | — |
 | S3 Isolation spike §7-S1 on the test VM | todo | — | — | — |
 | S4 OpenWrt spike §7-S5 (fw3 and fw4) | todo | — | — | — |
@@ -48,139 +48,7 @@ As-built notes, acceptance evidence, gotchas, handoff notes, parked work. One
 block per stage; sessions read only the blocks of their `depends` stages.
 
 ### S0 Repo skeleton, strict config parser, check entry point
-
-#### Acceptance evidence (2026-12-21, from the stage worktree)
-
-Check entry point — `python3 tools/check.py`, exit 0:
-
-```
-== shellcheck (14 files): ok
-== ruff check: ok - All checks passed!
-== ruff format --check: ok - 13 files already formatted
-== pytest: ok - 198 passed in 0.82s
-== installer dry run: ok - install.sh: done (dry run, nothing changed)
-check: all 5 checks passed
-```
-
-Shared config table, both readers (`python3 -m pytest -v`, grouped per test):
-
-```
-tests/test_config.py::test_shared_case  {'PASSED': 120}   # 60 table cases x python, bash
-tests/test_config.py::test_case_table_covers_every_kind  {'PASSED': 1}
-tests/test_config.py::test_file_case  {'PASSED': 16}      # 8 file cases x python, bash
-tests/test_config.py::test_retired_key_is_skipped_with_a_warning  {'PASSED': 1}
-tests/test_config.py::test_unreadable_file_is_a_config_error  {'PASSED': 1}
-tests/test_config.py::test_lists_agree  {'PASSED': 6}
-tests/test_config.py::test_both_readers_know_the_same_keys  {'PASSED': 1}
-```
-
-Every D11 and D-22 key in the example, in placeholder form:
-
-```
-tests/test_config.py::test_known_keys_are_design_d11_plus_plan_d22  {'PASSED': 1}
-tests/test_config.py::test_example_holds_every_key_once_as_a_placeholder  {'PASSED': 1}
-tests/test_config.py::test_example_is_refused_until_filled_in  {'PASSED': 2}
-```
-
-Installer stubs with `DRY_RUN=1` and `DRY_RUN=0` (return 20, "skipped: not
-implemented"), and every other stub's "not implemented" code (20):
-
-```
-tests/test_stubs.py::test_every_step_file_is_listed  {'PASSED': 1}
-tests/test_stubs.py::test_installer_step_stub  {'PASSED': 22}   # 11 step functions x DRY_RUN 1, 0
-tests/test_stubs.py::test_slot_script_stub  {'PASSED': 2}
-tests/test_stubs.py::test_subcommand_stub  {'PASSED': 4}
-tests/test_stubs.py::test_runnerbox_command_runs_each_subcommand  {'PASSED': 5}
-tests/test_stubs.py::test_cli_usage_errors  {'PASSED': 1}
-tests/test_stubs.py::test_installer_dry_run_skips_every_stub_step  {'PASSED': 1}
-tests/test_stubs.py::test_installer_usage_and_config_errors_exit_2  {'PASSED': 5}
-```
-
-`git check-ignore -v x.pem x.env x.key HANDOFF.md`:
-
-```
-.gitignore:6:*.pem	x.pem
-.gitignore:7:*.env	x.env
-.gitignore:8:*.key	x.key
-.gitignore:9:HANDOFF.md	HANDOFF.md
-```
-
-Pre-push hook — `ls -l tools/hooks/pre-push`:
-
-```
--rwxr-xr-x 1 carlos carlos 1292 Dec 21 09:37 tools/hooks/pre-push
-```
-
-It calls `python3 "$root/tools/check.py" --estate-patterns "$patterns" --commits -- <revs>`,
-with `$patterns` resolved through `git rev-parse --git-common-dir` so it also
-works from a linked worktree. Hook test (planted pattern blocked, clean push through):
-
-```
-tests/test_pre_push.py::test_hook_is_tracked_executable_and_calls_the_estate_mode  {'PASSED': 1}
-tests/test_pre_push.py::test_clean_push_goes_through  {'PASSED': 1}
-tests/test_pre_push.py::test_push_with_planted_pattern_in_a_file_is_refused  {'PASSED': 1}
-tests/test_pre_push.py::test_pattern_in_a_commit_message_of_a_new_branch_is_refused  {'PASSED': 1}
-tests/test_pre_push.py::test_pattern_removed_later_is_still_refused  {'PASSED': 1}
-tests/test_pre_push.py::test_no_pattern_file_skips_with_a_warning  {'PASSED': 1}
-tests/test_pre_push.py::test_tracked_file_scan  {'PASSED': 1}
-============================= 198 passed in 0.85s ==============================
-```
-
-Estate-pattern mode on the tracked files, against the local pattern file:
-
-```
-$ python3 tools/check.py --estate-patterns .git/info/estate-patterns
-check: no estate patterns in tracked files (6 patterns)
-```
-
-#### As built — contracts later stages rely on
-
-- **Config rules** (both readers, `install/lib/config.sh` and
-  `controller/runnerbox/config.py`; the rules are documented in the Python
-  module): an empty line or a line starting `#` is skipped; a whitespace-only
-  line or an indented comment is a `syntax` error; values allow only
-  `A-Za-z0-9_./:@,+=%?&~#-` (no spaces, quotes, `$`, `\`, non-ASCII), empty
-  allowed; unknown key is an error; `RB_CONFIG_RETIRED_KEYS` / `RETIRED_KEYS`
-  (empty now) hold keys ignored with a warning for one release (design D10);
-  a duplicate key and a file with a NUL byte are errors. Errors print
-  `config error: <path>:<line>: <kind>: <detail>`; the Bash reader returns 2.
-  Bash API: `config_load`, `config_get`, `config_list`, `config_dump`; the
-  array is `RB_CONFIG`. Python API: `load`, `get_list`, `ConfigError`,
-  `KNOWN_KEYS`. A new key goes into both known-key lists and the example, or
-  `test_known_keys_are_design_d11_plus_plan_d22` fails.
-- **Installer entry skeleton** (`install/install.sh`, for S11 to replace):
-  parses `--config`/`--dry-run`, exits 2 on usage or config errors, runs the
-  steps in the order `preflight packages users runner controller hardening
-  node_exporter units` and logs `[step] <name> ok|changed|skipped (not
-  implemented)|fail` per the D-8 contract. It does not call the upgrade hooks.
-- **Stub code:** every stub (steps, slot scripts, CLI subcommands) uses 20.
-- **CLI:** `runnerbox <sub>` dispatches lazily to a module's
-  `main(argv) -> int`: `doctor`, `status`, `failover`, `runner-upgrade` and
-  `daemon` → `runnerbox.daemon`. S12: give `daemon.py` a `main(argv)` and
-  `runnerbox daemon` works with no `cli.py` change; a missing module reports
-  "not implemented" (20).
-- **Sample config:** `tests/box.env.sample` (documentation addresses,
-  example names) feeds the installer dry run in `tools/check.py`; it is
-  outside the declared Artifacts list.
-- **Estate patterns:** one fixed string per line, case-insensitive, `#` and
-  empty lines skipped; hits are reported by location and pattern line
-  number, never the text. `--commits -- --all` covers the full history (S24).
-  Without the local pattern file the hook skips with a warning.
-
-#### Workstation tools
-
-Has: bash, git, python3 3.13, shellcheck 0.10.0, ruff 0.17.8, pytest 8.3.5,
-gitleaks, jq, gh. **Lacks: bats** (expected, D-6), **actionlint** (S5's CI
-workflow lint will run only in CI unless installed), **docker**.
-
-Actuals: 2026-12-20T20:30:31.017Z → 2026-12-20T20:39:16.526Z · 9 min · tokens in=96 out=61476 cache_read=6624631 cache_write=195002 · subagents=0
-Artifacts check: outside: .gitignore, tests/box.env.sample
-
-#### Parked
-
-- Design D1's tree and D18's CI list still name `bats`; plan decision D-6
-  replaced it with pytest + subprocess. The design text needs the same
-  change when the decisions are carried out (S25) or in the README stage.
+_(empty)_
 
 ### S1 GitHub-side spikes §7-S2 and §7-S4
 _(empty)_

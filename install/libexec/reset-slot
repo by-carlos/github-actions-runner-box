@@ -1,7 +1,0 @@
-#!/usr/bin/env bash
-# reset-slot N: wipe and verify slot N before every use, as root (design D4, slot units and files).
-# Stub: not implemented yet; exits 20. The stage that builds the slot units
-# replaces the whole file.
-set -euo pipefail
-echo "reset-slot: not implemented" >&2
-exit 20
