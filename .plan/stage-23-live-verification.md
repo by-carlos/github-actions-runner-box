@@ -37,7 +37,7 @@ refused. This is the evidence the release stage (S24) tags.
 - [ ] Run the reject-set probes as root on the box as well: root is not matched
   by the slot-uid rules, so a pass proves the outside layer on its own. State
   which outside layer this run verifies (the CI segment, D-27); the
-  flat-LAN hypervisor-firewall mode is covered by the provisioner's mocks only. Include the gateway on 22, 80 and 443 and the hypervisor's management
+  flat-LAN layer is documented only and not verified. Include the gateway on 22, 80 and 443 and the hypervisor's management
   port; each must fail.
 - [ ] Reboot the VM, then run root `doctor` again and require every probe to
   pass, which shows the nftables table is loaded at boot before the slots
