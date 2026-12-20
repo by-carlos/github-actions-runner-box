@@ -45,6 +45,17 @@ per entry:
 - **Why parked:** S0 only builds files; the design text belongs to the decision-carry stage (S25) or the README stage, and S0's Artifacts do not include `docs/design.md`.
 - **Went to:**
 
+### Find out whether GitHub removes an unused JIT runner registration on its own
+- **From:** S1 · 2026-12-20
+- **What:** The GitHub spike kept one unused JIT registration on the private test repository (minted 2026-12-20T20:44Z, name prefix `runnerbox-spike-`, labels `self-hosted` and `runnerbox-spike`). Whether GitHub deletes it on its own decides whether the controller's deletion of offline registrations (design D4, "Offline registrations") is the mechanism or only a safety net. Run `python3 spikes/github/spike.py runner` with the state directory the local handoff file names: a 404 means GitHub removed it. Record the answer and the age in design D4, then delete the registration with `spike.py runner --delete` if it is still there.
+- **Why parked:** the answer needs a wait of a day or more, longer than the stage session.
+- **Dated:** 2026-12-22 and again 2027-01-04 · check: `spike.py runner` prints `GET runner 404` · pass: gone by either date (removed on its own; D4 keeps controller deletion as the safety net) · on failure: still listed on 2027-01-04 means no automatic expiry within 15 days; record that in D4 and delete it with `spike.py runner --delete`.
+
+### Decide whether commit author identity counts as an estate detail in the history scan
+- **From:** S1 · 2026-12-20
+- **What:** `python3 tools/check.py --estate-patterns <file> --commits -- <revs>` scans each commit's author and committer lines on purpose, and pattern line 4 of the local estate-pattern file matches the author identity on every commit in this repository (S0's merged commit 932b9d6 included; content of every commit is clean). Consequences: the tracked pre-push hook (`tools/hooks/pre-push`, opt-in) would refuse every push once enabled, and the full-history scan in the release stage (S24, frozen decision D-24) cannot pass. The operator decides whether the author identity is meant to be an estate detail; then either the pattern is narrowed, or the scan leaves out identity lines and the identity is checked another way.
+- **Why parked:** it changes S0's merged check entry point and a frozen decision's check (D-24), both outside the GitHub spike stage.
+
 ## Proposed issue set
 
 <!-- Written by SF on its clean pass and rewritten from scratch each time; empty
