@@ -35,6 +35,9 @@ the `status` command (S18) read what this stage produces.
   from the reason-to-anchor table in Frozen decisions (D-10), never mapped
   here. Log every failed ping at warning level and record the last ping's
   result and time for the status file.
+- [ ] While the outside-layer flag exists (path in the box-paths entry,
+  D-21; written by the root probe timer, S18), send the fail reason
+  `outside-layer-open` (design D15, D-10).
 - [ ] Status file: write a secret-free status JSON atomically each cycle (slot
   states, last poll, quota, key fingerprint and file age, runner version and
   deprecation dates, the last heartbeat ping's result and time, and whether the

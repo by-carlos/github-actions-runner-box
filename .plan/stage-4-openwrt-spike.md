@@ -23,8 +23,10 @@ answer. The OpenWrt CI-segment script (S10) consumes it.
   one release that uses fw3 and one that uses fw4. Attach both only to a new
   internal-only bridge that has no physical port, so neither can reach the real
   LAN, and set a root password on each before any network interface is up.
-- [ ] Write a candidate `uci batch` for the CI segment: interface, DHCP pool,
-  a zone with input rejected except DHCP and DNS, forward to WAN only, and a
+- [ ] Start from the candidate CI-segment batch S2 applied to the real fw3
+  router (design D8 layer 1): interface with IPv6 off, DHCP pool handing out a
+  public resolver, a zone of family `any` with input rejected except DHCP,
+  forward to WAN only with a CI → WAN reject for the reject set, and a
   trusted-to-CI rule for SSH and optionally the metrics ports.
 - [ ] Apply the same batch to both and dump the effective firewall rules of
   each.

@@ -99,7 +99,7 @@ the LAN, not the GitHub credential, not the next job, not a concurrent job.
 | Box OS for v1: Ubuntu 24.04 LTS | **Setting** | Debian 13 follows in a later release (D9). |
 | Python for the controller | **Decided** by the owner 2026-12-19 | |
 | Controller lives inside the box | **Decided** by the owner 2026-12-19 | Self-contained and portable. |
-| Dedicated CI network segment recommended, hypervisor firewall on a flat LAN the minimum | **Decided** by the owner 2026-12-18 | D8 tightens what "minimum" must block. |
+| Minimum: the box's own rules plus one outside layer — a CI network segment (recommended) or, on a flat LAN, the hypervisor firewall — proven by root probes | **Decided** by the owner 2026-12-18, amended 2026-12-21 | D8 says what each layer must block. |
 
 ## 4. Architecture
 
@@ -126,8 +126,8 @@ flowchart LR
   R1 -- "job traffic" --> API
   RST -. "wipe and verify slot before next job" .-> S1
   RST -.-> S2
-  ROUTER[router firewall zone<br/>WAN only + trusted → SSH] --- SEG
-  HV[hypervisor firewall<br/>reject private ranges, IPv6] --- BOX
+  ROUTER[router firewall zone<br/>WAN only, private ranges rejected<br/>trusted → SSH and metrics] --- SEG
+  HV["flat LAN only: hypervisor firewall<br/>instead of the segment"] -.- BOX
 ```
 
 How one job flows:
@@ -537,16 +537,46 @@ Image caching:
 
 ### D8. Network hardening
 
-Three independent layers. The first two are outside the box, so a job can't
-see them; the third holds because jobs are not root on the box.
+The box needs **layer 3 (inside the box) plus exactly one layer outside the
+guest**: layer 1 where the network can segment, layer 2 where it can't. The
+outside layer is what still holds when a job gets root in the VM through a
+kernel exploit; layer 3 is what holds when the outside layer is
+misconfigured. A root probe set (below) proves the outside layer, whichever
+it is. *Amended 2026-12-21 by the owner: the hypervisor firewall is no longer
+the minimum. On a segment it only repeated the router's rules, and switching
+on Proxmox's datacenter firewall puts every guest and the host's own services
+at risk for no extra stop.*
 
-1. **Router**: a dedicated CI VLAN and firewall zone — forward to WAN only,
-   input limited to DHCP and DNS, plus one rule trusted → CI on TCP 22.
-   *Decided 2026-12-18.*
-2. **Hypervisor firewall** on the guest NIC: drop all IPv6; drop outbound
-   IPv4 to the reject set below except the gateway's DNS; IP and MAC filter
-   on; inbound only SSH, and the metrics ports (D15) when enabled, from the
-   trusted CIDR. Set by the provisioner.
+1. **Router segment** (recommended): a dedicated CI VLAN and firewall zone.
+   - Forward to WAN only, **with a CI → WAN reject for the reject set**:
+     "WAN only" alone still reaches private addresses beyond the router (the
+     ONT or modem admin page, an upstream router, CGNAT neighbours).
+   - Input: DHCP only. DHCP hands out a public resolver, so a job gets no map
+     of the LAN's names and can't register a hostname in the router's DNS.
+   - IPv6 off on the CI device, and the zone's family is `any`, so the
+     router's link-local address is covered too.
+   - Trusted → CI on TCP 22 and, when enabled, the metrics ports (D15).
+
+   Tag the VLAN only on the hypervisor's switch port. Never turn on VLAN
+   filtering for the whole LAN bridge to get it: that touches every wired and
+   Wi-Fi client. On Proxmox, a `tag` on the VM's NIC, on a bridge that is not
+   VLAN-aware, makes Proxmox create a per-VLAN bridge and leaves the main
+   bridge alone (*verified*: admin guide, network chapter; `PVE/Network.pm`).
+   That per-VLAN bridge gives the hypervisor an interface on the CI VLAN that
+   still accepts IPv4, so the hypervisor needs **strict reverse-path
+   filtering** (`net.ipv4.conf.all.rp_filter=1`). Otherwise a rooted guest can
+   put packets straight into the host, one hop away, with no router in the
+   path. *Decided 2026-12-18; amended 2026-12-21.*
+2. **Hypervisor NIC firewall** (flat LAN only), on the guest NIC: drop all
+   IPv6; drop outbound IPv4 to the reject set below; IP and MAC filter on;
+   inbound only SSH, and the metrics ports (D15) when enabled, from the
+   trusted CIDR. Written by the provisioner when the hypervisor's firewall is
+   on (D12). On Proxmox it is inert until the datacenter firewall is on.
+   Before switching that on: turn the host's own rules off first
+   (`host.fw` `enable: 0`), or the datacenter default drops every host
+   service except management. Also check every guest that already has
+   `firewall=1`, because the switch also turns on bridge filtering for their
+   traffic. Optional on a segment, where it duplicates layer 1.
 3. **nftables inside the box, matched on the slot users' uids** (`meta
    skuid`) — slot traffic to the reject set is refused, and so is slot traffic
    to the box's own addresses and `127.0.0.0/8` except the DNS stub. The
@@ -563,18 +593,42 @@ see them; the third holds because jobs are not root on the box.
 known (`ROUTER_WAN_IP`, so a job can't reach the router's admin interface via
 its WAN side on a flat LAN).
 
-**IPv6 is off** in v1 at the NIC (layer 2) and in the box (sysctl), and
-`doctor` fails on any global IPv6 address or route: the private-range rules
-don't cover a LAN's IPv6 prefix.
+**IPv6 is off** in v1 in the box (sysctl) and in the outside layer (on the
+CI device for layer 1, at the NIC for layer 2). `doctor` fails on any global
+IPv6 address or route: the private-range rules don't cover a LAN's IPv6
+prefix.
 
 The handoff once rejected a firewall inside the guest because jobs had root
 via Docker; with rootless slots that reason no longer holds, so layer 3 is
-back — but **never the only layer**: the minimum deployment is a hypervisor
-firewall with the full reject set.
+back — but **never the only layer**: the minimum deployment is layer 3 plus
+layer 1 or layer 2, proven by the root probes.
 
-`doctor`'s negative probes, run from a slot: the gateway's LAN address, the
-router's public address on 22/80/443, another slot's published port, the
-controller's files, any global IPv6 route — each must fail.
+**Negative probes.** `doctor` runs them twice:
+
+- **as a slot user**, which proves layer 3;
+- **as root on the box**, which layer 3's uid rules don't match, so only the
+  outside layer can stop them.
+
+Each probe must fail:
+
+- the gateway's LAN address;
+- the router's public address on 22/80/443;
+- **a trusted-side `host:port` known to be listening**
+  (`PROBE_TRUSTED_TARGET`, required): a probe to an address where nothing
+  listens fails whatever the firewall does, so only a listening target
+  proves the forward path is closed;
+- the hypervisor's address, reached on-link through the box's own
+  interface;
+- a private address beyond the WAN;
+- another slot's published port;
+- the controller's files;
+- any global IPv6 route.
+
+A failed root probe fails `doctor`, and the provisioner exits non-zero on it
+(D12). A root-run timer repeats the root probes, and a failure stops
+hand-outs and sends the heartbeat's `outside-layer-open` fail ping (D15). A
+router reset, a firmware upgrade or a debugging rule is then caught within
+hours, not at the next install.
 
 ### D9. Box operating system
 
@@ -650,7 +704,8 @@ Box config keys: `GITHUB_APP_ID`, `GITHUB_APP_KEY_FILE`, `GITHUB_OWNER`,
 `REPO_ALLOWLIST`, `RUNNER_LABELS`, `SLOTS`, `SLOTS_MAX`,
 `MAX_SLOTS_PER_REPO`, `SLOT_MEMORY_MAX`, `SLOT_DISK_GB`, `SLOT_DISK_SHARED`,
 `JOB_TIMEOUT_HOURS`, `IDLE_TIMEOUT`, `POLL_INTERVAL`, `DNS_RESOLVER`,
-`ROUTER_WAN_IP`, `TRUSTED_SSH_CIDR`, `ADMIN_USER`, `ADMIN_SSH_KEYS_FILE`,
+`ROUTER_WAN_IP`, `TRUSTED_SSH_CIDR`, `PROBE_TRUSTED_TARGET` (required, D8),
+`ADMIN_USER`, `ADMIN_SSH_KEYS_FILE`,
 `HEARTBEAT_URL` (required), `METRICS_LISTEN`, `NODE_EXPORTER`.
 
 Estate values live in the consumer's own repository, never here.
@@ -671,7 +726,19 @@ Estate values live in the consumer's own repository, never here.
 drive (user, SSH key, static address), NIC on `bridge`/`tag` with
 `firewall=1`, a second disk for the slot filesystem → firewall file (D8 layer
 2) → boot → copy the release, box config and key over SSH → run the installer
-→ print `doctor`.
+→ run `doctor`, and exit non-zero if any root probe gets through (D8).
+
+**Outside layer, derived rather than configured** (amended 2026-12-21):
+
+- **Hypervisor firewall on.** The provisioner writes the VM's firewall file
+  when the hypervisor's datacenter firewall is enabled.
+- **Hypervisor firewall off.** It writes no firewall file and leaves the
+  outside layer to the segment.
+- **Never.** It never switches the datacenter firewall on.
+
+Either way, the root probes decide whether the install passes. The preflight
+reads `net.ipv4.conf.all.rp_filter` and refuses when the NIC has a `tag` and
+reverse-path filtering is not strict (D8 layer 1).
 
 **No LXC provisioner** (D2): an LXC would need host-side idmap changes and
 would put the hypervisor's kernel one bug away from every job.
@@ -680,15 +747,19 @@ The provisioner excludes the VM from backups (it holds no state worth
 restoring: restore = re-provision and re-install the key) and shreds its
 staged copy of the key.
 
-The **VLAN-aware bridge change** on the host is not done by any provisioner:
-it can cut every guest off the network, so it is a documented, separately
-confirmed step with a rollback.
+The provisioner never changes the host's bridges. A VLAN tag on the VM's NIC
+needs no bridge change (D8 layer 1). If a host does need a **VLAN-aware
+bridge** for its own reasons, that can cut every guest off the network, so
+it is a documented, separately confirmed step with a rollback. So is the
+`rp_filter` setting.
 
 ### D13. OpenWrt CI segment (`network/openwrt/`)
 
 1. **A UCI script that prints a `uci batch` (dry-run by default) and applies
-   it with `--apply`**: interface, DHCP pool, firewall zone (input REJECT
-   except DHCP/DNS, forward to WAN only), trusted → CI rules for SSH and,
+   it with `--apply`**: interface (IPv6 off on the device), DHCP pool
+   handing out a public resolver (`CI_DNS`), firewall zone of family `any`
+   (input REJECT except DHCP, forward to WAN only, plus a CI → WAN reject
+   for the D8 reject set), trusted → CI rules for SSH and,
    optionally, the metrics ports (`METRICS_PORTS`); BusyBox ash
    compatible — *recommended*. UCI firewall syntax is the same on fw3
    (iptables) and fw4 (nftables) (*assumed — spike S5*). Both matter: the
@@ -698,7 +769,11 @@ confirmed step with a rollback.
 
 Switch-port and VLAN mapping differ by hardware (DSA `bridge-vlan` vs
 `swconfig`), so the VLAN device is an **input**, with a documented step per
-family, never guessed.
+family, never guessed. On DSA the documented first choice is a VLAN device
+on the one port the hypervisor uses (for example `lanN.<id>`), which leaves
+the LAN bridge's VLAN filtering off. Whether a given switch driver passes
+tagged frames that way is checked live, with a rollback over another path to
+the router (*assumed* until tried).
 
 ### D14. Access to the box
 
@@ -710,6 +785,12 @@ family, never guessed.
    cloud servers have a provider console for root work.
 3. **Tailscale or any tunnel on the box** — rejected: a path from an
    untrusted box into the trusted network that jobs could use.
+
+SSH to the box is made **without agent forwarding** (`ForwardAgent no`; some
+editors' remote-SSH modes forward the agent by default, *assumed*). A job
+that gets root in the VM could otherwise sign with the admin's keys while a
+session is open, and push to the admin's repositories. No network layer can
+stop that. The docs say so, and the threat model lists it.
 
 So the admin needs nothing privileged, the controller writes a secret-free
 `/run/runnerbox/status.json` (slot states, last poll, quota, key fingerprint,
@@ -731,7 +812,8 @@ younger than `QUEUE_ALERT_MINUTES` (default 15).
 - **Heartbeat (required)**: `HEARTBEAT_URL`, a dead-man's-switch service
   pinged over the internet egress the box already has. Healthy → success ping.
   Unhealthy → fail ping with a reason: `credential-rejected`, `rate-limited`,
-  `no-usable-slots`, `queue-stuck`, `runner-cutoff-soon`, `disk-low`. GitHub
+  `no-usable-slots`, `queue-stuck`, `runner-cutoff-soon`, `disk-low`,
+  `outside-layer-open` (a scheduled root probe got through, D8). GitHub
   outage → `degraded` (no fail). The fail ping carries the link to the
   matching section of `docs/operations.md`. Silence (box dead) is what the
   service alerts on.
@@ -825,7 +907,9 @@ Full version in `docs/threat-model.md`.
 | Threat | Actor → path | Stopped by | Residual |
 |---|---|---|---|
 | Read the App key | malicious job → file system | key `runnerbox` 0400 in a 0750 dir; job runs as `rbslotN` | kernel or setuid exploit |
-| Reach the LAN, the router, the hypervisor's management | malicious job → network | router zone, hypervisor firewall, box nftables; IPv6 off | the router zone **and** the hypervisor firewall both misconfigured |
+| Reach the LAN, the router, the hypervisor's management | malicious job → network | one outside layer (router zone, or the hypervisor firewall on a flat LAN), box nftables, strict reverse-path filtering on the hypervisor; IPv6 off; root probes on a timer | the outside layer misconfigured **and** the job root in the VM, until the next probe run |
+| Use the admin's SSH keys | job with root in the VM → a forwarded SSH agent | agent forwarding off for SSH to the box (D14) | an admin who turns it on |
+| Reach services that trust the home's public address | malicious job → internet | — (egress allowlist is a non-goal) | any outside service that allowlists the network's public IP trusts jobs too |
 | Persist into the next job and take its JIT config | malicious job → cron, at, SSH to localhost, processes under subordinate ids | slot users denied cron/at/SSH; reset kills by uid and subordinate range, verifies, quarantines on failure | kernel exploit |
 | Read or tamper with a concurrent job | malicious job → `/proc`, loopback ports, abstract sockets, IPC, files | per-slot user, netns, `/proc` hiding, private IPC/tmp, 0700 homes | kernel exploit |
 | Poison an image another job uses | malicious job → local image store | Docker data wiped per job; no shared cache in v1 | upstream registry compromise |
@@ -841,8 +925,8 @@ Full version in `docs/threat-model.md`.
 ## 7. Spikes (before the build)
 
 Each is small and throwaway, and its outcome changes the design. **No spike
-runs a job until the box sits behind layer 2 or 3 of D8 with the reject set
-in place.** Steps that need root on the hypervisor, the router or a browser
+runs a job until the box sits behind an outside layer of D8 (layer 1 or
+layer 2) with the reject set in place.** Steps that need root on the hypervisor, the router or a browser
 (App creation) are agent-guided with the owner's explicit yes each time.
 
 | Spike | Question | If it fails |
@@ -858,8 +942,8 @@ in place.** Steps that need root on the hypervisor, the router or a browser
 More than ten sessions, so it runs as a **staged rollout** on one integration
 branch `feat/<slug>` off `main`. Order, so protection never trails exposure:
 
-1. Spikes S2, S4 (no box needed), then a test box behind the hypervisor
-   firewall (D8 layer 2), then S1, S3, S5.
+1. Spikes S2, S4 (no box needed), then a test box behind an outside layer
+   (D8 layer 1 or 2), then S1, S3, S5.
 2. Installer core with the nftables layer and `doctor`'s negative probes.
 3. Controller, first increment already including the private/fork refusal,
    the ledger and the heartbeat.

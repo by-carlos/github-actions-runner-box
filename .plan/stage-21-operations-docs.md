@@ -37,7 +37,9 @@ live verification (S23) follows the install guide as written.
 - [ ] `CHANGELOG.md` (Keep a Changelog) with the v0.1.0 entry, written here so
   it is in the tree before the live verification builds the tarball it ships
   in; the release stage (S24) only tags and compares checksums.
-- [ ] `docs/guide/install.md`: provisioner, router segment, the trusted-side
+- [ ] `docs/guide/install.md`: provisioner, the outside layer (router segment
+  recommended, hypervisor firewall on a flat LAN, the hypervisor's
+  `rp_filter`, SSH without agent forwarding, D8 and D14), the trusted-side
   scraper settings (with the sample and label limits), and what each consumer
   repo changes (the `runs-on` expression, the repository variable, timeouts,
   SHA pinning, Dependabot behaviour), all with placeholder values.

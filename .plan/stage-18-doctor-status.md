@@ -37,6 +37,17 @@ the live verification (S23) requires every negative probe to pass.
   namespace and inside the rootlesskit namespace started with the network
   flags from `run-slot --print-net-flags` (S14), so the probes take the path a
   job takes. Release the hold in every exit path.
+- [ ] Root probes for the outside layer (design D8, D-27): run as root in the
+  box's own namespace, which the slot-uid rules don't match, against the
+  reject set, the router's LAN and public addresses, the listening
+  trusted-side target in `PROBE_TRUSTED_TARGET` (a required key of design
+  D11; S0 is done, so this stage adds it to both parsers' known-key lists and
+  the box config example, D-27), the hypervisor reached on-link through the
+  box's interface, and a private address beyond the WAN; each must fail, and
+  any success fails `doctor`.
+- [ ] A root-run systemd timer repeats the root probes (a few times a day);
+  on a failure it writes the outside-layer flag (D-21), which stops hand-outs
+  (S12) and sends `outside-layer-open` (S15); a later clean run removes it.
 - [ ] Print each probe's result and, for any failure, the anchor of the
   operations section that applies, taken from the reason-to-anchor table in
   Frozen decisions (D-10).

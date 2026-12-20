@@ -29,22 +29,24 @@ verification (S23) runs it.
   sized from the box config's slot count and per-slot disk size.
 - [ ] Read the same box config as the installer for everything it must size,
   so the two cannot disagree.
-- [ ] Write the VM's firewall file to design D8 layer 2: firewall enabled in
-  the file's options (`enable: 1`), IPv6 dropped, the full reject set dropped
-  except the gateway's DNS scoped to port 53 (UDP and TCP) only, IP and MAC
-  filter on, inbound SSH and the metrics ports only from the trusted range.
-  Preflight reads the hypervisor's cluster firewall options and refuses to
-  continue unless the cluster firewall is enabled, because a VM's rules are
-  inert otherwise.
+- [ ] Derive the outside layer (design D8, D12, D-27): when the hypervisor's
+  cluster firewall is enabled, write the VM's firewall file to D8 layer 2
+  (`enable: 1`, IPv6 dropped, the full reject set dropped, IP and MAC filter
+  on, inbound SSH and the metrics ports only from the trusted range); when it
+  is off, write no firewall file and rely on the segment. Never switch the
+  cluster firewall on. Preflight reads `net.ipv4.conf.all.rp_filter` and
+  refuses when the NIC has a `tag` and reverse-path filtering is not strict.
 - [ ] Exclude the VM from backups; boot; wait for SSH; copy the release
   (tarball layout in D-23) and box config; deliver the key by streaming it over
   SSH straight into its place on the VM, never writing it to the hypervisor's
   disk (a staged copy, if one is unavoidable, lives only on a tmpfs); run the
-  installer; report its exit code and print `doctor`. Shredding stays as belt
+  installer; report its exit code, run `doctor` and exit non-zero when any
+  root probe gets through, whichever outside layer is in place. Shredding stays as belt
   and braces, not the control: hypervisor snapshots and backups keep what was
   ever written to a disk.
-- [ ] Never change the host's bridge or VLAN setup; document that step with
-  its rollback in the provisioner's README instead.
+- [ ] Never change the host's bridge, VLAN or sysctl setup; document the
+  `rp_filter` setting and the (rarely needed) VLAN-aware bridge change, each
+  with its rollback, in the provisioner's README instead.
 - [ ] Add the provisioner config example (placeholders only), a dry-run mode
   that prints every command, and tests with mock `qm` and `pvesh` through
   pytest with subprocess.
