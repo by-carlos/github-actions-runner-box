@@ -1,7 +1,7 @@
 # Run review — plan-runner-box
 
-RUN: running
-UPDATED 2026-12-20T21:26:39Z
+RUN: stopped:run-blocked
+UPDATED 2026-12-20T21:26:43Z
 
 ## Blockers
 
