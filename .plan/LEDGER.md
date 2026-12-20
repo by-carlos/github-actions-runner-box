@@ -20,7 +20,7 @@ protocol, finish protocol).
 | S3 Isolation spike §7-S1 on the test VM | todo | — | — | — |
 | S4 OpenWrt spike §7-S5 (fw3 and fw4) | todo | — | — | — |
 | S5 CI workflow and required-check ruleset | todo | — | — | — |
-| S6 Controller GitHub client | todo | — | — | — |
+| S6 Controller GitHub client | doing | — | — | — |
 | S7 Failover command | todo | — | — | — |
 | S8 Native runner spike §7-S3 on the test VM | todo | — | — | — |
 | S9 Controller demand logic and ledger | todo | — | — | — |
