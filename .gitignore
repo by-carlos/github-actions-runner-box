@@ -1,3 +1,8 @@
 # Superpowers plugin plans, specs and scratch: never committed.
 .superpowers/
 docs/superpowers/
+
+# Secrets and private estate notes: never committed (plan Critical line).
+*.pem
+*.env
+HANDOFF.md
