@@ -8,7 +8,7 @@ here; a copy is what drifts. -->
 > decisions, Operating protocol) and this stage's ledger slice
 > (`python3 .plan/ledger_slice.py --stage S16`). Follow the protocol,
 > including the finish protocol: this stage ends when its Acceptance passes.
-> Also read `docs/design.md` D1 (the seam), D3 (backups), D8 layer 2 and D12,
+> Also read `docs/design.md` D1 (the seam), D3 (backups), D8 (layer 1 and the root probes) and D12,
 > and the test-VM runbook written by S2. This stage writes the provisioner and
 > tests it with mocks; running it on the test hypervisor is the live
 > verification stage (S23), with the operator's yes for each root step.
@@ -29,12 +29,10 @@ verification (S23) runs it.
   sized from the box config's slot count and per-slot disk size.
 - [ ] Read the same box config as the installer for everything it must size,
   so the two cannot disagree.
-- [ ] Derive the outside layer (design D8, D12, D-27): when the hypervisor's
-  cluster firewall is enabled, write the VM's firewall file to D8 layer 2
-  (`enable: 1`, IPv6 dropped, the full reject set dropped, IP and MAC filter
-  on, inbound SSH and the metrics ports only from the trusted range); when it
-  is off, write no firewall file and rely on the segment. Never switch the
-  cluster firewall on. Preflight reads `net.ipv4.conf.all.rp_filter` and
+- [ ] Write no hypervisor firewall file and never touch the hypervisor's
+  firewall (design D8 layer 2 is documented only, D12, D-27); the outside
+  layer is the segment or the operator's own firewall, and the root probes
+  decide. Preflight reads `net.ipv4.conf.all.rp_filter` and
   refuses when the NIC has a `tag` and reverse-path filtering is not strict.
 - [ ] Exclude the VM from backups; boot; wait for SSH; copy the release
   (tarball layout in D-23) and box config; deliver the key by streaming it over
@@ -95,9 +93,9 @@ stage's `#### Parked` heading, so it is not lost when `.plan/` is deleted.
 
 - The dry-run prints every `qm` and `pvesh` command in order; paste it.
 - Tests with the mocks show: the second disk size follows the slot settings,
-  the firewall file contains the whole reject set, drops IPv6, has
-  `enable: 1` and scopes the gateway exception to port 53, the preflight
-  refuses when the cluster firewall is disabled, the backup exclusion is
+  no firewall file is written and no hypervisor firewall command is issued,
+  the preflight refuses a tagged NIC when `rp_filter` is not strict, a
+  succeeding root probe makes the run exit non-zero, the backup exclusion is
   issued, the key is never written to a non-tmpfs path on the host, and a
   failing installer exit is reported; paste the pytest output.
 - A test shows the script never edits the host's network bridge configuration.

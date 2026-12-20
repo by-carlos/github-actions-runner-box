@@ -272,8 +272,12 @@ same commit; feedback on the brief is applied here, never to the brief.
 - **D-27 — Network layers, amending design D8** *(Needs you — answered
   2026-12-21)*. Design D8 is amended in place: the minimum is the box's own
   rules (layer 3) plus one outside layer, a CI segment on the router (layer 1,
-  recommended) or the hypervisor NIC firewall on a flat LAN (layer 2),
-  proven by root probes. The test VM sits on a CI VLAN tagged only on the
+  recommended) or, on a flat LAN, the operator's own firewall at hypervisor
+  or router level (layer 2), proven by root probes. The project builds the
+  router segment (S10) but only documents layer 2: the install guide and
+  `AGENTS.md` state its rules and an untested Proxmox example (S21); no code
+  writes a hypervisor firewall file and no test covers one (owner,
+  2026-12-21). The test VM sits on a CI VLAN tagged only on the
   hypervisor's router port, set up by hand in S2 with the operator's yes; the
   datacenter firewall stays off and the hypervisor's main bridge is not
   changed. The hypervisor gets strict reverse-path filtering. If the router's
@@ -359,7 +363,7 @@ outcomes are defined in the `staged-rollout` skill's
 - **F18** JIT configs and tokens could be printed or pasted — changed — S1, S8 (print length and hash only, registrations deleted, key stays on the workstation, never-committed list).
 - **F19** manifest security fields and owner guard — changed — S1 manifest; S6 owner check and test.
 - **F20** App key staged on host disk — changed — S16 stream or tmpfs only; S11 refuses a non-tmpfs path.
-- **F21** probes prove only layer 3; cluster firewall unchecked — changed — S16 cluster firewall and port-53 scope checks; S23 root probes. Amended 2026-12-21 (D-27): one outside layer, so S16's check became a derived mode and the root probes (S18 timer, S23) prove whichever layer is in place.
+- **F21** probes prove only layer 3; cluster firewall unchecked — changed — S16 cluster firewall and port-53 scope checks; S23 root probes. Amended 2026-12-21 (D-27): one outside layer; S16 writes no hypervisor firewall file, layer 2 is documented only (S21), and the root probes (S18 timer, S23) prove whichever layer is in place.
 - **F22a** firewall table not loaded at boot — changed — S13 boot unit; S14 `Requires`/`After` and `ExecStartPre`; S23 reboot and re-probe.
 - **F22b** no kill -9, forced quarantine or silence drill — changed after the operator's answer (2026-12-20) — D-25; S23 drills and estimate.
 - **F23** cloud-init passwordless sudo left in place — changed — S13 removal and test; S18 doctor check.

@@ -99,7 +99,7 @@ the LAN, not the GitHub credential, not the next job, not a concurrent job.
 | Box OS for v1: Ubuntu 24.04 LTS | **Setting** | Debian 13 follows in a later release (D9). |
 | Python for the controller | **Decided** by the owner 2026-12-19 | |
 | Controller lives inside the box | **Decided** by the owner 2026-12-19 | Self-contained and portable. |
-| Minimum: the box's own rules plus one outside layer — a CI network segment (recommended) or, on a flat LAN, the hypervisor firewall — proven by root probes | **Decided** by the owner 2026-12-18, amended 2026-12-21 | D8 says what each layer must block. |
+| Minimum: the box's own rules plus one outside layer — a CI network segment (recommended) or, on a flat LAN, a firewall the operator provides to the documented rules — proven by root probes | **Decided** by the owner 2026-12-18, amended 2026-12-21 | D8 says what each layer must block. |
 
 ## 4. Architecture
 
@@ -127,7 +127,7 @@ flowchart LR
   RST -. "wipe and verify slot before next job" .-> S1
   RST -.-> S2
   ROUTER[router firewall zone<br/>WAN only, private ranges rejected<br/>trusted → SSH and metrics] --- SEG
-  HV["flat LAN only: hypervisor firewall<br/>instead of the segment"] -.- BOX
+  HV["flat LAN only: operator's own firewall<br/>to the documented rules"] -.- BOX
 ```
 
 How one job flows:
@@ -538,7 +538,9 @@ Image caching:
 ### D8. Network hardening
 
 The box needs **layer 3 (inside the box) plus exactly one layer outside the
-guest**: layer 1 where the network can segment, layer 2 where it can't. The
+guest**: layer 1 where the network can segment, layer 2 where it can't.
+The project builds layer 1 (the router script, D13) and layer 3; layer 2 is
+documented, not built. The
 outside layer is what still holds when a job gets root in the VM through a
 kernel exploit; layer 3 is what holds when the outside layer is
 misconfigured. A root probe set (below) proves the outside layer, whichever
@@ -567,16 +569,21 @@ at risk for no extra stop.*
    filtering** (`net.ipv4.conf.all.rp_filter=1`). Otherwise a rooted guest can
    put packets straight into the host, one hop away, with no router in the
    path. *Decided 2026-12-18; amended 2026-12-21.*
-2. **Hypervisor NIC firewall** (flat LAN only), on the guest NIC: drop all
-   IPv6; drop outbound IPv4 to the reject set below; IP and MAC filter on;
-   inbound only SSH, and the metrics ports (D15) when enabled, from the
-   trusted CIDR. Written by the provisioner when the hypervisor's firewall is
-   on (D12). On Proxmox it is inert until the datacenter firewall is on.
-   Before switching that on: turn the host's own rules off first
-   (`host.fw` `enable: 0`), or the datacenter default drops every host
-   service except management. Also check every guest that already has
-   `firewall=1`, because the switch also turns on bridge filtering for their
-   traffic. Optional on a segment, where it duplicates layer 1.
+2. **Operator's own firewall** (flat LAN only), anywhere between the box and
+   the LAN: at the hypervisor (its NIC firewall) or on a separate device.
+   What it must do: drop all IPv6; drop outbound IPv4 to the reject set below;
+   block address and MAC spoofing; inbound only SSH, and the metrics ports
+   (D15) when enabled, from the trusted CIDR. **Documented, not built or
+   maintained** (amended 2026-12-21): the install guide states these rules
+   and gives a Proxmox example marked untested, and the agent runbook can
+   walk an operator through it, but no code writes it and no test covers it.
+   The root probes are the gate: a box behind a missing or wrong layer 2
+   fails `doctor` and stops handing out jobs. The guide's Proxmox example
+   carries two warnings: the guest rules are inert until the datacenter
+   firewall is on, and switching that on drops every host service except
+   management unless the host's own rules are turned off first
+   (`host.fw` `enable: 0`); it also turns on bridge filtering for every guest
+   that already has `firewall=1`.
 3. **nftables inside the box, matched on the slot users' uids** (`meta
    skuid`) — slot traffic to the reject set is refused, and so is slot traffic
    to the box's own addresses and `127.0.0.0/8` except the DNS stub. The
@@ -594,9 +601,9 @@ known (`ROUTER_WAN_IP`, so a job can't reach the router's admin interface via
 its WAN side on a flat LAN).
 
 **IPv6 is off** in v1 in the box (sysctl) and in the outside layer (on the
-CI device for layer 1, at the NIC for layer 2). `doctor` fails on any global
-IPv6 address or route: the private-range rules don't cover a LAN's IPv6
-prefix.
+CI device for layer 1, in the operator's firewall for layer 2). `doctor`
+fails on any global IPv6 address or route: the private-range rules don't
+cover a LAN's IPv6 prefix.
 
 The handoff once rejected a firewall inside the guest because jobs had root
 via Docker; with rootless slots that reason no longer holds, so layer 3 is
@@ -713,7 +720,7 @@ Estate values live in the consumer's own repository, never here.
 ### D12. Proxmox provisioner (`proxmox-vm`)
 
 1. **Bash using `qm` and `pvesh`, run as root on the Proxmox host** —
-   *recommended*. Root on the host is needed anyway (firewall files, backup
+   *recommended*. Root on the host is needed anyway (VM creation, backup
    exclusion); mirrors the installer's tooling; easy for an agent to dry-run
    and explain.
 2. **OpenTofu with the `bpg/proxmox` provider** — rejected for v1:
@@ -723,20 +730,15 @@ Estate values live in the consumer's own repository, never here.
    for one step.
 
 **`proxmox-vm`**: Ubuntu 24.04 cloud image → `qm create` with a cloud-init
-drive (user, SSH key, static address), NIC on `bridge`/`tag` with
-`firewall=1`, a second disk for the slot filesystem → firewall file (D8 layer
-2) → boot → copy the release, box config and key over SSH → run the installer
+drive (user, SSH key, static address), NIC on `bridge`/`tag`, a second disk
+for the slot filesystem → boot → copy the release, box config and key over SSH → run the installer
 → run `doctor`, and exit non-zero if any root probe gets through (D8).
 
-**Outside layer, derived rather than configured** (amended 2026-12-21):
-
-- **Hypervisor firewall on.** The provisioner writes the VM's firewall file
-  when the hypervisor's datacenter firewall is enabled.
-- **Hypervisor firewall off.** It writes no firewall file and leaves the
-  outside layer to the segment.
-- **Never.** It never switches the datacenter firewall on.
-
-Either way, the root probes decide whether the install passes. The preflight
+**Outside layer: not the provisioner's job** (amended 2026-12-21). The
+provisioner writes no firewall file and never touches the hypervisor's
+firewall; the outside layer is the router segment (D13) or the operator's
+own firewall (D8 layer 2, documented only). The root probes decide whether
+the install passes. The preflight
 reads `net.ipv4.conf.all.rp_filter` and refuses when the NIC has a `tag` and
 reverse-path filtering is not strict (D8 layer 1).
 
@@ -891,7 +893,10 @@ timeout-minutes: 30
   start); `AGENTS.md` as the single agent file (working on the repo + the
   deploy/operate runbook), no `CLAUDE.md`; `docs/threat-model.md`;
   `docs/operations.md`; one `docs/guide/install.md` covering provisioners,
-  router and consumers. Per-topic guides follow as they grow.
+  router, the outside layer's required rules at router and at hypervisor
+  level (D8), and consumers. `AGENTS.md` follows the same rules, so an agent
+  can help an operator check or build either outside layer; the project
+  builds only the router one. Per-topic guides follow as they grow.
 - **CI on GitHub-hosted runners**: ShellCheck, `bats`, ruff and pytest,
   actionlint, gitleaks (allowlisting `*.example` and the placeholder pattern),
   `install.sh --dry-run`. A real install on a hosted VM comes in a later
@@ -907,7 +912,7 @@ Full version in `docs/threat-model.md`.
 | Threat | Actor → path | Stopped by | Residual |
 |---|---|---|---|
 | Read the App key | malicious job → file system | key `runnerbox` 0400 in a 0750 dir; job runs as `rbslotN` | kernel or setuid exploit |
-| Reach the LAN, the router, the hypervisor's management | malicious job → network | one outside layer (router zone, or the hypervisor firewall on a flat LAN), box nftables, strict reverse-path filtering on the hypervisor; IPv6 off; root probes on a timer | the outside layer misconfigured **and** the job root in the VM, until the next probe run |
+| Reach the LAN, the router, the hypervisor's management | malicious job → network | one outside layer (router zone, or the operator's own firewall on a flat LAN), box nftables, strict reverse-path filtering on the hypervisor; IPv6 off; root probes on a timer | the outside layer misconfigured **and** the job root in the VM, until the next probe run |
 | Use the admin's SSH keys | job with root in the VM → a forwarded SSH agent | agent forwarding off for SSH to the box (D14) | an admin who turns it on |
 | Reach services that trust the home's public address | malicious job → internet | — (egress allowlist is a non-goal) | any outside service that allowlists the network's public IP trusts jobs too |
 | Persist into the next job and take its JIT config | malicious job → cron, at, SSH to localhost, processes under subordinate ids | slot users denied cron/at/SSH; reset kills by uid and subordinate range, verifies, quarantines on failure | kernel exploit |
