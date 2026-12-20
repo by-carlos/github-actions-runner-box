@@ -24,8 +24,8 @@ file the installer (S11) reads.
 
 ## Steps
 
-- [ ] Confirm S3 passed and the hypervisor firewall is in place; run no job
-  before both hold.
+- [ ] Confirm S3 passed and the test VM is still on the CI segment (S2, D-27);
+  run no job before both hold.
 - [ ] Pick the current runner release, download the tarball, verify its
   checksum and create the runner pin file described in Frozen decisions.
 - [ ] Unpack read-only and try to run straight from the read-only tree with

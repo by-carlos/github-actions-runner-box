@@ -23,8 +23,8 @@ was measured. The installer (S11), the hardening step (S13) and the slot units
 
 ## Steps
 
-- [ ] Confirm the test VM's hypervisor firewall is in place (S2) before
-  anything runs; no job runs without it.
+- [ ] Confirm the test VM sits on the CI segment and S2's root probes passed
+  (design D8 layer 1, D-27) before anything runs; no job runs without it.
 - [ ] Create two slot users with disjoint subordinate id ranges and a
   rootless Docker daemon for each under rootlesskit with its own network
   namespace and the host-loopback option off.

@@ -1,4 +1,4 @@
-Generated from PLAN.md @ d081174d6de3 — do not edit
+Generated from PLAN.md @ e7e05883e719 — do not edit
 # Runner box — plan brief
 
 > One page to check this plan against what you expect. Feedback goes in chat
@@ -18,7 +18,7 @@ Release v0.1.0 of the runner box, verified on a test VM. A provisioner installs 
 ```mermaid
 flowchart LR
   A[Operator drives the work from the desktop app] --> B[Spikes 7-S2 and 7-S4 run with no VM]
-  A --> C[Spikes 7-S1, 7-S3 and 7-S5 run on a test VM behind the hypervisor firewall]
+  A --> C[Spikes 7-S1, 7-S3 and 7-S5 run on a test VM behind the CI segment on the router]
   A --> D[Code-only stages run unattended]
   C --> E[Operator says yes to each Proxmox root step, the GitHub App browser step and any router change]
 ```
@@ -35,7 +35,7 @@ flowchart LR
 4. Settled choices: Ubuntu 24.04, a Python controller inside the box, pull-only metrics.
 5. `docs/design.md` wins over the local-only handoff file, but a failed spike reopens the decision it tests.
 
-**Out of scope:** estate deployment (tracked in the operator's private infrastructure tracker); Debian 13, IPv6 and the registry mirror; LXC, Hyper-V and cloud-init provisioners; public repos and organisation scale; making the repository public and the LICENSE file, which follow after the operator's licence decision.
+**Out of scope:** estate deployment (tracked in the operator's private infrastructure tracker), except the CI segment on the operator's router, which S2 sets up for the test VM and which stays as the estate's segment (D-27); Debian 13, IPv6 and the registry mirror; LXC, Hyper-V and cloud-init provisioners; public repos and organisation scale; making the repository public and the LICENSE file, which follow after the operator's licence decision.
 
 ## Decisions
 
@@ -46,7 +46,7 @@ flowchart LR
 | D-1 | `docs/design.md` is the decisions document during the plan; the plan points at it, never copies it | Decided | one place cannot diverge; a failed spike reopens its decision |
 | D-2 | Design spikes are written §7-S1 to §7-S5, never a bare S1 | Decided | avoids clashing with stage IDs |
 | D-3 | Spike scripts live in `spikes/<name>/`, removed by the README stage | Decided | throwaway code |
-| D-4 | The GitHub spike stops at JIT registration; job pickup is proven in the runner spike | Decided | no job may run before the second network layer exists |
+| D-4 | The GitHub spike stops at JIT registration; job pickup is proven in the runner spike | Decided | no job may run before an outside network layer (the CI segment) exists |
 | D-5 | The App made in the GitHub spike is the test App; its key lives outside the repository | Decided | keeps the key out of tracked files |
 | D-6 | Shell is tested through pytest with subprocess, not bats | Decided | bats is missing; the run allow list permits `python3 *` not `bash` |
 | D-7 | One check entry point, `tools/check.py`, used by stages and CI; estate patterns read from a local-only file | Decided | one definition of green |
@@ -63,12 +63,13 @@ flowchart LR
 | D-18 | Publishing and the LICENSE file are out of this plan | Needs you | answered 19 Dec: licence is the operator's separate call |
 | D-19 | Run mode is `to-end` with auto merge; human and live stages are set aside and run attended | Needs you | answered 2026-12-20; supersedes the earlier manual-merge answer |
 | D-20 | Slot sizing uses placeholders until the runner spike measures it with sample jobs in the private test repo, not real consumer jobs; no registry mirror unless the runner spike counts Docker Hub pulls above the design threshold | Default for now | revisit in the later estate deployment plan, with real jobs |
-| D-21 | One list of box paths: config dir, box config, App key, box runner pin, controller package and command, slot scripts, runner trees, ledger, runtime state, slot homes, and the firewall table and its boot unit | Decided | every stage takes paths from it; values the design does not fix are defaults that the installer framework stage may revise |
+| D-21 | One list of box paths: config dir, box config, App key, box runner pin, controller package and command, slot scripts, runner trees, ledger, runtime state, slot homes, the outside-layer flag, and the firewall table and its boot unit | Decided | every stage takes paths from it; values the design does not fix are defaults that the installer framework stage may revise |
 | D-22 | Extra config keys the design does not list: queue alert minutes (15), slot disk free percent (10), slot inode free percent (10), drain wait minutes (30), quarantine alert minutes (60) | Default for now | values revisable once the spikes have measured |
 | D-23 | The release tarball is `runnerbox-<version>.tar.gz` and unpacks to one top directory, with the installer inside it | Decided | the provisioner, the release build and live verification all use one layout |
 | D-24 | The estate-pattern scan also runs before a push through a tracked pre-push hook that contributors opt into with one config line, and the release stage scans the full git history | Needs you | answered 2026-12-20; pushed history cannot be rewritten |
 | D-25 | Live verification runs three failure drills on the test VM: kill -9 of a job's runner, a forced slot quarantine and heartbeat silence, each checked against its operations anchor | Needs you | answered 2026-12-20; the runbook is checked against what the box does |
 | D-26 | A slot quarantined longer than a configured time sends a fail ping linked to the slot-quarantined anchor; this amends design D15's alert policy | Needs you | answered 2026-12-20; one lost slot no longer goes unnoticed until all are unusable |
+| D-27 | The minimum network isolation is the box's own rules plus one outside layer (a CI segment on the router, or the hypervisor firewall on a flat LAN), proven by root probes; the test VM sits on a CI VLAN tagged only on the hypervisor's router port, with strict reverse-path filtering on the hypervisor; this amends design D8 | Needs you | answered 2026-12-21; no datacenter firewall or bridge change, and a router reset is caught by scheduled probes |
 
 **Plan review lenses:** Simplicity — always on; Architect — installer, controller, provisioner and router script, and their interfaces (config file, CLI, state.json, status.json); Security — the GitHub App key, job network isolation, firewall rules; Operator — the controller, slot reset and heartbeat run unattended. Reviewed 2026-12-20: 30 findings changed the plan (28 directly, 3 after the operator's answers, one finding split in two), 4 accepted with a reason.
 

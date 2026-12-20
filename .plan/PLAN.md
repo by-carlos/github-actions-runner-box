@@ -47,7 +47,7 @@ Done sections are generated from here.
   every negative probe, and a real job from a private test repo runs on it.
 - **Day to day:** the operator drives the work from the desktop app. Spikes
   §7-S2 and §7-S4 need no VM; §7-S1, §7-S3 and §7-S5 run on a test VM behind
-  the hypervisor firewall. Every Proxmox root step, the GitHub App browser
+  the CI segment on the operator's router (design D8 layer 1), set up by S2. Every Proxmox root step, the GitHub App browser
   step and any router change needs the operator's yes each time. Stages that
   are only code can run unattended.
 - **Constraints, ranked:** (1) the threat model: a job reaches nothing else;
@@ -57,7 +57,9 @@ Done sections are generated from here.
   `docs/design.md` wins over the local-only handoff file, but a failed spike
   reopens the decision it tests.
 - **Out of scope:** estate deployment (tracked in the operator's private
-  infrastructure tracker); Debian 13, IPv6 and the registry mirror; LXC,
+  infrastructure tracker), except the CI segment on the operator's router,
+  which S2 sets up for the test VM and which stays as the estate's segment
+  (D-27); Debian 13, IPv6 and the registry mirror; LXC,
   Hyper-V and cloud-init provisioners; public repos and organisation scale;
   making the repository public and the LICENSE file, which follow after the
   operator's licence decision.
@@ -101,7 +103,8 @@ same commit; feedback on the brief is applied here, never to the brief.
   `spikes/<name>/`; the README and threat-model stage removes `spikes/`.
 - **D-4 — GitHub spike scope** *(Decided)*. The GitHub spike stops at JIT
   registration. Job pickup is proven in the runner spike on the test VM,
-  because the design (§7) forbids running a job before D8 layer 2 is in place.
+  because the design (§7) forbids running a job before an outside layer of D8
+  (the CI segment, D-27) is in place.
 - **D-5 — The test App** *(Decided)*. The App created in the GitHub spike is
   the test App until teardown. Its key lives outside the repository, at a path
   named only in the local-only handoff file.
@@ -138,7 +141,8 @@ same commit; feedback on the brief is applied here, never to the brief.
 - **D-10 — The operations.md anchor slugs** *(Decided)*. `box-silent`,
   `jobs-queue-nothing-starts`, `slot-quarantined`, `disk-low`,
   `credential-rejected`, `runner-cutoff-soon`, `rate-limited`,
-  `github-outage`, `reboot-mid-job`, `required-checks-blocked`. The heartbeat,
+  `github-outage`, `reboot-mid-job`, `required-checks-blocked`,
+  `outside-layer-open`. The heartbeat,
   `doctor`, `status` and the guides use exactly these; stage files point here.
   **Reason to anchor** (one table; the heartbeat, `doctor`, `status` and
   S21's anchor test all read it, and no stage picks its own mapping):
@@ -155,6 +159,7 @@ same commit; feedback on the brief is applied here, never to the brief.
   | `degraded` (GitHub outage, never a fail ping) | `github-outage` |
   | last heartbeat ping failed or too old (`doctor`, `status`) | `box-silent` |
   | `slot-quarantined-long` (a slot quarantined longer than the quarantine alert time in D-22) | `slot-quarantined` |
+  | `outside-layer-open` (a scheduled root probe got through, D-27) | `outside-layer-open` |
 
   `reboot-mid-job` and `required-checks-blocked` are operator-found, not
   emitted by the code.
@@ -218,7 +223,9 @@ same commit; feedback on the brief is applied here, never to the brief.
   - Ledger `/var/lib/runnerbox/state.json`.
   - Runtime: `/run/runnerbox/state/N/` (`ready`, `quarantined` and the `hold`
     marker *(default: `/run/runnerbox/state/N/hold`)*), `/run/runnerbox/drop/N/`
-    (`jit`), `/run/runnerbox/xdg/N/`, the drain flag `/run/runnerbox/drain`
+    (`jit`), `/run/runnerbox/xdg/N/`, the drain flag `/run/runnerbox/drain`,
+    the outside-layer flag `/run/runnerbox/outside-layer-open` *(default;
+    written by the root probe timer, S18; read by S12 and S15)*
     and the status file `/run/runnerbox/status.json`.
   - Slot homes `/srv/runnerbox/slots/N/`.
   - Names: the nftables table is `runnerbox` in family `inet` *(default)*, and
@@ -262,6 +269,19 @@ same commit; feedback on the brief is applied here, never to the brief.
   `slot-quarantined-long` row of the D-10 table. S15 evaluates it (with a
   test); S12 and S14 log a quarantine at error level. The decision-carry stage
   (S25) carries this amendment into `DECISIONS.md` with design D15.
+- **D-27 — Network layers, amending design D8** *(Needs you — answered
+  2026-12-21)*. Design D8 is amended in place: the minimum is the box's own
+  rules (layer 3) plus one outside layer, a CI segment on the router (layer 1,
+  recommended) or the hypervisor NIC firewall on a flat LAN (layer 2),
+  proven by root probes. The test VM sits on a CI VLAN tagged only on the
+  hypervisor's router port, set up by hand in S2 with the operator's yes; the
+  datacenter firewall stays off and the hypervisor's main bridge is not
+  changed. The hypervisor gets strict reverse-path filtering. If the router's
+  switch driver does not pass the tagged VLAN, S2 stops and the fallback is
+  an OpenWrt router VM on an internal bridge (asked first, not defaulted).
+  The new required key `PROBE_TRUSTED_TARGET` (design D11) is added to the
+  config parsers by S18, since S0 is done. Stages touched: S2, S3, S4, S8,
+  S10, S12, S15, S16, S18, S21, S23, S24.
 - **Git strategy:** branch-per-stage (fixed — the only supported model).
   `.plan/` is **tracked** on the plan branch and the plan branch has an
   **upstream** — both are load-bearing, not housekeeping (preflight step 0.0).
@@ -339,7 +359,7 @@ outcomes are defined in the `staged-rollout` skill's
 - **F18** JIT configs and tokens could be printed or pasted — changed — S1, S8 (print length and hash only, registrations deleted, key stays on the workstation, never-committed list).
 - **F19** manifest security fields and owner guard — changed — S1 manifest; S6 owner check and test.
 - **F20** App key staged on host disk — changed — S16 stream or tmpfs only; S11 refuses a non-tmpfs path.
-- **F21** probes prove only layer 3; cluster firewall unchecked — changed — S16 cluster firewall and port-53 scope checks; S23 root probes.
+- **F21** probes prove only layer 3; cluster firewall unchecked — changed — S16 cluster firewall and port-53 scope checks; S23 root probes. Amended 2026-12-21 (D-27): one outside layer, so S16's check became a derived mode and the root probes (S18 timer, S23) prove whichever layer is in place.
 - **F22a** firewall table not loaded at boot — changed — S13 boot unit; S14 `Requires`/`After` and `ExecStartPre`; S23 reboot and re-probe.
 - **F22b** no kill -9, forced quarantine or silence drill — changed after the operator's answer (2026-12-20) — D-25; S23 drills and estimate.
 - **F23** cloud-init passwordless sudo left in place — changed — S13 removal and test; S18 doctor check.
@@ -362,7 +382,7 @@ outcomes are defined in the `staged-rollout` skill's
 |---|---|---|---|---|---|---|---|---|---|
 | S0 Repo skeleton, strict config parser, check entry point | `stage-0-skeleton.md` | — | direct | inline | opus | high | auto | 0.6–1.3h | |
 | S1 GitHub-side spikes §7-S2 and §7-S4 | `stage-1-github-spikes.md` | — | direct | inline | opus | medium | human | 0.5–1.0h | |
-| S2 Test hypervisor: test VM behind the firewall | `stage-2-test-hypervisor.md` | — | direct | inline | opus | medium | live | 0.5–1.0h | |
+| S2 Test hypervisor: test VM behind the firewall | `stage-2-test-hypervisor.md` | — | direct | inline | opus | medium | live | 1.0–1.5h | |
 | S3 Isolation spike §7-S1 on the test VM | `stage-3-isolation-spike.md` | S2 | direct | inline | opus | high | human | 0.6–1.3h | |
 | S4 OpenWrt spike §7-S5 (fw3 and fw4) | `stage-4-openwrt-spike.md` | S2 | direct | inline | opus | medium | live | 0.5–1.0h | |
 | S5 CI workflow and required-check ruleset | `stage-5-ci-workflow.md` | S0 | direct | inline | opus | medium | human | 0.2–0.5h | |

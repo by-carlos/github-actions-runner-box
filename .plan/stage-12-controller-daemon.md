@@ -32,7 +32,8 @@ it.
 - [ ] Log every quarantined slot at error level each cycle, with how long it
   has been quarantined, so S15 can alert on its age (quarantine alert entry
   of Frozen decisions, D-26).
-- [ ] Drain: stop minting while the drain flag exists and say so in the log,
+- [ ] Drain: stop minting while the drain flag or the outside-layer flag
+  (both in the box-paths entry, D-21) exists, and say which one in the log,
   with the flag's age, once per cycle while it is set.
 - [ ] Disk threshold: refuse to hand out a slot when free space or inodes on
   the slot filesystem are below the thresholds in the extra-config-keys entry
