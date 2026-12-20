@@ -264,9 +264,12 @@ to run the box.** Therefore:
    permissions **Administration: write** and **Actions: read**, nothing else
    — *recommended*. Short-lived installation tokens (1 h), no human token to
    expire or leak, revocable in one place. *Permissions verified
-   (docs.github.com, 2026-12-19). That an App owned by a personal account can
-   be installed on that account's private repos and mint repo JIT configs is
-   assumed (likely) — spike S2 proves it.*
+   (docs.github.com, 2026-12-19). Verified by spike S2 (2026-12-20): an App
+   owned by a personal account, installed on one selected private repo of that
+   account, mints repo JIT configs with exactly these two permissions (GitHub
+   adds Metadata: read itself); the polling calls of D4 succeed with them.
+   The REST page names no App permission for `generate-jitconfig`, only
+   "admin access to the repository": the spike is the proof.*
 2. **Fine-grained PAT with Administration: write on selected repos** —
    fallback if S2 fails: simpler, but a long-lived human credential (max one
    year) tied to the owner's identity.
@@ -288,6 +291,11 @@ state ("credential rejected": revoked key, suspended App, or clock skew —
 heartbeat, not a crash loop. App private keys do not expire (*assumed*);
 `status` shows the key fingerprint and file age.
 
+**Token format.** Installation tokens are no longer 40 characters: the one
+spike S2 received was 383 characters (GitHub's stateless `ghs_` format, in
+staged rollout from 2026-04-27). The controller treats the token as an opaque
+string of any length, never validates its shape, and never logs it.
+
 **Backups.** Hypervisor backups of the box would carry the key. The Proxmox
 provisioner excludes the VM from backups, and the docs say
 "restore = re-provision and re-install the key", since the box holds no other
@@ -306,8 +314,8 @@ state worth keeping.
    with `If-None-Match` (a `304` does not count against the rate limit), the
    repo list cached for minutes, `Retry-After` and `X-RateLimit-*` honoured.
    A fixed `POLL_INTERVAL` (default 30 s). `status` shows the remaining quota.
-   *The 5,000 requests/hour installation limit is from memory; builder to
-   confirm.*
+   *The installation's core limit is 5,000 requests/hour — verified by spike
+   S2 from `GET /rate_limit` with an installation token (2026-12-20).*
 2. **Webhook `workflow_job` events** — rejected: needs an inbound path from
    the internet. *Verified the event exists; its documented payload does not
    list labels.*
@@ -315,9 +323,21 @@ state worth keeping.
    proves unreliable: RAM grows with the repo list and each repo gets one
    concurrent job.
 
-**Labels.** JIT registration takes custom labels; the controller always
-registers `self-hosted` plus `RUNNER_LABELS` and treats `self-hosted` as
-implied when matching (*confirm in S2*).
+**Labels.** JIT registration takes custom labels and stores exactly the ones
+given, all of type `read-only`: GitHub adds **no** label itself, not even
+`self-hosted`, and no OS or architecture label at registration (*verified by
+spike S2, 2026-12-20*). So the controller always passes `self-hosted` plus
+`RUNNER_LABELS` explicitly, and matches a job's `runs-on` against exactly that
+set. Whether the runner adds OS and architecture labels once it connects is
+checked in spike S3; until then `RUNNER_LABELS` carries them if jobs need them.
+
+**Registration call.** `POST /repos/{o}/{r}/actions/runners/generate-jitconfig`
+with `runner_group_id: 1` — a repo on a personal account uses the default
+group, id 1; `0` is refused with `404`. A runner name already registered on
+the repo is refused with `409`, so a sequence number reused after a restart
+is a distinct, recoverable error: the controller rebuilds its ledger from the
+API (below) and picks the next free number. The response carries the runner
+id, so the ledger records it without a second call. *Verified by spike S2.*
 
 **Repo list.** The App's installation list (`GET /installation/repositories`),
 filtered by the optional `REPO_ALLOWLIST`. Before **every** mint, the
@@ -341,8 +361,12 @@ API.
   (default 5 min; the job was cancelled or another slot took it) is stopped,
   its registration deleted, and the slot reset.
 - **Offline registrations** with the controller's prefix that no slot holds
-  are deleted after the idle timeout. *S2 checks whether unused JIT runners
-  expire on their own; if they do, this becomes a safety net only.*
+  are deleted after the idle timeout. An unused JIT registration is listed
+  as an `offline` runner as soon as it is minted. Until GitHub is shown to
+  remove such registrations on its own, the controller's deletion is the
+  mechanism, not a safety net. *Spike S2 kept one registration (minted
+  2026-12-20T20:44Z) to see whether GitHub removes it later; the parked check
+  records the answer here.*
 
 #### Slot units and files
 
@@ -438,17 +462,30 @@ crashes only.
    third-party image to the supply chain.
 
 **Updates.** The runner runs with `--disableupdate`, so it can't replace
-itself. GitHub stops serving outdated runners some time after each release
-(*assumed 30 days, from memory*); the REST endpoint
+itself. The REST endpoint
 `GET /repos/{o}/{r}/actions/runners/deprecations/{version}` returns
-`registration_deprecates_at` and `runtime_deprecates_at` (*verified on
-docs.github.com 2026-12-19*). So:
+`runner_version`, `registration_deprecates_at` and `runtime_deprecates_at`,
+each date ISO 8601 or `null`; it answers with Administration: write
+(*verified by spike S4, 2026-12-20, over the last twelve releases*). What it
+showed:
+
+- a version has **no dates while it is current**; once a newer release
+  ships, `runtime_deprecates_at` appears, set **63 to 80 days after the
+  newer release** (not the 30 days assumed earlier). The date is not there on
+  release day: 2.338.2 still had none 11 days after 2.339.0 shipped;
+- `registration_deprecates_at` is `null` for every recent version (only a
+  very old version had one), so **the runtime cut-off is the one that binds**;
+  a `null` date means "no cut-off announced", never "already passed".
+
+So:
 
 - a scheduled workflow in this repo opens a pull request bumping version +
   checksum when `actions/runner` releases (Dependabot does not track
   tarballs);
-- the controller checks the deprecation dates daily: the heartbeat warns 14
-  days before the cut-off and fails 3 days before;
+- the controller checks the deprecation dates daily, using the earlier of
+  the two non-null dates: the heartbeat warns 14 days before the cut-off and
+  fails 3 days before. With a cut-off 9 to 11 weeks after the next release,
+  the bump workflow's pull request leaves weeks of margin before the warning;
 - `runnerbox runner-upgrade <version> <sha256>` installs a new runner without
   a full release (drain, unpack, switch, keep the previous tree for rollback);
 - the regular path is a new release of this repo plus re-running the
