@@ -307,8 +307,8 @@ $ grep -rnE "ghs_[A-Za-z0-9_]{10,}|[A-Za-z0-9+/=]{100,}" .plan/LEDGER.md spikes/
 exit=1   (1 = no match)
 ```
 
-Actuals: 2026-12-20T20:30:54.729Z → 2026-12-20T20:47:51.036Z · 17 min · tokens in=154 out=54268 cache_read=10589921 cache_write=212653 · subagents=1
-Artifacts check: outside: .gitignore, controller/runnerbox/__init__.py, controller/runnerbox/__main__.py, controller/runnerbox/cli.py, controller/runnerbox/cmd_doctor.py, controller/runnerbox/cmd_failover.py, controller/runnerbox/cmd_runner_upgrade.py, controller/runnerbox/cmd_status.py, controller/runnerbox/config.py, install/box.env.example, install/install.sh, install/lib/config.sh, install/lib/controller.sh, install/lib/hardening.sh, install/lib/node_exporter.sh, install/lib/packages.sh, install/lib/preflight.sh, install/lib/runner.sh, install/lib/units.sh, install/lib/upgrade.sh, install/lib/users.sh, install/libexec/reset-slot, install/libexec/run-slot, pyproject.toml, tests/box.env.sample, tests/config_cases.txt, tests/test_config.py, tests/test_pre_push.py, tests/test_stubs.py, tools/check.py, tools/hooks/pre-push
+Actuals: 2026-12-20T20:30:54.729Z → 2026-12-20T20:49:55.446Z · 19 min · tokens in=196 out=66045 cache_read=14885310 cache_write=230628 · subagents=1
+Artifacts check: match
 
 #### Parked
 
