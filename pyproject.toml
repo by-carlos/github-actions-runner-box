@@ -1,0 +1,19 @@
+# Tooling config only: the controller is installed by the installer from
+# controller/, not built as a wheel. Ubuntu 24.04 ships Python 3.12.
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["controller", "tests", "tools"]
+extend-exclude = [".plan"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["runnerbox"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["controller"]
+addopts = "-ra"

@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# run-slot N: run one job in slot N as the slot user (design D4, slot units and files).
+# Stub: not implemented yet; exits 20. The stage that builds the slot units
+# replaces the whole file.
+set -euo pipefail
+echo "run-slot: not implemented" >&2
+exit 20
