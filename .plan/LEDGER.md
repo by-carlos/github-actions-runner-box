@@ -20,7 +20,7 @@ protocol, finish protocol).
 | S3 Isolation spike §7-S1 on the test VM | todo | — | — | — |
 | S4 OpenWrt spike §7-S5 (fw3 and fw4) | todo | — | — | — |
 | S5 CI workflow and required-check ruleset | todo | — | — | — |
-| S6 Controller GitHub client | todo | — | — | — |
+| S6 Controller GitHub client | doing | yes | 2026-12-21 | GitHub client: App auth, owner guard before every mint, discovery, JIT mint/delete; 35 tests |
 | S7 Failover command | todo | — | — | — |
 | S8 Native runner spike §7-S3 on the test VM | todo | — | — | — |
 | S9 Controller demand logic and ledger | todo | — | — | — |
@@ -328,7 +328,87 @@ _(empty)_
 _(empty)_
 
 ### S6 Controller GitHub client
-_(empty)_
+
+#### As built
+
+- `controller/runnerbox/github.py`: `GitHubClient(app_id, private_key, owner, allowlist, *, api_url, timeout, retries, clock, sleep, repo_cache_seconds)` and `GitHubClient.from_config(values)` (reads `GITHUB_APP_ID`, `GITHUB_APP_KEY_FILE`, `GITHUB_OWNER`, `REPO_ALLOWLIST`).
+- Auth: RS256 App JWT (python3-jwt, iat backdated 60 s, 9 min life); the installation is resolved from `GET /users/{GITHUB_OWNER}/installation`, never from the App's installation list; the token is opaque, cached until 5 min before `expires_at`. A 401 on an installation call mints one fresh token and retries once; a second 401 is `CredentialRejected`.
+- Guard: `guard_repo(repo, owner)` raises `RepoRefused` unless private, not a fork, and `owner.login` equals `GITHUB_OWNER` (case-insensitive). `mint_jit` re-reads the repo (`GET /repos/{full}`, conditional) and runs the guard before the POST, so the mint cannot be reached for a refused repo. `servable_repositories()` logs each refusal at error level.
+- Discovery: `repositories()` (allowlist entries match `name` or `owner/name`, cached 5 min); `queued_jobs(repo, box_labels=None)` reads runs `queued` and `in_progress`, then their jobs, keeps `status == queued` and, with `box_labels`, jobs whose labels are a subset of `self-hosted` + `box_labels` (case-insensitive). Every GET for these is conditional (`If-None-Match`); a 304 returns the cached body.
+- Runners: `mint_jit(repo, name, labels) -> JitConfig(runner_id, name, encoded)` posts `runner_group_id: 1`, `self-hosted` first, `work_folder: _work`; 409 is `RunnerNameTaken`. `delete_runner` returns False on 404. `runners(repo)` lists registrations for the ledger rebuild. `JitConfig` and the client hide secrets in `repr`; no log line carries the token or the JIT config.
+- Failures: `Retry-After` (seconds or HTTP date) slept up to 60 s, longer is `RateLimited(reset_at)`; 403/429 with `X-RateLimit-Remaining: 0` is `RateLimited` until the reset header; `client.rate_limit` holds limit, remaining and reset from every answer (for `status`). 5xx and network failures retry 3 times with jittered exponential backoff (1 s base, 30 s cap), then `Degraded`. Per-request timeout 15 s.
+
+#### For later stages
+
+- **S9 / S12:** catch `Degraded` and `RateLimited` per cycle (skip, do not crash), `CredentialRejected` → heartbeat reason `credential-rejected` (D-10), `RunnerNameTaken` → rebuild the ledger from `runners()` and pick the next number.
+- **S5 (CI):** the tests import `jwt` and `cryptography`: the CI job must install `python3-jwt` and `python3-cryptography` (apt), or `tests/test_github.py` fails at import.
+
+#### Workstation dependency installed with the operator's credential
+
+`python3-jwt` (Debian 2.10.1-2+deb13u1) was **not** installed on the workstation, although design D4 names it as the controller's one runtime dependency besides `python3-cryptography` (present, 43.0.0). Neither S0's *Workstation tools* inventory nor the plan's bootstrap checked the controller's runtime libraries, so this stage stopped mid-run and the operator installed it with `sudo apt-get install -y python3-jwt` in a terminal tab (2026-12-21). The earlier headless attempt at this stage died about a minute in; the preflight GitHub timeout reproduced here is the likely cause, but an unattended run would have hit this missing package (and `sudo`'s password) next. Treated as a planning bug: see Parked, and the operator's issue for the plan-staged-rollout plugin.
+
+#### Acceptance evidence (2026-12-21, from the stage worktree)
+
+`python3 -m pytest tests/test_github.py -v`:
+
+```
+tests/test_github.py::test_token_exchange_signs_rs256_jwt_and_resolves_owner_installation PASSED
+tests/test_github.py::test_token_is_cached_until_shortly_before_expiry PASSED
+tests/test_github.py::test_installation_token_is_opaque_and_sent_as_given PASSED
+tests/test_github.py::test_listing_filters_by_allowlist PASSED
+tests/test_github.py::test_listing_is_cached PASSED
+tests/test_github.py::test_servable_drops_public_fork_and_foreign_repos PASSED
+tests/test_github.py::test_guard_refuses[public] PASSED
+tests/test_github.py::test_guard_refuses[fork] PASSED
+tests/test_github.py::test_guard_refuses[other-owner] PASSED
+tests/test_github.py::test_guard_accepts_private_own_repo_and_ignores_login_case PASSED
+tests/test_github.py::test_mint_is_unreachable_for_refused_repo[public] PASSED
+tests/test_github.py::test_mint_is_unreachable_for_refused_repo[fork] PASSED
+tests/test_github.py::test_mint_is_unreachable_for_refused_repo[other-owner] PASSED
+tests/test_github.py::test_mint_rechecks_a_repo_that_went_public_since_listing PASSED
+tests/test_github.py::test_mint_sends_group_one_and_explicit_self_hosted PASSED
+tests/test_github.py::test_mint_reused_name_is_a_distinct_error PASSED
+tests/test_github.py::test_delete_runner PASSED
+tests/test_github.py::test_list_runners PASSED
+tests/test_github.py::test_queued_jobs_from_queued_and_in_progress_runs PASSED
+tests/test_github.py::test_conditional_request_304_returns_cached_body PASSED
+tests/test_github.py::test_304_reuses_cached_repository PASSED
+tests/test_github.py::test_rate_limit_headers_are_recorded PASSED
+tests/test_github.py::test_retry_after_is_honoured[403] PASSED
+tests/test_github.py::test_retry_after_is_honoured[429] PASSED
+tests/test_github.py::test_long_retry_after_is_returned_not_slept PASSED
+tests/test_github.py::test_spent_quota_raises_rate_limited_until_reset PASSED
+tests/test_github.py::test_401_is_credential_rejected_after_one_fresh_token PASSED
+tests/test_github.py::test_401_on_the_app_jwt_is_credential_rejected PASSED
+tests/test_github.py::test_5xx_retries_with_backoff_then_succeeds PASSED
+tests/test_github.py::test_5xx_that_persists_is_degraded_not_a_crash PASSED
+tests/test_github.py::test_dropped_connection_is_degraded PASSED
+tests/test_github.py::test_unreachable_api_is_degraded PASSED
+tests/test_github.py::test_per_request_timeout_is_passed PASSED
+tests/test_github.py::test_token_and_jit_never_logged PASSED
+tests/test_github.py::test_from_config_reads_the_key_file PASSED
+============================== 35 passed in 2.98s ==============================
+```
+
+Behaviour → test: token exchange `test_token_exchange_*`, `test_token_is_cached_*`; listing and refusal `test_listing_*`, `test_servable_drops_*`, `test_guard_refuses[public|fork|other-owner]`; mint unreachable for refused repos `test_mint_is_unreachable_for_refused_repo[public|fork|other-owner]` (asserts zero POSTs to `generate-jitconfig`) and `test_mint_rechecks_a_repo_that_went_public_since_listing`; JIT mint and delete `test_mint_*`, `test_delete_runner`; 304 `test_conditional_request_304_*`, `test_304_reuses_*`; `Retry-After` `test_retry_after_is_honoured[403|429]`, `test_long_retry_after_*`, `test_spent_quota_*`; 401 `test_401_*`; 5xx `test_5xx_*`, network `test_dropped_connection_*`, `test_unreachable_api_*`, timeout `test_per_request_timeout_is_passed`. The fork case is proven by this unit test only (Requirements › Done). The key is generated at run time and never written to the tree.
+
+Check entry point, `python3 tools/check.py`, exit 0:
+
+```
+== shellcheck (14 files): ok
+== ruff check: ok - All checks passed!
+== ruff format --check: ok - 18 files already formatted
+== pytest: ok - 233 passed in 3.98s
+== installer dry run: ok - install.sh: done (dry run, nothing changed)
+check: all 5 checks passed
+```
+
+Actuals: 2026-12-20T21:35:00.662Z → 2026-12-20T21:43:52.098Z · 9 min · tokens in=90 out=33279 cache_read=4938757 cache_write=243243 · subagents=0
+Artifacts check: match
+
+#### Parked
+
+- No check covers the controller's runtime Python modules on the workstation or in CI: `tools/check.py` checks for pytest, ruff and shellcheck but not `jwt`/`cryptography`, so a missing `python3-jwt` shows as a test import error, not a named missing tool. Add both to its tool check with the apt hint.
 
 ### S7 Failover command
 _(empty)_

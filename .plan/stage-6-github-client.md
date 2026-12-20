@@ -20,25 +20,25 @@ build on it.
 
 ## Steps
 
-- [ ] App authentication: sign the RS256 token with the distro `python3-jwt`
+- [x] App authentication: sign the RS256 token with the distro `python3-jwt`
   and `python3-cryptography`, exchange it for an installation token and cache
   it until shortly before expiry.
-- [ ] Repository listing from the installation, filtered by the optional
+- [x] Repository listing from the installation, filtered by the optional
   allowlist, with the guard exposed as a function the caller must use before
   every mint. The guard requires the repository to be private, not a fork,
   and owned by the configured account (`repo.owner.login` equals
   `GITHUB_OWNER`); the single installation is resolved from that account, not
   from any installation the App happens to have.
-- [ ] Queued-job discovery calls from design D4: runs queued and in progress,
+- [x] Queued-job discovery calls from design D4: runs queued and in progress,
   then the jobs of those runs, with conditional requests (`If-None-Match`) so
   a 304 costs no quota.
-- [ ] JIT configuration mint and runner delete, using the runner group and
+- [x] JIT configuration mint and runner delete, using the runner group and
   label behaviour recorded by the GitHub spike.
-- [ ] Rate limits and failure behaviour: honour `Retry-After` and the
+- [x] Rate limits and failure behaviour: honour `Retry-After` and the
   rate-limit headers, per-request timeouts, retry with backoff, a distinct
   "credential rejected" error for a 401, and "degraded" (not a crash) for a
   5xx or network failure.
-- [ ] Test against a fake HTTP server written with the standard library; no
+- [x] Test against a fake HTTP server written with the standard library; no
   live calls in tests.
 
 <!-- Checkboxes are the resume mechanism: a session that stops mid-stage marks
