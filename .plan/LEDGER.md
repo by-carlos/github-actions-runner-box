@@ -26,7 +26,7 @@ protocol, finish protocol).
 | S9 Controller demand logic and ledger | done | yes | 2026-12-22 | Demand, round-robin, cleanup and own-prefix rule as pure functions; atomic ledger with rebuild; 76 tests |
 | S10 OpenWrt CI-segment script | todo | — | — | — |
 | S11 Installer framework | todo | — | — | — |
-| S12 Controller daemon | doing | yes | 2026-12-22 | Daemon loop, slot state from files, atomic JIT hand-off, drain/disk/watchdog, controller unit; 62 tests |
+| S12 Controller daemon | done | yes | 2026-12-22 | Daemon loop, slot state from files, atomic JIT hand-off, drain/disk/watchdog, controller unit; 62 tests |
 | S13 Box hardening step | todo | — | — | — |
 | S14 Slot units: reset, run, systemd hardening | todo | — | — | — |
 | S15 Heartbeat, health, status file, deprecation check | todo | — | — | — |

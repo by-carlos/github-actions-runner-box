@@ -67,6 +67,12 @@ per entry:
 - **Why parked:** It belongs to the `linux` repo and its owner's access policy, not to this plan.
 - **Went to:**
 
+### Make the controller's runner-registration listing a conditional request
+- **From:** S12 · 2026-12-22
+- **What:** The controller's GitHub client `runners()` call sends no conditional request (no ETag / If-None-Match), so the daemon's per-cycle registration listing costs one API quota call per served repository on every poll. Make it conditional (ETag, where a 304 does not count against the quota) or list registrations less often, once the live poll cost has been measured on the test VM.
+- **Why parked:** The controller daemon stage (S12) kept to its scope; the poll cost is only measurable once the daemon runs live.
+- **Went to:**
+
 ## Proposed issue set
 
 <!-- Written by SF on its clean pass and rewritten from scratch each time; empty
