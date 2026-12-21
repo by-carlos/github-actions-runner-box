@@ -561,6 +561,8 @@ PASS once the file can be deleted, reset verifies clean and writes ready
 - **Reset:** the "reset" rows above. The first run killed the planted processes, deleted the plain strays and quarantined on the immutable file (`QUARANTINED slot 1 … files left: /var/tmp/rbspike-stray-immutable`, exit 1). Once the file could be deleted, the second run printed `READY slot 1`.
 - **Design diff:** `git diff -U0 origin/plan-runner-box -- docs/design.md | grep '^@@'` shows hunks only in D2 (line 209), D4 *Slot units and files* (393–423) and D6 (511); the hunk headed "at risk for no extra stop" is inside D8, layer 3 (600).
 
+- **Re-sync (2026-12-22):** merged the plan branch after S9 and S12 landed. They brought controller code and plan files only, nothing the spike reads. After the merge: `python3 tools/check.py` passed all 5 checks (377 tests), and the design diff has the same six hunks. The VM spike was not re-run.
+
 #### Measurements for design D7 (and D-20)
 
 Idle slot, which is a rootless dockerd plus rootlesskit and slirp4netns: **62 MiB** (`memory.current`), **0.7 s** of CPU to start. A slot running two `nginx:alpine` containers after the probes: 122–132 MiB. The memory hog pushed `memory.peak` to the 1 GiB cap and was OOM-killed. Slot disk for the four images (busybox, alpine, nginx:alpine, node-exporter) and their containers: **158 MiB**. With both slots up, the VM used 636 MiB of 2972 MiB. These are spike images, not real jobs: the runner spike (S8) measures sample jobs (D-20).
