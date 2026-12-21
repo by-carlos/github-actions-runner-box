@@ -21,30 +21,30 @@ it.
 
 ## Steps
 
-- [ ] The loop: each cycle, list repos, discover queued jobs, call the demand
+- [x] The loop: each cycle, list repos, discover queued jobs, call the demand
   logic, mint for the shortfall and a ready slot, and write the JIT file as a
   temporary file renamed into place so a half-written file is never seen.
-- [ ] Slot state from the files (paths in the box-paths entry, D-21): ready
+- [x] Slot state from the files (paths in the box-paths entry, D-21): ready
   without a JIT file and without the `hold` marker is free, a JIT file is
   busy, a slot holding the `hold` marker is never free (root `doctor` is
   probing it), quarantined or neither ready nor busy past ten minutes is
   unusable.
-- [ ] Log every quarantined slot at error level each cycle, with how long it
+- [x] Log every quarantined slot at error level each cycle, with how long it
   has been quarantined, so S15 can alert on its age (quarantine alert entry
   of Frozen decisions, D-26).
-- [ ] Drain: stop minting while the drain flag or the outside-layer flag
+- [x] Drain: stop minting while the drain flag or the outside-layer flag
   (both in the box-paths entry, D-21) exists, and say which one in the log,
   with the flag's age, once per cycle while it is set.
-- [ ] Disk threshold: refuse to hand out a slot when free space or inodes on
+- [x] Disk threshold: refuse to hand out a slot when free space or inodes on
   the slot filesystem are below the thresholds in the extra-config-keys entry
   (D-22), and report it.
-- [ ] systemd integration: `Type=notify`, a watchdog ping on each healthy
+- [x] systemd integration: `Type=notify`, a watchdog ping on each healthy
   loop, reload on `SIGHUP` for key rotation, `Restart=on-failure` with a start
   limit. Write the controller unit file.
-- [ ] Behaviour on GitHub trouble: a 401 becomes the "credential rejected"
+- [x] Behaviour on GitHub trouble: a 401 becomes the "credential rejected"
   state (reported, no crash loop), a 5xx or timeout becomes "degraded".
-- [ ] Log one line per cycle summary and per hand-off.
-- [ ] Test with the fake GitHub server and temp directories; no root needed.
+- [x] Log one line per cycle summary and per hand-off.
+- [x] Test with the fake GitHub server and temp directories; no root needed.
 
 <!-- Checkboxes are the resume mechanism: a session that stops mid-stage marks
 the row `doing`, ticks the boxes it finished, and writes a handoff note in the
