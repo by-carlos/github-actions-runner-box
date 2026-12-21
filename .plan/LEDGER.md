@@ -16,7 +16,7 @@ protocol, finish protocol).
 |---|---|---|---|---|
 | S0 Repo skeleton, strict config parser, check entry point | done | yes | 2026-12-21 | Skeleton, strict config readers, stubs, check entry point and pre-push hook; check passes (198 tests) |
 | S1 GitHub-side spikes §7-S2 and §7-S4 | done | yes | 2026-12-21 | App approach holds; labels explicit; cut-off 63-80d after next release; expiry check parked |
-| S2 Test hypervisor: test VM behind the firewall | doing | yes | 2026-12-21 | CI VLAN segment on the router; test VM behind it; 30/30 root probes pass; clean-base snapshot |
+| S2 Test hypervisor: test VM behind the firewall | done | yes | 2026-12-21 | CI VLAN segment on the router; test VM behind it; 30/30 root probes pass; clean-base snapshot |
 | S3 Isolation spike §7-S1 on the test VM | todo | — | — | — |
 | S4 OpenWrt spike §7-S5 (fw3 and fw4) | todo | — | — | — |
 | S5 CI workflow and required-check ruleset | todo | — | — | — |

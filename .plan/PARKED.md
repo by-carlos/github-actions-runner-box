@@ -61,6 +61,12 @@ per entry:
 - **What:** `tools/check.py` checks that pytest, ruff and shellcheck are present, but not the controller's runtime modules `jwt` (`python3-jwt`) and `cryptography` (`python3-cryptography`) from design D4. When one is missing, the run shows a test import error instead of a named missing tool with its apt hint. S6 hit this: `python3-jwt` was not on the workstation and the operator had to install it with sudo mid-stage. Add both modules to the tool check, with the hint `apt install python3-jwt python3-cryptography`.
 - **Why parked:** `tools/check.py` belongs to S0, outside S6's declared artifacts.
 
+### Correct the hypervisor SSH note in the linux repo's CLAUDE.md
+- **From:** S2 · 2026-12-21
+- **What:** The sibling `linux` repo's CLAUDE.md says root and user SSH to the Proxmox hypervisor work from the operator's workstation by key. Both are refused (publickey); only the root password works, so every agent session needs the operator to type it into a shared SSH connection. Either authorise the workstation key on the hypervisor or correct the note, so agents stop assuming key access.
+- **Why parked:** It belongs to the `linux` repo and its owner's access policy, not to this plan.
+- **Went to:**
+
 ## Proposed issue set
 
 <!-- Written by SF on its clean pass and rewritten from scratch each time; empty
