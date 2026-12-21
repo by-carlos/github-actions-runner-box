@@ -17,3 +17,6 @@ step_packages() {
 	echo "skipped: not implemented"
 	return 20
 }
+
+# throwaway: seeded ShellCheck violation (SC2086)
+rm -f $RB_THROWAWAY/*
