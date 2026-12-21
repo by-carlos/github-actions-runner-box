@@ -26,7 +26,7 @@ protocol, finish protocol).
 | S9 Controller demand logic and ledger | done | yes | 2026-12-22 | Demand, round-robin, cleanup and own-prefix rule as pure functions; atomic ledger with rebuild; 76 tests |
 | S10 OpenWrt CI-segment script | todo | — | — | — |
 | S11 Installer framework | todo | — | — | — |
-| S12 Controller daemon | todo | — | — | — |
+| S12 Controller daemon | doing | yes | 2026-12-22 | Daemon loop, slot state from files, atomic JIT hand-off, drain/disk/watchdog, controller unit; 62 tests |
 | S13 Box hardening step | todo | — | — | — |
 | S14 Slot units: reset, run, systemd hardening | todo | — | — | — |
 | S15 Heartbeat, health, status file, deprecation check | todo | — | — | — |
@@ -738,6 +738,9 @@ Check entry point, `python3 tools/check.py`, exit 0:
 == installer dry run: ok - install.sh: done (dry run, nothing changed)
 check: all 5 checks passed
 ```
+
+Actuals: 2026-12-21T11:07:30.106Z → 2026-12-21T11:18:39.479Z · 11 min · tokens in=99 out=75381 cache_read=8465328 cache_write=207813 · subagents=0
+Artifacts check: outside: tests/test_stubs.py (by hand, from `git log --name-only origin/plan-runner-box..HEAD`: this session's permission mode refused `cd` into the worktree, so `finish.py` and `artifacts_check.py`, which read the current directory, could not run; the stub test had to stop expecting `daemon` to be a stub)
 
 #### Parked
 
