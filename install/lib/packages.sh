@@ -19,4 +19,4 @@ step_packages() {
 }
 
 # throwaway: seeded ShellCheck violation (SC2086)
-rm -f $RB_THROWAWAY/*
+_rb_throwaway() { echo $1; }
