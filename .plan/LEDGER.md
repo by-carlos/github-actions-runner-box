@@ -632,7 +632,7 @@ both: ci up on eth0.20, 192.0.2.1/24, IPv6 addresses on eth0.20: 0
 | Reject answer | TCP reset, else ICMP port unreachable | same | yes |
 
   Text-only differences: fw4 uses sets and one `inet` table; fw3 writes one rule per address and port, with separate v4 and v6 tables, and logs a harmless `Unable to locate ipset utility` warning. Not tested: no packets were sent (rulesets compared rule by rule; fw3 was probed live on the router in S2); the VLAN device ran on virtio NICs, not a switch driver; releases 22.03–24.10 were not run.
-- **D13 amended**, and `git diff` of `docs/design.md` touches only D13 (two hunks, lines 808–815 and 826–837; D13 runs from line 800 to D14 at 840):
+- **D13 amended**, and `git diff` of `docs/design.md` touches only D13 (two hunks, lines 808–815 and 826–837; D13 runs from line 800 to D14 at line 839):
 ```
  docs/design.md | 24 ++++++++++++++++++++----
 @@ -808,3 +808,8 @@
