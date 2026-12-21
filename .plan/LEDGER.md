@@ -23,10 +23,10 @@ protocol, finish protocol).
 | S6 Controller GitHub client | done | yes | 2026-12-21 | GitHub client: App auth, owner guard before every mint, discovery, JIT mint/delete; 35 tests |
 | S7 Failover command | done | yes | 2026-12-21 | Failover command: --off/--on over a repo list, queued-run commands printed, dry run; 9 tests with mock gh |
 | S8 Native runner spike §7-S3 on the test VM | todo | — | — | — |
-| S9 Controller demand logic and ledger | todo | — | — | — |
+| S9 Controller demand logic and ledger | done | yes | 2026-12-22 | Demand, round-robin, cleanup and own-prefix rule as pure functions; atomic ledger with rebuild; 76 tests |
 | S10 OpenWrt CI-segment script | todo | — | — | — |
 | S11 Installer framework | todo | — | — | — |
-| S12 Controller daemon | todo | — | — | — |
+| S12 Controller daemon | doing | yes | 2026-12-22 | Daemon loop, slot state from files, atomic JIT hand-off, drain/disk/watchdog, controller unit; 62 tests |
 | S13 Box hardening step | todo | — | — | — |
 | S14 Slot units: reset, run, systemd hardening | todo | — | — | — |
 | S15 Heartbeat, health, status file, deprecation check | todo | — | — | — |
@@ -712,7 +712,101 @@ Artifacts check: outside: tests/test_stubs.py
 _(empty)_
 
 ### S9 Controller demand logic and ledger
-_(empty)_
+
+#### As built
+
+- `controller/runnerbox/demand.py`, pure (no I/O, no clock):
+  - `labels_match(job_labels, box_labels)` / `servable(jobs, box_labels)` — `self-hosted` implied, no case; `queued_by_repo(jobs)` counts per repo.
+  - `per_repo_cap(slots, max_slots_per_repo=None)` — `MAX_SLOTS_PER_REPO` when set, else `SLOTS − 1`, never below 1.
+  - `shortfall(queued, idle, held, cap)` — per repo `min(queued − idle, cap − held)`, positive only; `held` counts idle and busy slots.
+  - `allocate(need, free_slots, after=None) -> [Grant(repo, slot)]` — one slot per repo per turn in name order; pass the previous cycle's last `Grant.repo` as `after` so the turn rotates.
+  - Names: `runner_name(box, slot, seq)` = `runnerbox-<box>-<slot>-<seq>`; `parse_name(name, box)` is the own-prefix rule (full match only); `next_name(box, slot, taken)` takes the per-box max sequence + 1.
+  - Cleanup: `idle_runners(entries, now, idle_timeout)`; `orphan_registrations(registrations, held_names, box, first_seen, now, idle_timeout) -> (due, first_seen)` — offline, own-name, not in the ledger, seen for `idle_timeout`; the daemon carries `first_seen` between cycles.
+- `controller/runnerbox/ledger.py`: `Entry(name, runner_id, repo, slot, minted_at, took_job)`, `Ledger` (one runner per slot; `held_by_repo`, `idle_by_repo`, `by_slot`, `add`, `remove`, `observe(registrations)` marks busy runners `took_job`), `load` (absent → empty; anything else unreadable → `LedgerError`), `save` (mkstemp in the same dir, fsync, chmod 0640, `os.replace`, fsync dir; clears a leftover `.state.json.*.tmp`), `held_slots(drop_dir, slots)` (presence of `drop/N/jit` only, never read), `rebuild(box, held, registrations, now)` (own names in held slots, highest seq wins per slot, `minted_at = now`, `took_job = busy`).
+
+#### For later stages
+
+- **S12:** the box name in runner names (`<box>`) has no config key in design D11 or D-22; S12 picks its source (e.g. the hostname) and passes it to `parse_name`/`next_name`/`rebuild`/`orphan_registrations`. On `RunnerNameTaken`, call `next_name` with the ledger names plus `runners()` names. On start, `rebuild` rather than trusting `load`; on `LedgerError`, rebuild. `demand.labels_match` duplicates S6's private `github._labels_satisfied` (same rule); the daemon may filter in either place.
+
+#### Acceptance evidence (2026-12-22, from the stage worktree)
+
+`python3 -m pytest tests/test_demand.py tests/test_ledger.py -v` (76 passed in 0.20s). Coverage by acceptance item: demand with and without idle runners `test_shortfall[no idle runners|idle runners cover part|idle runners cover all|more idle than queued|busy runners do not cover demand]`; per-repo cap `test_per_repo_cap[*]`, `test_shortfall[cap limits a burst|cap counts busy slots|cap already reached|idle and cap together]`; round-robin with three repos and two slots `test_round_robin_three_repos_two_slots`; matrix burst `test_matrix_burst_cannot_starve_a_second_repo`; idle cleanup `test_idle_cleanup[*]`; offline cleanup `test_offline_cleanup_waits_the_idle_timeout_then_deletes`, `test_first_seen_drops_registrations_that_went_away`; own-prefix rule `test_own_prefix_rule[*]`, `test_parse_name[*]`; ledger write killed between temp file and rename (real `SIGKILL` in a child process) `test_write_killed_between_temp_file_and_rename_keeps_old_state`, plus `test_failed_rename_leaves_old_state_and_no_temp`; rebuild from slot files and a fake API `test_rebuild_from_slot_files_and_a_fake_api`.
+
+```
+tests/test_demand.py::test_labels_match[job0-box0-True] PASSED
+tests/test_demand.py::test_labels_match[job1-box1-True] PASSED
+tests/test_demand.py::test_labels_match[job2-box2-True] PASSED
+tests/test_demand.py::test_labels_match[job3-box3-True] PASSED
+tests/test_demand.py::test_labels_match[job4-box4-True] PASSED
+tests/test_demand.py::test_labels_match[job5-box5-False] PASSED
+tests/test_demand.py::test_labels_match[job6-box6-False] PASSED
+tests/test_demand.py::test_labels_match[job7-box7-False] PASSED
+tests/test_demand.py::test_servable_keeps_matching_jobs_in_order_and_counts_per_repo PASSED
+tests/test_demand.py::test_per_repo_cap[4-None-3] PASSED
+tests/test_demand.py::test_per_repo_cap[2-None-1] PASSED
+tests/test_demand.py::test_per_repo_cap[1-None-1] PASSED
+tests/test_demand.py::test_per_repo_cap[4-2-2] PASSED
+tests/test_demand.py::test_per_repo_cap[4-4-4] PASSED
+tests/test_demand.py::test_per_repo_cap[4-0-1] PASSED
+tests/test_demand.py::test_shortfall[no idle runners-...] PASSED
+tests/test_demand.py::test_shortfall[idle runners cover part-...] PASSED
+tests/test_demand.py::test_shortfall[idle runners cover all-...] PASSED
+tests/test_demand.py::test_shortfall[more idle than queued-...] PASSED
+tests/test_demand.py::test_shortfall[busy runners do not cover demand-...] PASSED
+tests/test_demand.py::test_shortfall[cap limits a burst-...] PASSED
+tests/test_demand.py::test_shortfall[cap counts busy slots-...] PASSED
+tests/test_demand.py::test_shortfall[cap already reached-...] PASSED
+tests/test_demand.py::test_shortfall[idle and cap together-...] PASSED
+tests/test_demand.py::test_shortfall[repos are independent-...] PASSED
+tests/test_demand.py::test_shortfall[nothing queued-...] PASSED
+tests/test_demand.py::test_round_robin_three_repos_two_slots PASSED
+tests/test_demand.py::test_matrix_burst_cannot_starve_a_second_repo PASSED
+tests/test_demand.py::test_allocate_table[need0..need7] PASSED (8 cases)
+tests/test_demand.py::test_parse_name[*] PASSED (9 cases)
+tests/test_demand.py::test_next_name_runs_above_every_taken_sequence PASSED
+tests/test_demand.py::test_idle_cleanup[0-False-False] PASSED
+tests/test_demand.py::test_idle_cleanup[299.0-False-False] PASSED
+tests/test_demand.py::test_idle_cleanup[300.0-False-True] PASSED
+tests/test_demand.py::test_idle_cleanup[3000.0-False-True] PASSED
+tests/test_demand.py::test_idle_cleanup[3000.0-True-False] PASSED
+tests/test_demand.py::test_offline_cleanup_waits_the_idle_timeout_then_deletes PASSED
+tests/test_demand.py::test_own_prefix_rule[runnerbox-box1-1-3-offline-False-True] PASSED
+tests/test_demand.py::test_own_prefix_rule[runnerbox-box1-1-3-offline-True-False] PASSED
+tests/test_demand.py::test_own_prefix_rule[runnerbox-box1-1-3-online-False-False] PASSED
+tests/test_demand.py::test_own_prefix_rule[runnerbox-box2-1-3-offline-False-False] PASSED
+tests/test_demand.py::test_own_prefix_rule[build-server-offline-False-False] PASSED
+tests/test_demand.py::test_own_prefix_rule[runnerbox-box1-offline-False-False] PASSED
+tests/test_demand.py::test_own_prefix_rule[runnerbox-box1-1-3-old-offline-False-False] PASSED
+tests/test_demand.py::test_first_seen_drops_registrations_that_went_away PASSED
+tests/test_ledger.py::test_counts_per_repo PASSED
+tests/test_ledger.py::test_a_slot_holds_one_runner PASSED
+tests/test_ledger.py::test_observe_marks_busy_runners_as_having_taken_a_job PASSED
+tests/test_ledger.py::test_save_and_load_round_trip PASSED
+tests/test_ledger.py::test_absent_file_is_an_empty_ledger PASSED
+tests/test_ledger.py::test_a_bad_file_is_a_ledger_error[*] PASSED (6 cases)
+tests/test_ledger.py::test_failed_rename_leaves_old_state_and_no_temp PASSED
+tests/test_ledger.py::test_write_killed_between_temp_file_and_rename_keeps_old_state PASSED
+tests/test_ledger.py::test_held_slots_from_the_drop_files PASSED
+tests/test_ledger.py::test_rebuild_from_slot_files_and_a_fake_api PASSED
+tests/test_ledger.py::test_rebuild_with_nothing_held_is_empty PASSED
+============================== 76 passed in 0.20s ==============================
+```
+
+(Parametrised cases with identical outcomes are folded onto one line above; each ran and passed individually.)
+
+Check entry point, `python3 tools/check.py`, exit 0:
+
+```
+== shellcheck (15 files): ok
+== ruff check: ok - All checks passed!
+== ruff format --check: ok - 24 files already formatted
+== pytest: ok - 316 passed in 4.21s
+== installer dry run: ok - install.sh: done (dry run, nothing changed)
+check: all 5 checks passed
+```
+
+Actuals: 2026-12-21T10:59:34.659Z → 2026-12-21T11:04:20.947Z · 5 min · tokens in=59 out=32957 cache_read=3526894 cache_write=127501 · subagents=0
+Artifacts check: match (by hand: this session's permission mode refused `cd` into the worktree, so `finish.py` and `artifacts_check.py`, which read the current directory, could not run; the stage commit touches exactly the four `## Artifacts` paths besides `.plan/`)
 
 ### S10 OpenWrt CI-segment script
 _(empty)_
@@ -721,7 +815,118 @@ _(empty)_
 _(empty)_
 
 ### S12 Controller daemon
-_(empty)_
+
+#### As built
+
+- `controller/runnerbox/slots.py`: `SlotPaths` (D-21 state, drop, homes), `SlotReader.read(slot, now)` → `Slot(number, state, since)` with `SlotState` FREE / BUSY / HELD / STARTING / UNUSABLE / QUARANTINED (quarantined beats everything, then `jit`, then `hold`, then `ready`; "neither" becomes UNUSABLE after 600 s, timed in memory; a quarantine's age is the marker's mtime). `write_jit(paths, slot, encoded)` writes `jit.tmp` 0640 with `O_EXCL|O_NOFOLLOW`, fsyncs, **links** it to `jit` (refuses to replace one, `SlotBusy`), unlinks the temp name, fsyncs the dir. `disk_free(path, statvfs)` → percent space (`f_bavail`) and inodes (`f_favail`; no inode limit = 100%).
+- `controller/runnerbox/daemon.py`: `Settings.from_config` (D-28 for `IDLE_TIMEOUT`/`POLL_INTERVAL` and the box name; D-22 thresholds default 10), `BoxPaths` (D-21), `Notifier` (`$NOTIFY_SOCKET`, abstract `@` names, `$WATCHDOG_USEC`/`$WATCHDOG_PID`), `Daemon.cycle()` → `CycleReport` (GitHub state, slots, stop flags with ages, disk-low slots, queued per repo, hand-offs, deletions, `summary()`), `Daemon.run()` (READY, a cycle, `WATCHDOG=1` with `STATUS=<summary>`, a wait in 1 s slices that pings every half watchdog interval and ends early on a signal; SIGTERM/SIGINT stop, SIGHUP reloads config and key with RELOADING/READY; a failed reload keeps the running config). `main`: `runnerbox daemon [--config F] [--once]`, exit 2 on a bad config or unreadable key (the unit does not restart on 2). Logs get journald `<N>` level prefixes when `JOURNAL_STREAM` is set.
+- Cycle order: read slots, log quarantined/unusable at error level with age, drop ledger entries whose `jit` is gone (reset ran), stop flags (drain warning, outside-layer error, each with age, every cycle), disk check of free slots, then GitHub: servable repos, `runners()` per repo, rebuild the ledger on the first good cycle after start (else `observe`), cleanup (idle timeout, idle runners of repos no longer served, offline own-name orphans), and only without a stop flag: queued jobs, shortfall, round-robin grants, mint, write, save the ledger after each hand-off. 401 → `credential-rejected` (logged once on entry), 5xx/network/other API error → `degraded`, quota → `rate-limited` (next poll waits for the reset).
+- `install/systemd/runnerbox-controller.service`: `Type=notify`, `User=runnerbox`, `WatchdogSec=5min`, `Restart=on-failure`, start limit 5 in 10 min, `RestartPreventExitStatus=2`, `ExecReload=kill -HUP`, `ProtectSystem=strict` with `ReadWritePaths=/var/lib/runnerbox /run/runnerbox`, no capabilities, syscall filter. Defaults taken: `.plan/defaults/S12.md`.
+- `tests/test_stubs.py` (outside `## Artifacts`): `daemon` removed from the stub list, because the subcommand now exists.
+
+#### For later stages
+
+- **S14:** `run-slot` must read `IDLE_TIMEOUT` in the D-28 forms (the sample's `30min` is not a `timeout(1)` duration). The controller deletes an idle runner's registration at `IDLE_TIMEOUT`; `run-slot` stops the runner on its own at the same time. The controller only creates `jit` (0640) in `drop/N/`; the reset removes it.
+- **S15:** wire into `Daemon.run()` after `cycle()`; `Daemon.last_report` / the returned `CycleReport` carry the GitHub state, slot states with `Slot.age(now)`, the stop flags with ages and the disk-low slots. `Daemon.github_state` holds the current state.
+- **S11/S19:** the unit needs `/var/lib/runnerbox` and `/run/runnerbox` to exist (`ReadWritePaths`), the ledger dir writable by `runnerbox`, and `/srv/runnerbox/slots/N` to exist for the disk check (a missing home is reported and the slot is not handed out).
+- **S23:** the unit's sandboxing (`MemoryDenyWriteExecute`, `SystemCallFilter`) is verified only by `systemd-analyze verify`; watch the first start on the test VM.
+- `runners()` is called once per served repo per cycle without a conditional request (S6's client); at a 30 s poll that is about 120 quota calls per repo per hour.
+
+#### Acceptance evidence (2026-12-22, from the stage worktree)
+
+`python3 -m pytest -v tests/test_slots.py tests/test_daemon.py` (62 passed in 4.65s). Coverage by acceptance item: atomic hand-off `test_the_final_name_never_appears_before_the_content_is_complete`, `test_a_reader_never_sees_a_partial_file` (a reader thread across 100 hand-offs of 200 kB), `test_a_write_killed_before_publishing_leaves_no_jit`; busy slot `test_a_busy_slot_is_never_given_a_second_file`, `test_a_jit_that_appears_during_the_write_is_not_replaced`, `test_a_busy_slot_is_not_given_a_second_file`, `test_no_mint_when_every_slot_is_busy`; hold marker `test_hold_marker_is_never_free`, `test_a_slot_with_the_hold_marker_is_not_given_a_file`; drain and its age `test_a_stop_flag_stops_minting_and_logs_its_age[drain-30|outside_layer-40]`; low disk `test_low_disk_stops_minting_and_is_reported`, `test_disk_threshold[*]`; unusable `test_an_unusable_slot_is_reported`; quarantined at error level with age `test_a_quarantined_slot_is_logged_at_error_level_with_its_age`; 401 `test_a_401_is_the_credential_rejected_state_not_a_crash`; 5xx `test_a_5xx_or_network_failure_is_degraded[500|502|drop]`; notify socket `test_ready_and_watchdog_messages_are_sent`; unit file `test_unit_file_syntax`, `test_unit_file_passes_systemd_analyze_verify`.
+
+```
+tests/test_slots.py::test_ready_without_jit_is_free PASSED
+tests/test_slots.py::test_jit_present_is_busy PASSED
+tests/test_slots.py::test_hold_marker_is_never_free PASSED
+tests/test_slots.py::test_quarantined_is_unusable_with_the_marker_age PASSED
+tests/test_slots.py::test_neither_ready_nor_busy_turns_unusable_after_ten_minutes PASSED
+tests/test_slots.py::test_read_all PASSED
+tests/test_slots.py::test_write_jit_publishes_the_whole_file_with_mode_0640 PASSED
+tests/test_slots.py::test_the_final_name_never_appears_before_the_content_is_complete PASSED
+tests/test_slots.py::test_a_reader_never_sees_a_partial_file PASSED
+tests/test_slots.py::test_a_write_killed_before_publishing_leaves_no_jit PASSED
+tests/test_slots.py::test_a_leftover_temp_file_is_replaced PASSED
+tests/test_slots.py::test_a_busy_slot_is_never_given_a_second_file PASSED
+tests/test_slots.py::test_a_jit_that_appears_during_the_write_is_not_replaced PASSED
+tests/test_slots.py::test_disk_threshold[<lambda>-False0] PASSED
+tests/test_slots.py::test_disk_threshold[<lambda>-True0] PASSED
+tests/test_slots.py::test_disk_threshold[<lambda>-False1] PASSED
+tests/test_slots.py::test_disk_threshold[<lambda>-True1] PASSED
+tests/test_slots.py::test_disk_threshold[<lambda>-False2] PASSED
+tests/test_slots.py::test_disk_free_on_a_real_filesystem PASSED
+tests/test_daemon.py::test_a_queued_job_is_handed_to_a_ready_slot PASSED
+tests/test_daemon.py::test_an_idle_handed_runner_covers_the_queued_job PASSED
+tests/test_daemon.py::test_a_busy_slot_is_not_given_a_second_file PASSED
+tests/test_daemon.py::test_no_mint_when_every_slot_is_busy PASSED
+tests/test_daemon.py::test_a_slot_with_the_hold_marker_is_not_given_a_file PASSED
+tests/test_daemon.py::test_free_slots_go_round_robin_across_repositories PASSED
+tests/test_daemon.py::test_a_stop_flag_stops_minting_and_logs_its_age[drain-30] PASSED
+tests/test_daemon.py::test_a_stop_flag_stops_minting_and_logs_its_age[outside_layer-40] PASSED
+tests/test_daemon.py::test_low_disk_stops_minting_and_is_reported PASSED
+tests/test_daemon.py::test_an_unusable_slot_is_reported PASSED
+tests/test_daemon.py::test_a_quarantined_slot_is_logged_at_error_level_with_its_age PASSED
+tests/test_daemon.py::test_a_401_is_the_credential_rejected_state_not_a_crash PASSED
+tests/test_daemon.py::test_a_5xx_or_network_failure_is_degraded[500] PASSED
+tests/test_daemon.py::test_a_5xx_or_network_failure_is_degraded[502] PASSED
+tests/test_daemon.py::test_a_5xx_or_network_failure_is_degraded[drop] PASSED
+tests/test_daemon.py::test_rate_limited_waits_for_the_reset PASSED
+tests/test_daemon.py::test_a_refused_repository_gets_no_runner PASSED
+tests/test_daemon.py::test_start_rebuilds_the_ledger_from_slot_files_and_github PASSED
+tests/test_daemon.py::test_a_reset_slot_drops_its_runner_from_the_ledger PASSED
+tests/test_daemon.py::test_an_idle_runner_is_deleted_after_the_idle_timeout PASSED
+tests/test_daemon.py::test_a_runner_that_took_a_job_is_not_deleted_as_idle PASSED
+tests/test_daemon.py::test_offline_orphans_of_this_box_are_deleted_and_others_left_alone PASSED
+tests/test_daemon.py::test_a_taken_runner_name_is_retried_above_the_registered_ones PASSED
+tests/test_daemon.py::test_ready_and_watchdog_messages_are_sent PASSED
+tests/test_daemon.py::test_notifier_reads_the_systemd_environment PASSED
+tests/test_daemon.py::test_sighup_reloads_the_config_and_key PASSED
+tests/test_daemon.py::test_a_failed_reload_keeps_the_running_config PASSED
+tests/test_daemon.py::test_a_signal_during_the_wait_ends_it PASSED
+tests/test_daemon.py::test_settings_from_the_sample_config PASSED
+tests/test_daemon.py::test_settings_defaults_and_errors PASSED
+tests/test_daemon.py::test_parse_duration[300-300] PASSED
+tests/test_daemon.py::test_parse_duration[300s-300] PASSED
+tests/test_daemon.py::test_parse_duration[5min-300] PASSED
+tests/test_daemon.py::test_parse_duration[5m-300] PASSED
+tests/test_daemon.py::test_parse_duration[1h-3600] PASSED
+tests/test_daemon.py::test_box_name_from_the_host_name[runner-01.lan.example-runner-01] PASSED
+tests/test_daemon.py::test_box_name_from_the_host_name[Box_A-box-a] PASSED
+tests/test_daemon.py::test_box_name_from_the_host_name[----box] PASSED
+tests/test_daemon.py::test_main_exits_2_on_a_bad_config PASSED
+tests/test_daemon.py::test_journal_formatter_marks_the_level PASSED
+tests/test_daemon.py::test_unit_file_syntax PASSED
+tests/test_daemon.py::test_unit_file_passes_systemd_analyze_verify PASSED
+tests/test_daemon.py::test_cycle_report_is_json_friendly PASSED
+============================== 62 passed in 4.65s ==============================
+```
+
+Unit file, `systemd-analyze verify` (systemd 257 on the workstation; the copy's `ExecStart` binary is swapped for `/usr/bin/true`, since `/usr/local/bin/runnerbox` exists only on a box):
+
+```
+$ systemd-analyze verify --man=no runnerbox-controller.service
+(no output)
+exit 0
+```
+
+Check entry point, `python3 tools/check.py`, exit 0:
+
+```
+== shellcheck (15 files): ok
+== ruff check: ok - All checks passed!
+== ruff format --check: ok - 28 files already formatted
+== pytest: ok - 377 passed in 8.92s
+== installer dry run: ok - install.sh: done (dry run, nothing changed)
+check: all 5 checks passed
+```
+
+Actuals: 2026-12-21T11:07:30.106Z → 2026-12-21T11:18:39.479Z · 11 min · tokens in=99 out=75381 cache_read=8465328 cache_write=207813 · subagents=0
+Artifacts check: outside: tests/test_stubs.py (by hand, from `git log --name-only origin/plan-runner-box..HEAD`: this session's permission mode refused `cd` into the worktree, so `finish.py` and `artifacts_check.py`, which read the current directory, could not run; the stub test had to stop expecting `daemon` to be a stub)
+
+#### Parked
+
+- The GitHub client's `runners()` uses no conditional request, so the daemon's per-cycle registration listing costs one quota call per served repository per poll; make it conditional (ETag) or list registrations less often once the live poll cost is measured.
 
 ### S13 Box hardening step
 _(empty)_

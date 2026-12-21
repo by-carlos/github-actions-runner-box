@@ -286,6 +286,16 @@ same commit; feedback on the brief is applied here, never to the brief.
   The new required key `PROBE_TRUSTED_TARGET` (design D11) is added to the
   config parsers by S18, since S0 is done. Stages touched: S2, S3, S4, S8,
   S10, S12, S15, S16, S18, S21, S23, S24.
+- **D-28 — Config durations and the runner box name** *(Decided by S12,
+  2026-12-22)*. `IDLE_TIMEOUT` is whole seconds, or a whole number with one
+  of the suffixes `s`, `sec`, `m`, `min`, `h`, `hr` (the sample config's
+  `30min`); empty means 300 seconds. `POLL_INTERVAL` is whole seconds; empty
+  means 30. The controller reads them with `runnerbox.daemon.parse_duration`,
+  and `run-slot` (S14) must accept the same forms. The `<box>` part of runner
+  names (`runnerbox-<box>-<slot>-<seq>`) is the host name's first label,
+  lowercased, with every run of characters other than letters, digits and
+  hyphens replaced by one hyphen (`runnerbox.daemon.box_name`); `doctor` and
+  `status` (S18) use the same function.
 - **Git strategy:** branch-per-stage (fixed — the only supported model).
   `.plan/` is **tracked** on the plan branch and the plan branch has an
   **upstream** — both are load-bearing, not housekeeping (preflight step 0.0).
