@@ -589,7 +589,76 @@ Actuals: 2026-12-21T11:01:02.687Z → 2026-12-21T11:32:07.793Z · 31 min · toke
 Artifacts check: match
 
 ### S4 OpenWrt spike §7-S5 (fw3 and fw4)
-_(empty)_
+
+#### Acceptance evidence (2026-12-22)
+
+Finding: **one code path.** The same batch gives the same behaviour on fw3 and fw4. Design D13 amended. Full write-up: `spikes/openwrt/RESULTS.md`; dumps and `compare.txt` in `spikes/openwrt/results/`.
+
+- **Network listing per VM (names only; MACs masked)**, from `hv.sh netlist` while both VMs existed. Bridge `vmbrs4` was created by `ip link add … type bridge`, has no physical port, no address and IPv6 disabled; its member list printed empty because both VMs had already powered off (no taps):
+```
+VM 1241:
+net0: virtio=<mac>,bridge=vmbrs4,firewall=0
+net1: virtio=<mac>,bridge=vmbrs4,firewall=0
+VM 1242:
+net0: virtio=<mac>,bridge=vmbrs4,firewall=0
+net1: virtio=<mac>,bridge=vmbrs4,firewall=0
+bridge vmbrs4 members:
+```
+  The root password was set offline in each image (random, not kept) before first boot, so no interface was ever up without one. Both VMs ran OpenWrt's default LAN DHCP server on the internal bridge, and each WAN port took a lease from them (the fw3 VM's dnsmasq logged `DHCPACK(br-lan)` for both); no lease came from the real LAN.
+- **Batch:** `spikes/openwrt/candidate.uci` (S2's `spikes/test-vm/ci-segment.uci` with documentation addresses, `<PORT>` = `eth0`, VID 20). Both VMs accepted it:
+```
+fw3: DISTRIB_DESCRIPTION='OpenWrt 21.02.7 r16847-f8282da11e'
+fw4: DISTRIB_DESCRIPTION='OpenWrt 25.12.7 r33553-be3d18fc70'
+both: uci batch exit=0 · commit network/dhcp/firewall exit=0 · network reload exit=0 · dnsmasq reload exit=0 · firewall reload exit=0
+both: ci up on eth0.20, 192.0.2.1/24, IPv6 addresses on eth0.20: 0
+```
+- **Comparison (behaviour per rule, fw3 vs fw4) — differences: none found.**
+
+| Traffic | fw3 (21.02) | fw4 (25.12) | Same? |
+|---|---|---|---|
+| CI → router DHCP (UDP 68→67, v4) | accept | accept | yes |
+| CI → router, anything else (v4 and v6) | reject | reject | yes |
+| CI → WAN, reject-set destination | reject | reject | yes |
+| CI → reject-set address via a non-WAN port | reject (final FORWARD reject) | reject (final handle_reject) | yes |
+| CI → WAN, other destinations | accept, masqueraded | accept, masqueraded | yes |
+| CI → LAN | reject | reject | yes |
+| CI → CI (hairpin) | reject | reject | yes |
+| CI → WAN, IPv6 | policy accepts; no v6 on the CI device | same | yes |
+| Trusted hosts → CI, TCP 22 and 9100 | accept | accept | yes |
+| Other LAN hosts or ports → CI | reject | reject | yes |
+| WAN → CI | reject | reject | yes |
+| Router → CI | accept | accept | yes |
+| Established/related | accept first | accept first | yes |
+| Reject answer | TCP reset, else ICMP port unreachable | same | yes |
+
+  Text-only differences: fw4 uses sets and one `inet` table; fw3 writes one rule per address and port, with separate v4 and v6 tables, and logs a harmless `Unable to locate ipset utility` warning. Not tested: no packets were sent (rulesets compared rule by rule; fw3 was probed live on the router in S2); the VLAN device ran on virtio NICs, not a switch driver; releases 22.03–24.10 were not run.
+- **D13 amended**, and `git diff` of `docs/design.md` touches only D13 (two hunks, lines 808–815 and 826–837; D13 runs from line 800 to D14 at 840):
+```
+ docs/design.md | 24 ++++++++++++++++++++----
+@@ -808,3 +808,8 @@
+@@ -821 +826,12 @@
+```
+- **Removed** (`hv.sh teardown`, then checks):
+```
+purging VM 1241
+purging VM 1242
+--- after
+VMID NAME            STATUS
+1011 home-assistant  running
+1101 mini-me         stopped
+1201 ci-test-vm      running
+bridges: vmbr0, fwbr1010i0, fwbr1011i0, vmbr0v20   (no vmbrs4)
+/var/tmp/runnerbox-s4: No such file or directory
+zfs datasets matching vm-1241/1242: 0
+```
+  No address or hostname is tracked: the committed results drop the VMs' `ip addr` listings and their default-subnet lines (OpenWrt's default LAN range is the same as the estate's), and `tools/check.py` passes the estate-pattern check (all 5 checks, 377 tests).
+
+#### As built
+
+- `spikes/openwrt/hv.sh` (hypervisor helper: inventory, prepare, create, collect, netlist, teardown), `run.sh` (in-VM, first boot via `/etc/rc.local`), `compare.sh`, `candidate.uci`, `RESULTS.md`, `results/`.
+- Gotcha: OpenWrt `.img.gz` files carry trailing padding, so `gunzip` exits 2 ("trailing garbage ignored"); `hv.sh` accepts that.
+- Gotcha: two OpenWrt VMs on one bridge serve DHCP to each other's WAN port from their default LAN. Harmless on a portless bridge, but give each VM its own bridge if a later spike needs clean WAN state.
+- Root SSH to the hypervisor used one shared connection at `/tmp/s4-pve` (short path, under the socket-length limit) that the operator opened with the password; closed at the end.
 
 ### S5 CI workflow and required-check ruleset
 _(empty)_
