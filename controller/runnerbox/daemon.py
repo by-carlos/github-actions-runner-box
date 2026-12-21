@@ -1,0 +1,668 @@
+"""The controller daemon: ``runnerbox daemon`` (design D4).
+
+Each cycle it reads the slot files, polls GitHub, asks the demand logic what
+to do and hands single-use JIT configurations to free slots:
+
+1. Read every slot's state from its files (``slots.SlotReader``); log each
+   quarantined or unusable slot at error level, with its age (plan D-26).
+2. Forget ledger entries whose slot no longer holds a JIT file: the slot's
+   reset has run, so the runner is gone.
+3. List the served repositories and their registered runners. Rebuild the
+   ledger from the slot files and GitHub on the first good cycle after a
+   start; afterwards mark runners GitHub reports busy as having taken a job.
+4. Clean up: delete the registration of a runner that took no job within
+   ``IDLE_TIMEOUT``, of an idle runner whose repository is no longer served,
+   and of an offline registration of this box's that no slot holds.
+5. Unless the drain flag or the outside-layer flag is set (plan D-21), find
+   the queued jobs, compute the shortfall, give free slots round-robin and,
+   for each grant, mint a JIT configuration and write it into the slot. A
+   slot whose filesystem is below the free-space or free-inode threshold
+   (plan D-22) is not handed out.
+
+GitHub trouble never crashes the loop: a 401 is the ``credential-rejected``
+state, a 5xx or timeout ``degraded``, a spent quota ``rate-limited`` (the next
+poll waits for the reset). The daemon runs under systemd ``Type=notify``: it
+sends ``READY=1`` once started, ``WATCHDOG=1`` after every completed cycle
+and while it waits, and reloads the config and the App key on ``SIGHUP``.
+
+The JIT configuration and the installation token appear in no log line.
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import os
+import re
+import signal
+import socket
+import sys
+import time
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
+from enum import StrEnum
+from pathlib import Path
+
+from runnerbox import config as config_mod
+from runnerbox.config import ConfigError, get_list
+from runnerbox.demand import (
+    allocate,
+    idle_runners,
+    next_name,
+    orphan_registrations,
+    per_repo_cap,
+    queued_by_repo,
+    shortfall,
+)
+from runnerbox.github import (
+    ApiError,
+    CredentialRejected,
+    Degraded,
+    GitHubClient,
+    GitHubError,
+    RateLimited,
+    RepoRefused,
+    RunnerNameTaken,
+)
+from runnerbox.ledger import Entry, Ledger, LedgerError, held_slots, rebuild
+from runnerbox.ledger import load as load_ledger
+from runnerbox.ledger import save as save_ledger
+from runnerbox.slots import Slot, SlotBusy, SlotPaths, SlotReader, SlotState, disk_free, write_jit
+
+log = logging.getLogger("runnerbox.daemon")
+
+DEFAULT_CONFIG = Path("/etc/runnerbox/box.env")
+DEFAULT_POLL_INTERVAL = 30.0  # seconds (design D4)
+DEFAULT_IDLE_TIMEOUT = 300.0  # seconds (design D4)
+DEFAULT_FS_MIN_FREE = 10.0  # percent (plan D-22)
+EXIT_CONFIG = 2  # bad config or key: systemd does not restart (RestartPreventExitStatus)
+WAIT_SLICE = 1.0  # seconds; how quickly a signal is noticed while waiting
+
+
+class GitHubState(StrEnum):
+    OK = "ok"
+    DEGRADED = "degraded"
+    CREDENTIAL_REJECTED = "credential-rejected"
+    RATE_LIMITED = "rate-limited"
+
+
+# --- Settings -------------------------------------------------------------
+
+_DURATION = re.compile(r"(\d+)(s|sec|m|min|h|hr)?", re.ASCII)
+_UNIT_SECONDS = {None: 1, "s": 1, "sec": 1, "m": 60, "min": 60, "h": 3600, "hr": 3600}
+
+
+def parse_duration(key: str, value: str, default: float) -> float:
+    """Seconds from ``300``, ``300s``, ``5min``, ``5m`` or ``1h``; empty is the default."""
+    if value == "":
+        return default
+    match = _DURATION.fullmatch(value)
+    if match is None:
+        raise ConfigError("<config>", 0, "value", f"{key} is not a duration such as 300 or 5min")
+    return float(int(match.group(1)) * _UNIT_SECONDS[match.group(2)])
+
+
+def _int(values: dict[str, str], key: str, minimum: int, default: int | None = None) -> int | None:
+    """A whole number; empty gives ``default``, and None there means required."""
+    raw = values.get(key, "")
+    if raw == "":
+        if default is None:
+            raise ConfigError("<config>", 0, "missing", f"{key} is required")
+        return default
+    if not raw.isdigit() or int(raw) < minimum:
+        raise ConfigError("<config>", 0, "value", f"{key} must be a whole number >= {minimum}")
+    return int(raw)
+
+
+REQUIRED = ("GITHUB_APP_ID", "GITHUB_APP_KEY_FILE", "GITHUB_OWNER")
+
+
+def box_name(hostname: str | None = None) -> str:
+    """This box's name in runner names: the host name's first label.
+
+    Runner names are ``runnerbox-<box>-<slot>-<seq>``; the box part keeps
+    lowercase letters, digits and hyphens only.
+    """
+    host = (hostname if hostname is not None else socket.gethostname()).split(".")[0]
+    name = re.sub(r"[^a-z0-9-]+", "-", host.lower()).strip("-")
+    return name or "box"
+
+
+@dataclass(frozen=True)
+class Settings:
+    """What the loop needs from the box config (design D11, plan D-22)."""
+
+    box: str
+    labels: tuple[str, ...]
+    slots: int
+    max_slots_per_repo: int | None = None
+    idle_timeout: float = DEFAULT_IDLE_TIMEOUT
+    poll_interval: float = DEFAULT_POLL_INTERVAL
+    fs_min_free: float = DEFAULT_FS_MIN_FREE
+    fs_min_inodes: float = DEFAULT_FS_MIN_FREE
+
+    @property
+    def cap(self) -> int:
+        return per_repo_cap(self.slots, self.max_slots_per_repo)
+
+    @property
+    def slot_numbers(self) -> range:
+        return range(1, self.slots + 1)
+
+    @classmethod
+    def from_config(cls, values: dict[str, str], box: str | None = None) -> Settings:
+        for key in REQUIRED:
+            if not values.get(key):
+                raise ConfigError("<config>", 0, "missing", f"{key} is required")
+        max_per_repo = values.get("MAX_SLOTS_PER_REPO", "")
+        idle = values.get("IDLE_TIMEOUT", "")
+        min_free = int(DEFAULT_FS_MIN_FREE)
+        return cls(
+            box=box if box is not None else box_name(),
+            labels=tuple(get_list(values, "RUNNER_LABELS")),
+            slots=_int(values, "SLOTS", 1),
+            max_slots_per_repo=_int(values, "MAX_SLOTS_PER_REPO", 1) if max_per_repo else None,
+            idle_timeout=parse_duration("IDLE_TIMEOUT", idle, DEFAULT_IDLE_TIMEOUT),
+            poll_interval=float(_int(values, "POLL_INTERVAL", 1, int(DEFAULT_POLL_INTERVAL))),
+            fs_min_free=float(_int(values, "SLOT_FS_MIN_FREE_PERCENT", 0, min_free)),
+            fs_min_inodes=float(_int(values, "SLOT_FS_MIN_FREE_INODES_PERCENT", 0, min_free)),
+        )
+
+
+@dataclass(frozen=True)
+class BoxPaths:
+    """The box paths the daemon reads and writes (plan decision D-21)."""
+
+    config: Path = DEFAULT_CONFIG
+    ledger: Path = Path("/var/lib/runnerbox/state.json")
+    drain: Path = Path("/run/runnerbox/drain")
+    outside_layer: Path = Path("/run/runnerbox/outside-layer-open")
+    slots: SlotPaths = field(default_factory=SlotPaths)
+
+
+# --- systemd notify -------------------------------------------------------
+
+
+class Notifier:
+    """``sd_notify`` over ``$NOTIFY_SOCKET``; does nothing outside systemd.
+
+    ``watchdog_interval`` is ``$WATCHDOG_USEC`` in seconds (when the watchdog
+    is meant for this process), or None when systemd set no watchdog.
+    """
+
+    def __init__(self, address: str | None = None, watchdog_interval: float | None = None):
+        env = os.environ
+        self.address = address if address is not None else env.get("NOTIFY_SOCKET") or None
+        if watchdog_interval is None and env.get("WATCHDOG_USEC"):
+            pid = env.get("WATCHDOG_PID")
+            if not pid or pid == str(os.getpid()):
+                watchdog_interval = int(env["WATCHDOG_USEC"]) / 1_000_000
+        self.watchdog_interval = watchdog_interval
+
+    def send(self, *fields: str) -> bool:
+        if not self.address:
+            return False
+        target = self.address
+        if target.startswith("@"):  # abstract namespace
+            target = "\0" + target[1:]
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM | socket.SOCK_CLOEXEC) as sock:
+                sock.connect(target)
+                sock.sendall("\n".join(fields).encode())
+        except OSError as exc:
+            log.warning("systemd notify failed: %s", exc)
+            return False
+        return True
+
+    def ready(self, status: str = "") -> bool:
+        return self.send("READY=1", *([f"STATUS={status}"] if status else []))
+
+    def watchdog(self, status: str = "") -> bool:
+        return self.send("WATCHDOG=1", *([f"STATUS={status}"] if status else []))
+
+    def reloading(self) -> bool:
+        usec = time.clock_gettime_ns(time.CLOCK_MONOTONIC) // 1000
+        return self.send("RELOADING=1", f"MONOTONIC_USEC={usec}")
+
+    def stopping(self) -> bool:
+        return self.send("STOPPING=1")
+
+
+# --- The loop -------------------------------------------------------------
+
+
+def fmt_age(seconds: float) -> str:
+    seconds = int(max(0, seconds))
+    if seconds < 120:
+        return f"{seconds}s"
+    if seconds < 7200:
+        return f"{seconds // 60}min"
+    return f"{seconds // 3600}h{seconds % 3600 // 60:02d}min"
+
+
+@dataclass
+class CycleReport:
+    """What one cycle saw and did; the heartbeat and status build on it."""
+
+    at: float
+    github: GitHubState = GitHubState.OK
+    detail: str = ""
+    slots: list[Slot] = field(default_factory=list)
+    flags: dict[str, float] = field(default_factory=dict)  # flag name -> age in seconds
+    disk_low: list[int] = field(default_factory=list)
+    queued: dict[str, int] = field(default_factory=dict)
+    handed: list[Entry] = field(default_factory=list)
+    deleted: list[str] = field(default_factory=list)
+
+    def count(self, state: SlotState) -> int:
+        return sum(1 for s in self.slots if s.state is state)
+
+    @property
+    def minting(self) -> bool:
+        return not self.flags
+
+    def summary(self) -> str:
+        counts = " ".join(f"{st.value}={self.count(st)}" for st in SlotState)
+        flags = ",".join(self.flags) or "none"
+        return (
+            f"cycle: github={self.github.value} slots {counts} queued={sum(self.queued.values())}"
+            f" handed={len(self.handed)} deleted={len(self.deleted)} disk-low={len(self.disk_low)}"
+            f" stop-flags={flags}"
+        )
+
+
+class Daemon:
+    """The controller's main loop; ``cycle`` is one poll, ``run`` loops."""
+
+    def __init__(
+        self,
+        settings: Settings,
+        client: GitHubClient,
+        paths: BoxPaths | None = None,
+        *,
+        clock: Callable[[], float] = time.time,
+        sleep: Callable[[float], None] = time.sleep,
+        notifier: Notifier | None = None,
+        statvfs: Callable[[str], os.statvfs_result] = os.statvfs,
+        reload: Callable[[], tuple[Settings, GitHubClient]] | None = None,
+    ) -> None:
+        self.settings = settings
+        self.client = client
+        self.paths = paths or BoxPaths()
+        self.clock = clock
+        self.sleep = sleep
+        self.notifier = notifier or Notifier(address="")
+        self.statvfs = statvfs
+        self.reload_fn = reload
+        self.reader = SlotReader(self.paths.slots)
+        self.ledger = Ledger()
+        self.github_state = GitHubState.OK
+        self.retry_at: float | None = None
+        self.last_report: CycleReport | None = None
+        self._needs_rebuild = True
+        self._first_seen: dict[tuple[str, int], float] = {}
+        self._last_repo: str | None = None
+        self._dirty = False
+        self._stop = False
+        self._reload = False
+
+    # -- start, stop, reload ----------------------------------------------
+
+    def start(self) -> None:
+        """Load the saved ledger as a first guess; the first good cycle rebuilds it."""
+        try:
+            self.ledger = load_ledger(self.paths.ledger)
+        except (LedgerError, OSError) as exc:
+            log.warning("ledger %s unreadable (%s): rebuilding from GitHub", self.paths.ledger, exc)
+            self.ledger = Ledger()
+        self._needs_rebuild = True
+
+    def request_stop(self, *_args) -> None:
+        self._stop = True
+
+    def request_reload(self, *_args) -> None:
+        self._reload = True
+
+    def reload(self) -> bool:
+        """Re-read the config and the App key (``SIGHUP``, key rotation)."""
+        self._reload = False
+        if self.reload_fn is None:
+            return False
+        self.notifier.reloading()
+        try:
+            settings, client = self.reload_fn()
+        except (ConfigError, OSError, GitHubError) as exc:
+            log.error("reload failed, keeping the running config: %s", exc)
+            self.notifier.ready()
+            return False
+        if settings.box != self.settings.box:
+            self._needs_rebuild = True
+        self.settings, self.client = settings, client
+        log.info("reloaded the config and the App key")
+        self.notifier.ready()
+        return True
+
+    # -- one cycle --------------------------------------------------------
+
+    def cycle(self) -> CycleReport:
+        now = self.clock()
+        report = CycleReport(at=now)
+        report.slots = self.reader.read_all(self.settings.slot_numbers, now)
+        self._log_slots(report.slots, now)
+        self._forget_reset_slots()
+        report.flags = self._stop_flags(now)
+        report.disk_low = self._disk_low(report.slots)
+        try:
+            self._github(report, now)
+        except CredentialRejected as exc:
+            self._set_state(GitHubState.CREDENTIAL_REJECTED, str(exc), report)
+        except RateLimited as exc:
+            self.retry_at = exc.reset_at
+            self._set_state(GitHubState.RATE_LIMITED, str(exc), report)
+        except (Degraded, ApiError) as exc:
+            self._set_state(GitHubState.DEGRADED, str(exc), report)
+        else:
+            self.retry_at = None
+            self._set_state(GitHubState.OK, "", report)
+        self._save()
+        log.info("%s", report.summary())
+        self.last_report = report
+        return report
+
+    def _set_state(self, state: GitHubState, detail: str, report: CycleReport) -> None:
+        report.github, report.detail = state, detail
+        if state is not self.github_state:
+            if state is GitHubState.OK:
+                log.info("GitHub reachable again (was %s)", self.github_state.value)
+            elif state is GitHubState.CREDENTIAL_REJECTED:
+                log.error(
+                    "GitHub rejected the credential: %s; check the App key, the App's"
+                    " installation and the clock. Retrying every poll.",
+                    detail,
+                )
+            else:
+                log.error("GitHub %s: %s", state.value, detail)
+        self.github_state = state
+
+    def _log_slots(self, slots: Iterable[Slot], now: float) -> None:
+        for slot in slots:
+            if slot.state is SlotState.QUARANTINED:
+                log.error(
+                    "slot %d: quarantined for %s; it takes no runner until root clears it",
+                    slot.number,
+                    fmt_age(slot.age(now)),
+                )
+            elif slot.state is SlotState.UNUSABLE:
+                log.error(
+                    "slot %d: unusable, neither ready nor busy for %s",
+                    slot.number,
+                    fmt_age(slot.age(now)),
+                )
+
+    def _forget_reset_slots(self) -> None:
+        held = held_slots(self.paths.slots.drop, {e.slot for e in self.ledger})
+        for entry in list(self.ledger):
+            if entry.slot not in held:
+                self.ledger.remove(entry.name)
+                self._dirty = True
+                log.info("runner %s: slot %d was reset, runner gone", entry.name, entry.slot)
+
+    def _stop_flags(self, now: float) -> dict[str, float]:
+        flags = {}
+        for name, path in (
+            ("drain", self.paths.drain),
+            ("outside-layer", self.paths.outside_layer),
+        ):
+            try:
+                age = now - path.stat().st_mtime
+            except FileNotFoundError:
+                continue
+            flags[name] = age
+            level = logging.ERROR if name == "outside-layer" else logging.WARNING
+            log.log(level, "%s flag %s set for %s: not minting", name, path, fmt_age(age))
+        return flags
+
+    def _disk_low(self, slots: Iterable[Slot]) -> list[int]:
+        low = []
+        s = self.settings
+        for slot in slots:
+            if slot.state is not SlotState.FREE:
+                continue
+            home = self.paths.slots.home(slot.number)
+            try:
+                free = disk_free(home, self.statvfs)
+            except OSError as exc:
+                log.error("slot %d: cannot read free space of %s: %s", slot.number, home, exc)
+                low.append(slot.number)
+                continue
+            if free.low(s.fs_min_free, s.fs_min_inodes):
+                log.warning(
+                    "slot %d: disk low (%.1f%% space, %.1f%% inodes free; minimum %g%% and"
+                    " %g%%): not handed out",
+                    slot.number,
+                    free.free_percent,
+                    free.free_inodes_percent,
+                    s.fs_min_free,
+                    s.fs_min_inodes,
+                )
+                low.append(slot.number)
+        return low
+
+    # -- the GitHub part --------------------------------------------------
+
+    def _github(self, report: CycleReport, now: float) -> None:
+        s = self.settings
+        repos = [r.full_name for r in self.client.servable_repositories()]
+        registrations = {repo: self.client.runners(repo) for repo in repos}
+        if self._needs_rebuild:
+            held = held_slots(self.paths.slots.drop, s.slot_numbers)
+            self.ledger = rebuild(s.box, held, registrations, now)
+            self._needs_rebuild, self._dirty = False, True
+            log.info(
+                "ledger rebuilt from the slot files and GitHub: %d runner(s)", len(self.ledger)
+            )
+        elif self.ledger.observe(registrations):
+            self._dirty = True
+        self._cleanup(registrations, repos, now, report)
+        if not report.minting:
+            return
+        jobs = [job for repo in repos for job in self.client.queued_jobs(repo, s.labels)]
+        report.queued = queued_by_repo(jobs)
+        need = shortfall(
+            report.queued, self.ledger.idle_by_repo(), self.ledger.held_by_repo(), s.cap
+        )
+        free = [
+            slot.number
+            for slot in report.slots
+            if slot.state is SlotState.FREE and slot.number not in report.disk_low
+        ]
+        taken = self.ledger.names() | {r.name for regs in registrations.values() for r in regs}
+        for grant in allocate(need, free, after=self._last_repo):
+            self._hand_off(grant.repo, grant.slot, taken, now, report)
+
+    def _hand_off(
+        self, repo: str, slot: int, taken: set[str], now: float, report: CycleReport
+    ) -> None:
+        s = self.settings
+        name = next_name(s.box, slot, taken)
+        try:
+            try:
+                jit = self.client.mint_jit(repo, name, s.labels)
+            except RunnerNameTaken:
+                taken |= {r.name for r in self.client.runners(repo)}
+                name = next_name(s.box, slot, taken)
+                log.warning("runner name taken on %s; retrying as %s", repo, name)
+                jit = self.client.mint_jit(repo, name, s.labels)
+        except RunnerNameTaken as exc:
+            log.error("slot %d: not handed out, runner name taken twice: %s", slot, exc)
+            return
+        except RepoRefused as exc:
+            log.error("%s; dropping its idle runners", exc)
+            for entry in [e for e in self.ledger if e.repo == repo and not e.took_job]:
+                self._delete(entry.repo, entry.runner_id, entry.name, "repository refused", report)
+            return
+        taken.add(jit.name)
+        try:
+            write_jit(self.paths.slots, slot, jit.encoded)
+        except (SlotBusy, OSError) as exc:
+            log.error("slot %d: hand-off of %s failed (%s)", slot, jit.name, exc)
+            self._delete(repo, jit.runner_id, jit.name, "hand-off failed", report)
+            return
+        entry = Entry(jit.name, jit.runner_id, repo, slot, now)
+        self.ledger.add(entry)
+        self._dirty = True
+        self._save()  # a crash now still finds the runner in the ledger or by rebuild
+        self._last_repo = repo
+        report.handed.append(entry)
+        log.info(
+            "hand-off: runner %s (id %d) for %s to slot %d", jit.name, jit.runner_id, repo, slot
+        )
+
+    def _cleanup(self, registrations, repos: list[str], now: float, report: CycleReport) -> None:
+        s = self.settings
+        for entry in idle_runners(list(self.ledger), now, s.idle_timeout):
+            why = f"took no job in {fmt_age(now - entry.minted_at)}"
+            self._delete(entry.repo, entry.runner_id, entry.name, why, report)
+        served = set(repos)
+        for entry in list(self.ledger):
+            if entry.repo not in served and not entry.took_job:
+                self._delete(entry.repo, entry.runner_id, entry.name, "repo not served", report)
+        due, self._first_seen = orphan_registrations(
+            registrations, self.ledger.names(), s.box, self._first_seen, now, s.idle_timeout
+        )
+        for orphan in due:
+            self._delete(orphan.repo, orphan.runner_id, orphan.name, "offline orphan", report)
+
+    def _delete(self, repo: str, runner_id: int, name: str, why: str, report: CycleReport) -> None:
+        try:
+            self.client.delete_runner(repo, runner_id)
+        except ApiError as exc:  # e.g. GitHub refuses to delete a runner that just got busy
+            log.warning("runner %s: delete refused (%s); kept", name, exc)
+            return
+        if self.ledger.remove(name) is not None:
+            self._dirty = True
+        report.deleted.append(name)
+        log.info("runner %s on %s: %s, registration deleted", name, repo, why)
+
+    def _save(self) -> None:
+        if not self._dirty:
+            return
+        try:
+            save_ledger(self.ledger, self.paths.ledger)
+        except OSError as exc:
+            log.error("ledger %s not saved: %s", self.paths.ledger, exc)
+            return
+        self._dirty = False
+
+    # -- the service loop -------------------------------------------------
+
+    def next_delay(self, now: float) -> float:
+        delay = self.settings.poll_interval
+        if self.github_state is GitHubState.RATE_LIMITED and self.retry_at:
+            delay = max(delay, self.retry_at - now)
+        return delay
+
+    def wait(self, delay: float) -> None:
+        """Sleep ``delay`` seconds in slices; ping the watchdog on the way."""
+        interval = self.notifier.watchdog_interval
+        slice_ = WAIT_SLICE if interval is None else min(WAIT_SLICE, interval / 2)
+        waited = since_ping = 0.0
+        while not self._stop and not self._reload and waited < delay:
+            step = min(slice_, delay - waited)
+            self.sleep(step)
+            waited += step
+            since_ping += step
+            if interval is not None and since_ping >= interval / 2:
+                self.notifier.watchdog()
+                since_ping = 0.0
+
+    def run(self, install_signals: bool = True) -> int:
+        if install_signals:
+            signal.signal(signal.SIGTERM, self.request_stop)
+            signal.signal(signal.SIGINT, self.request_stop)
+            signal.signal(signal.SIGHUP, self.request_reload)
+        self.start()
+        log.info(
+            "controller started: box %s, %d slot(s), poll every %gs",
+            self.settings.box,
+            self.settings.slots,
+            self.settings.poll_interval,
+        )
+        self.notifier.ready("starting")
+        while not self._stop:
+            if self._reload:
+                self.reload()
+            report = self.cycle()
+            self.notifier.watchdog(report.summary())
+            self.wait(self.next_delay(self.clock()))
+        self.notifier.stopping()
+        log.info("controller stopped")
+        return 0
+
+
+# --- Entry point ----------------------------------------------------------
+
+_PRIORITY = {
+    logging.DEBUG: 7,
+    logging.INFO: 6,
+    logging.WARNING: 4,
+    logging.ERROR: 3,
+    logging.CRITICAL: 2,
+}
+
+
+class JournalFormatter(logging.Formatter):
+    """Prefix each line with ``<N>`` so journald records its level."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        return f"<{_PRIORITY.get(record.levelno, 6)}>{super().format(record)}"
+
+
+def setup_logging() -> None:
+    handler = logging.StreamHandler(sys.stderr)
+    fmt = "%(name)s: %(message)s"
+    if os.environ.get("JOURNAL_STREAM"):
+        handler.setFormatter(JournalFormatter(fmt))
+    else:
+        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s " + fmt))
+    root = logging.getLogger()
+    root.addHandler(handler)
+    root.setLevel(logging.INFO)
+
+
+def load(path: Path) -> tuple[Settings, GitHubClient]:
+    values = config_mod.load(path)
+    settings = Settings.from_config(values)
+    return settings, GitHubClient.from_config(values)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="runnerbox daemon", description="the controller loop")
+    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG, help="box config file")
+    parser.add_argument("--once", action="store_true", help="run one cycle and exit")
+    args = parser.parse_args(argv)
+    try:
+        settings, client = load(args.config)
+    except ConfigError as exc:
+        print(exc, file=sys.stderr)
+        return EXIT_CONFIG
+    except OSError as exc:
+        print(f"runnerbox daemon: {exc.filename}: {exc.strerror}", file=sys.stderr)
+        return EXIT_CONFIG
+    setup_logging()
+    daemon = Daemon(
+        settings,
+        client,
+        BoxPaths(config=args.config),
+        notifier=Notifier(),
+        reload=lambda: load(args.config),
+    )
+    if args.once:
+        daemon.start()
+        report = daemon.cycle()
+        return 0 if report.github is GitHubState.OK else 1
+    return daemon.run()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

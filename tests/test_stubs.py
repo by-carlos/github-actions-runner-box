@@ -82,7 +82,7 @@ def test_subcommand_stub(name, capsys):
     assert capsys.readouterr().err == f"{name}: not implemented\n" * 2
 
 
-@pytest.mark.parametrize("name", [*SUBCOMMAND_STUBS, "daemon"])
+@pytest.mark.parametrize("name", SUBCOMMAND_STUBS)
 def test_runnerbox_command_runs_each_subcommand(name):
     proc = subprocess.run(
         ["python3", "-m", "runnerbox", name],
