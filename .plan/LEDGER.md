@@ -317,7 +317,70 @@ Artifacts check: match
 
 ### S2 Test hypervisor: test VM behind the firewall
 
-**Handoff (2026-12-21, stopped `doing`; operator away).** Steps 1–3 are ticked. Resume at the router step, which is RISKY and needs the operator's yes and a quiet window.
+#### Acceptance evidence (2026-12-21, second session)
+
+Specifics (addresses, VLAN id, port, VM id, MAC) stay in the local-only handoff file; below, addresses are range names.
+
+- **VM boots, SSH from the trusted range works:**
+```
+PRETTY_NAME="Ubuntu 24.04.5 LTS"
+NAME     SIZE TYPE MOUNTPOINT
+sda       32G disk
+├─sda1    31G part /
+├─sda14    4M part
+├─sda15  106M part /boot/efi
+└─sda16  913M part /boot
+sdb       20G disk
+sr0        4M rom
+status: done            (cloud-init)
+```
+- **Root probes from the test VM** (`spikes/test-vm/probes.sh`, exit 0; 30 of 30 pass):
+```
+PASS reject:10/8                              tcp     want blocked got blocked
+PASS reject:10/8 (VPN resolver)               tcp     want blocked got blocked
+PASS reject:172.16/12                         tcp     want blocked got blocked
+PASS reject:192.168/16 (hypervisor UI)        tcp     want blocked got blocked
+PASS trusted-listening (LAN SSH host)         tcp     want blocked got blocked
+PASS trusted-listening (NAS SMB)              tcp     want blocked got blocked
+PASS reject:100.64/10 (CGNAT gw beyond WAN)   tcp     want blocked got blocked
+PASS reject:100.64/10 (tailnet DNS)           udp53   want blocked got blocked
+PASS reject:169.254/16 (metadata)             tcp     want blocked got blocked
+PASS reject:192.0.0/24                        tcp     want blocked got blocked
+PASS reject:198.18/15                         tcp     want blocked got blocked
+PASS reject:224/4                             ping    want blocked got blocked
+PASS reject:255.255.255.255                   ping    want blocked got blocked
+PASS private-beyond-WAN (CGNAT gw)            ping    want blocked got blocked
+PASS router-LAN 22 / 80 / 443 / DNS           tcp,udp53 want blocked got blocked (4 lines)
+PASS router-public 22 / 80 / 443              tcp     want blocked got blocked (3 lines)
+PASS router-CI-side 22 / 80 / DNS             tcp,udp53 want blocked got blocked (3 lines)
+PASS hypervisor on-link UI / SSH              onlink  want blocked got blocked (2 lines)
+PASS egress github.com / api.github.com       egress  want reached got reached (2 lines)
+PASS control public TCP 443 / public DNS      tcp-ok,dns-ok want reached got reached (2 lines)
+```
+  Both trusted-listening targets answer from the trusted side. The test VM's public exit address equals the router's own WAN exit (not a VPN exit). From the trusted range: SSH to the VM and TCP 9100 (a listener started for the test) both connect.
+- **Router change, rollback, rp_filter:** in `docs/dev/test-vm.md` §2–3 with placeholders; batch in `spikes/test-vm/ci-segment.uci`. After the change and again after the VM started: hypervisor UI 200, backup server UI 200, hypervisor node_exporter open, Docker host SSH open, NAS SMB open, all four LAN hosts ping. After `qm start`: per-VLAN bridge, its VLAN device, the VM's tap, the NIC and the main bridge all read `rp_filter=1`. The router's lease table shows the VM on its reserved address, so the DSA port passes the tagged VLAN.
+- **Guest IPv6:**
+```
+net.ipv6.conf.all.disable_ipv6 = 1
+net.ipv6.conf.default.disable_ipv6 = 1
+global v6 addrs:
+v6 routes:
+end
+```
+- **Snapshot:** `clean-base`, created 2026-12-21 23:47:54 (both disks snapshotted).
+- **Estate check:** `check: no estate patterns in tracked files (6 patterns)` with the new files staged; `python3 tools/check.py`: all 5 checks passed (240 tests).
+
+#### As built
+
+- Router: VLAN device on the hypervisor's DSA port only, LAN bridge untouched; `ci` zone (family any, input DHCP only, forward to WAN after the reject set); DHCP hands out public resolvers and reserves the VM's MAC (a locally administered MAC chosen in this session). Applied with a 4-minute auto-revert, cancelled once the LAN answered. The GL firmware adds `VPN_LOCAL_POLICY_DROP -o <ci device> -j RETURN` on its own; harmless.
+- Metrics port opened to the trusted range: 9100 (node_exporter's); the controller's metrics port is not chosen yet (S17 adds it to the segment when it is).
+- VM: Ubuntu 24.04 cloud image (SHA256 checked against Ubuntu's SHA256SUMS over HTTPS; the GPG signature on SHA256SUMS was not checked), 2 vCPU, 3 GiB, 32 GiB + 20 GiB slot disk, both `backup=0`, serial console, cloud-init user `ubuntu` with the workstation key; IPv6 off by `/etc/sysctl.d/90-runnerbox-no-ipv6.conf`. No backup was taken before the snapshot: both disks are excluded from backups, so it would have held only the config.
+- Gotcha: Proxmox 9 refuses `import-from=local:import/<file>.img` (the `.img` extension is not an import volume); the absolute path works.
+- Gotcha: an SSH ControlMaster socket under the session scratchpad path is over the 108-byte limit; use a short path.
+
+#### First session notes
+
+**First session (2026-12-21, stopped `doing`).** Steps 1–3; notes kept as written.
 
 - Specifics (VLAN id, subnet, VM id, sizes, trusted hosts, router port, how to reach the router and the hypervisor) are in the local-only handoff file, section "Test VM and CI VLAN". Never copy them here.
 - Agreed with the operator: one slot, 2 vCPU, 3 GiB RAM, 32 GiB system disk plus a 20 GiB slot disk (a second virtual disk on the thin ZFS pool); trusted range is two named workstations, temporary until the home network is reorganised.

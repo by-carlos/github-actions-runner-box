@@ -36,7 +36,7 @@ isolation spike (S3), the OpenWrt spike (S4) and the Proxmox provisioner
 - [x] With the operator's yes: strict reverse-path filtering on the
   hypervisor (persistent drop-in, as design D8 layer 1 says); record the
   rollback.
-- [ ] With the operator's yes, in a quiet window (**RISKY**: a switch driver
+- [x] With the operator's yes, in a quiet window (**RISKY**: a switch driver
   that mishandles the VLAN can drop the hypervisor's port and every guest):
   add the CI segment to the router by hand, to design D8 layer 1 — a VLAN
   device on the hypervisor's port only; the interface with IPv6 off; DHCP
@@ -46,24 +46,24 @@ isolation spike (S3), the OpenWrt spike (S4) and the Proxmox provisioner
   bridge; never `firewall restart` on that router. Confirm the hypervisor and
   its guests kept their link; roll back over the other path if not, and then
   stop and ask (the fallback in D-27 is not taken by default).
-- [ ] Keep the applied batch, with placeholders for every value, as the
+- [x] Keep the applied batch, with placeholders for every value, as the
   candidate CI-segment batch for the OpenWrt spike (S4) and script (S10).
-- [ ] With the operator's yes for each root step, create the test VM from the
+- [x] With the operator's yes for each root step, create the test VM from the
   Ubuntu 24.04 cloud image with a cloud-init drive, a second disk for the slot
   filesystem, and its only NIC tagged on the CI VLAN. Never attach it untagged
   to the flat LAN, not even to install packages. No hypervisor firewall file.
-- [ ] Disable IPv6 inside the guest and confirm the guest has no global IPv6
+- [x] Disable IPv6 inside the guest and confirm the guest has no global IPv6
   address or route.
-- [ ] Run negative probes as root from the VM: each reject-set range, a
+- [x] Run negative probes as root from the VM: each reject-set range, a
   trusted-side `host:port` known to be listening, the router's LAN and public
   addresses, the hypervisor reached on-link through the VM's interface, and a
   private address beyond the WAN must each fail; internet egress to GitHub
   must work and leave straight through the WAN (not a VPN policy route); SSH
   and a metrics port reach the VM from the trusted range.
-- [ ] Confirm nothing else broke: the hypervisor's management, file shares and
+- [x] Confirm nothing else broke: the hypervisor's management, file shares and
   metrics still answer from the LAN, and its guests are reachable.
-- [ ] Take a clean snapshot so later spikes can restart from a known state.
-- [ ] Write the generic runbook, using only the words "the test hypervisor",
+- [x] Take a clean snapshot so later spikes can restart from a known state.
+- [x] Write the generic runbook, using only the words "the test hypervisor",
   "the test VM" and "the router", and pointing at the local-only file for
   specifics.
 

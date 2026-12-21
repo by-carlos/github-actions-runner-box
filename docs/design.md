@@ -783,7 +783,8 @@ family, never guessed. On DSA the documented first choice is a VLAN device
 on the one port the hypervisor uses (for example `lanN.<id>`), which leaves
 the LAN bridge's VLAN filtering off. Whether a given switch driver passes
 tagged frames that way is checked live, with a rollback over another path to
-the router (*assumed* until tried).
+the router (*verified* on the first deployment's router, DSA on kernel 5.4
+with fw3, 2026-12-21; other drivers stay *assumed* until tried).
 
 ### D14. Access to the box
 
