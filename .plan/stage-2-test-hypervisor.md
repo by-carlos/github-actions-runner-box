@@ -28,14 +28,14 @@ isolation spike (S3), the OpenWrt spike (S4) and the Proxmox provisioner
 
 ## Steps
 
-- [ ] Read the local-only handoff file for the specifics; confirm with the
+- [x] Read the local-only handoff file for the specifics; confirm with the
   operator which node, storage, router port and VLAN id to use.
-- [ ] Read-only checks before any change: the router's switch family and the
+- [x] Read-only checks before any change: the router's switch family and the
   port the hypervisor is on; that another path to the router works (Wi-Fi
   admin access) for the rollback; the hypervisor's `rp_filter` values.
-- [ ] With the operator's yes: strict reverse-path filtering on the
-  hypervisor (`net.ipv4.conf.all.rp_filter=1`, persistent drop-in); record
-  the rollback.
+- [x] With the operator's yes: strict reverse-path filtering on the
+  hypervisor (persistent drop-in, as design D8 layer 1 says); record the
+  rollback.
 - [ ] With the operator's yes, in a quiet window (**RISKY**: a switch driver
   that mishandles the VLAN can drop the hypervisor's port and every guest):
   add the CI segment to the router by hand, to design D8 layer 1 — a VLAN

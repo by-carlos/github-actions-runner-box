@@ -16,7 +16,7 @@ protocol, finish protocol).
 |---|---|---|---|---|
 | S0 Repo skeleton, strict config parser, check entry point | done | yes | 2026-12-21 | Skeleton, strict config readers, stubs, check entry point and pre-push hook; check passes (198 tests) |
 | S1 GitHub-side spikes §7-S2 and §7-S4 | done | yes | 2026-12-21 | App approach holds; labels explicit; cut-off 63-80d after next release; expiry check parked |
-| S2 Test hypervisor: test VM behind the firewall | todo | — | — | — |
+| S2 Test hypervisor: test VM behind the firewall | doing | — | 2026-12-21 | Handoff: strict rp_filter applied; router change next |
 | S3 Isolation spike §7-S1 on the test VM | todo | — | — | — |
 | S4 OpenWrt spike §7-S5 (fw3 and fw4) | todo | — | — | — |
 | S5 CI workflow and required-check ruleset | todo | — | — | — |
@@ -316,7 +316,24 @@ Artifacts check: match
 - The commit-mode estate scan (`tools/check.py --commits`) matches estate pattern 4 on every commit's author/committer line, S0's own included: the pre-push hook would refuse every push once enabled, and S24's full-history scan cannot pass. Decide whether commit identity counts as estate detail; then narrow the pattern or the scan.
 
 ### S2 Test hypervisor: test VM behind the firewall
-_(empty)_
+
+**Handoff (2026-12-21, stopped `doing`; operator away).** Steps 1–3 are ticked. Resume at the router step, which is RISKY and needs the operator's yes and a quiet window.
+
+- Specifics (VLAN id, subnet, VM id, sizes, trusted hosts, router port, how to reach the router and the hypervisor) are in the local-only handoff file, section "Test VM and CI VLAN". Never copy them here.
+- Agreed with the operator: one slot, 2 vCPU, 3 GiB RAM, 32 GiB system disk plus a 20 GiB slot disk (a second virtual disk on the thin ZFS pool); trusted range is two named workstations, temporary until the home network is reorganised.
+- Router (read-only): DSA switch, kernel 5.4, fw3 (vendor build of OpenWrt 21.02). The hypervisor sits on one port of the LAN bridge, which has no VLAN filtering. The workstation reaches the router over Wi-Fi, not through the hypervisor's port, so it is the rollback path (verified from the router's bridge table).
+- Plan for the router step: before applying, start a timed auto-revert on the router (about 3 minutes) and cancel it only once the hypervisor and its guests answer. A tagged upper on a DSA port in a VLAN-unaware bridge is the case older drivers mishandle (assumed, unverified). Watch for the CI VLAN's tagged broadcasts leaking out of other LAN ports. Never `firewall restart` on that router (`../openwrt` CLAUDE.md); use `firewall reload`.
+- Hypervisor root access: neither workstation key is accepted (root or the user account); the root password works. This session used one shared SSH connection (OpenSSH ControlMaster) that the operator opened by typing the password, closed at handoff.
+- **rp_filter (done, operator's yes).** Every interface read `2` (loose): `/usr/lib/sysctl.d/50-default.conf` sets `*`, `pve-firewall.conf` sets `all`, and systemd's udev rule re-applies `*` to new interfaces. The kernel uses max(all, iface), so `all=1` alone stays loose. Wrote `/etc/sysctl.d/zz-runnerbox-rp-filter.conf` (`all`, `default`, `*` = 1; sorts last in `systemd-sysctl --cat-config`), applied that file only; all interfaces now read `1`. Rollback: delete the file, `systemctl restart systemd-sysctl`. Afterwards the web UI, backup server, the Docker host container and the Home Assistant agent all answered. Design D8 and D12 and the provisioner stage (S16) are amended on this branch to say so.
+- After the VM starts, check that its per-VLAN bridge and VLAN device read `rp_filter = 1`.
+- Host facts that matter later: the datacenter firewall is off, but two guests already have firewall bridges (`firewall=1`); host IPv6 is off; `local-zfs` is sparse; the Ubuntu 24.04 cloud image is not on the host yet; the network config names a second NIC that does not exist; a Wi-Fi card is present but down.
+Actuals: 2026-12-21T00:16:26.168Z → 2026-12-21T00:23:22.191Z · 7 min · tokens in=192 out=52577 cache_read=13779633 cache_write=205003 · subagents=0 (the last of several resumed transcripts of this one conversation; the earlier ones are not counted here)
+- Not done: the router segment, the candidate batch, the VM, guest IPv6, probes, the nothing-else-broke check, snapshot, runbook, Acceptance.
+
+#### Parked
+
+- The `linux` repo's CLAUDE.md says root and user SSH to the hypervisor work from this workstation; both are refused (publickey). Its owner should correct the note or authorise the key.
+
 
 ### S3 Isolation spike §7-S1 on the test VM
 _(empty)_
