@@ -206,8 +206,12 @@ them is theirs.
    read the key, cannot reach the LAN (D8), cannot see another slot's
    processes, files, sockets or ports, and is wiped after one job. The
    controller needs no privilege: it only writes a file into a drop directory
-   it owns (D4). *Assumed — rootless Docker, the per-slot namespace and the
-   `/proc` hiding need spike S1 on each guest type.*
+   it owns (D4). *Verified in a Proxmox VM (Ubuntu 24.04, Docker 29) by
+   spike §7-S1, 2026-12-22: rootless Docker per slot, the per-slot network
+   namespace, `/proc` hiding, the memory and disk caps and the reset all
+   held (`spikes/isolation/`). Ubuntu 24.04 restricts unprivileged user
+   namespaces through AppArmor, so the installer adds a profile granting
+   `userns` to `/usr/bin/rootlesskit`. Option 9 is not needed.*
 2. **Controller as root (hardened systemd unit), slots as above** — fallback
    if the file-drop handshake proves fragile: one process fewer, same job
    boundary, but a bug in the controller (it parses GitHub API JSON) runs as
@@ -390,11 +394,23 @@ Each slot is `runnerbox-slot@N.service` with `User=rbslotN`, `Restart=always`:
    files owned by the slot or its subordinate ids anywhere outside them
    (`find -xdev` on writable mounts); clear the user's keyrings. **Verify**:
    no process, no stray file. Only then write `ready`. If anything remains,
-   write `quarantined` and fail.
+   write `quarantined` and fail. Zombies (state `Z`) are skipped when
+   killing and verifying: they can't be killed, and their parent reaps them
+   once the parent is killed itself (§7-S1 lost its kill rounds to one).
 2. `ExecStart=run-slot N` (as `rbslotN`): wait for `jit` (the controller
    writes `jit.tmp` then renames, so a half-written file is never seen); start
    rootless dockerd under rootlesskit with its own network namespace and
-   `--disable-host-loopback`; start the runner **inside that namespace** with
+   `--disable-host-loopback`: `dockerd-rootless.sh --exec-opt
+   native.cgroupdriver=cgroupfs` with `DOCKERD_ROOTLESS_ROOTLESSKIT_NET=slirp4netns`,
+   `…_PORT_DRIVER=none` (published ports stay inside the slot's namespace;
+   nothing listens on the box), `…_DISABLE_HOST_LOOPBACK=true` and
+   `…_DETACH_NETNS=false` (Docker 29 otherwise leaves dockerd, and
+   `--network host` containers, in the box's namespace). The `systemd`
+   cgroup driver needs a per-user systemd instance, which a slot unit
+   doesn't have; with `cgroupfs` there are no per-container limits, and the
+   unit's `MemoryMax=` binds the whole slot. Start the runner **inside that
+   namespace** (`nsenter -U --preserve-credentials -m -n -t <rootlesskit
+   child_pid>`) with
    the JIT config passed in the environment variable
    `ACTIONS_RUNNER_INPUT_JITCONFIG` (the runner reads and scrubs it; on the
    command line it would sit in `/proc/<pid>/cmdline` — *verified by the
@@ -404,19 +420,22 @@ Each slot is `runnerbox-slot@N.service` with `User=rbslotN`, `Restart=always`:
 3. When the runner exits, the unit stops and restarts, and step 1 runs again.
    There is no separate stop-time wipe: the reset happens before every use.
 
-Unit settings that close the leaks between slots: `ProtectProc=invisible`
-and `ProcSubset=pid` (or box-wide `hidepid=invisible` on `/proc` with a
-`gid=` exception for root tools), `PrivateTmp=yes`, `PrivateIPC=yes`,
-`RemoveIPC=yes`, `TemporaryFileSystem=/dev/shm /run/lock`,
-`ProtectSystem=strict` with `ReadWritePaths=` for the slot's own paths,
-`UMask=0077`, `MemoryMax=` mandatory, `RuntimeMaxSec=` only as an outer
-backstop (it counts from unit start, including the idle wait). **Not** set,
-because they break rootless Docker: `NoNewPrivileges=`, `DynamicUser=`,
-`PrivateDevices=` (`newuidmap`, `/dev/net/tun`, `/dev/fuse`). Restart
-pacing: `RestartSec=` with `RestartSteps=`/`RestartMaxDelaySec=`, and
-`StartLimitIntervalSec=0`, so a failing slot backs off instead of landing in
-systemd's start-limit `failed` state unseen. *All assumed until S1 proves them
-in the guest types.*
+Unit settings that close the leaks between slots: `ProtectProc=invisible`,
+`PrivateTmp=yes`, `PrivateIPC=yes`, `RemoveIPC=yes`,
+`TemporaryFileSystem=/dev/shm /run/lock`, `ProtectSystem=strict` with
+`ReadWritePaths=` for the slot's own paths, `UMask=0077`, `Delegate=yes`,
+`MemoryMax=` mandatory, `RuntimeMaxSec=` only as an outer backstop (it
+counts from unit start, including the idle wait). **Not** set, because they
+break rootless Docker: `ProcSubset=pid` (it hides `/proc/sys`, and
+`dockerd-rootless.sh` sets `net.ipv4.ip_forward` in its namespace —
+*verified by §7-S1*), `NoNewPrivileges=`, `DynamicUser=`, `PrivateDevices=`
+(`newuidmap`, `/dev/net/tun`, `/dev/fuse`). Restart pacing: `RestartSec=`
+with `RestartSteps=`/`RestartMaxDelaySec=`, and `StartLimitIntervalSec=0`,
+so a failing slot backs off instead of landing in systemd's start-limit
+`failed` state unseen. *Verified in a Proxmox VM by §7-S1 (2026-12-22):
+every setting above except restart pacing, `RuntimeMaxSec=` and the job
+timers, which a real runner tests (§7-S3). Whether `Delegate=yes` is needed
+was not tested.*
 
 The controller derives slot state from the files: `ready` without `jit` =
 free; `jit` present = busy; `quarantined`, or neither ready nor busy for more
@@ -508,8 +527,17 @@ controller, the journal and the ledger, so a job that fills its disk can't
 break the controller, the heartbeat or the reset. The provisioner supplies
 that volume (Proxmox: a second disk sized `SLOTS ×
 SLOT_DISK_GB`); on a bring-your-own box the installer requires it (preflight
-exit 3) unless `SLOT_DISK_SHARED=yes` is set deliberately. A hard per-slot cap
-(a volume per slot, or project quotas) is chosen in S1 for each guest type.
+exit 3) unless `SLOT_DISK_SHARED=yes` is set deliberately. The hard per-slot
+cap is an **XFS project quota**: the slot filesystem is XFS mounted with
+`prjquota`, each slot home gets project ID `1000 + N` with inheritance
+(`xfs_quota -x -c 'project -s …'`) and a hard block limit of
+`SLOT_DISK_GB`. ext4's project quota needs `quota_v2` from
+`linux-modules-extra`, which the Ubuntu cloud image leaves out; XFS has it
+built in. Docker's overlay data inherits the project, and a write past the
+cap fails with ENOSPC ("No space left on device"), which is how XFS reports
+a full project. *Verified in a Proxmox VM by §7-S1, 2026-12-22.* With
+`SLOT_DISK_SHARED=yes` there is no per-slot cap unless the shared filesystem
+is XFS with `prjquota`.
 The controller refuses to hand out a slot when free space or inodes on the
 slot filesystem fall below a threshold, and reports it.
 
@@ -597,8 +625,14 @@ at risk for no extra stop.*
    rootless network helper (pasta or slirp4netns) runs as the slot user, so
    container traffic is covered. The box's input policy allows only SSH and
    the metrics ports from the trusted CIDR; because slot traffic to the box's
-   own addresses is refused, jobs can't read the metrics either. *Assumed —
-   part of S1.*
+   own addresses is refused, jobs can't read the metrics either. *Verified
+   by §7-S1, 2026-12-22, with slirp4netns: the set holds each slot's uid and
+   its subordinate id range; probes to the reject set and the box's own
+   address failed from a slot's namespace and from a job container, and the
+   rules' counters matched them; DNS and HTTPS to GitHub worked with the DNS
+   stub exception in place (not tested without it). Host loopback through slirp4netns
+   is already stopped by `--disable-host-loopback`, so the `127.0.0.0/8` rule
+   is a second stop.*
 
 **Reject set**: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`,
 `100.64.0.0/10` (CGNAT), `169.254.0.0/16` (link-local and cloud metadata),

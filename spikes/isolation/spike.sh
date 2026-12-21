@@ -7,6 +7,8 @@
 # namespace and from a job container, then prints a PASS/FAIL table.
 # Env: MEM (slot MemoryMax, default 1G), QUOTA_MB (slot disk cap, default
 # 2048), PROCSUBSET (pid or all, default pid), PORT_DRIVER (default none).
+# The probes below are eval strings: their variables expand when they run.
+# shellcheck disable=SC2016
 set -u
 [ "$(id -u)" = 0 ] || { echo "run as root"; exit 2; }
 TARGETS=${1:?usage: spike.sh <targets> <box address>}
@@ -36,18 +38,18 @@ uids_of() { awk -F: -v u="rbslot$1" '$1 == u {print $2, $2 + $3 - 1}' /etc/subui
 start_slot() {
   n=$1; u=rbslot$n; home=$MNT/$n; xdg=/run/runnerbox/xdg/$n
   install -d -m 0711 /run/runnerbox /run/runnerbox/xdg
-  install -d -m 0700 -o $u -g $u "$home" "$xdg"
+  install -d -m 0700 -o "$u" -g "$u" "$home" "$xdg"
   xfs_quota -x -c "project -s -p $home $((1000 + n))" $MNT >/dev/null
   xfs_quota -x -c "limit -p bhard=${QUOTA_MB}m $((1000 + n))" $MNT
-  systemd-run --quiet --unit=rbspike-slot$n --collect \
-    -p User=$u -p Group=$u -p Delegate=yes -p MemoryMax=$MEM \
-    -p ProtectProc=invisible -p ProcSubset=$PROCSUBSET \
+  systemd-run --quiet --unit="rbspike-slot$n" --collect \
+    -p User="$u" -p Group="$u" -p Delegate=yes -p MemoryMax="$MEM" \
+    -p ProtectProc=invisible -p ProcSubset="$PROCSUBSET" \
     -p PrivateTmp=yes -p PrivateIPC=yes -p RemoveIPC=yes \
     -p TemporaryFileSystem=/dev/shm -p TemporaryFileSystem=/run/lock \
     -p ProtectSystem=strict -p "ReadWritePaths=$home $xdg" -p UMask=0077 \
     -p WorkingDirectory="$home" \
     -E HOME="$home" -E XDG_RUNTIME_DIR="$xdg" -E PATH=$PATHS \
-    -E DOCKERD_ROOTLESS_ROOTLESSKIT_PORT_DRIVER=$PORT_DRIVER \
+    -E DOCKERD_ROOTLESS_ROOTLESSKIT_PORT_DRIVER="$PORT_DRIVER" \
     -E DOCKERD_ROOTLESS_ROOTLESSKIT_NET=slirp4netns \
     -E DOCKERD_ROOTLESS_ROOTLESSKIT_DISABLE_HOST_LOOPBACK=true \
     -E DOCKERD_ROOTLESS_ROOTLESSKIT_DETACH_NETNS=false \
@@ -60,9 +62,9 @@ start_slot() {
 # network): where run-slot (S14) will start the runner.
 slot() {
   n=$1; shift; u=rbslot$n; xdg=/run/runnerbox/xdg/$n
-  systemd-run --quiet --wait --pipe --collect -p User=$u -p Group=$u \
+  systemd-run --quiet --wait --pipe --collect -p User="$u" -p Group="$u" \
     -p PrivateTmp=yes -p PrivateIPC=yes \
-    -E HOME=$MNT/$n -E XDG_RUNTIME_DIR="$xdg" -E PATH=$PATHS \
+    -E HOME="$MNT/$n" -E XDG_RUNTIME_DIR="$xdg" -E PATH="$PATHS" \
     -E DOCKER_HOST="unix://$xdg/docker.sock" \
     nsenter -U --preserve-credentials -m -n -t "$(cat "$xdg/dockerd-rootless/child_pid")" -- "$@"
 }
@@ -80,8 +82,8 @@ host_pids() {
 # How many of slot $2's processes slot $1 can see. Inside the slot's user
 # namespace uids read back mapped, so compare PIDs (no PID namespace) instead.
 seen() {
-  host_pids "$2" > $P/pids.$2
-  slot "$1" sh -c 'ls -d /proc/[0-9]*' | cut -d/ -f3 | sort -u | comm -12 - $P/pids.$2 | wc -l
+  host_pids "$2" > "$P/pids.$2"
+  slot "$1" sh -c 'ls -d /proc/[0-9]*' | cut -d/ -f3 | sort -u | comm -12 - "$P/pids.$2" | wc -l
 }
 
 # Start from a clean slate: stop any earlier spike unit, then reset each slot.
