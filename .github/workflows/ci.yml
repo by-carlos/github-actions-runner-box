@@ -29,7 +29,7 @@ jobs:
       ACTIONLINT_VERSION: "1.7.12"
       ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
     steps:
-      - name: Check out (full history, for gitleaks)
+      - name: Check out (full depth, for gitleaks)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -79,5 +79,8 @@ jobs:
       - name: actionlint
         run: actionlint -color
 
-      - name: gitleaks (whole history)
-        run: gitleaks git . --config .gitleaks.toml --redact --no-banner --verbose --exit-code 1
+      # --log-opts=HEAD: only the history of the commit under test. The
+      # default is `git log --all`, which with a full-depth checkout also
+      # scans every other branch and fails this run for their findings.
+      - name: gitleaks (history of the commit under test)
+        run: gitleaks git . --config .gitleaks.toml --log-opts=HEAD --redact --no-banner --verbose --exit-code 1
