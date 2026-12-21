@@ -73,6 +73,11 @@ per entry:
 - **Why parked:** The controller daemon stage (S12) kept to its scope; the poll cost is only measurable once the daemon runs live.
 - **Went to:**
 
+### Reword the estate-pattern match in the plan's run review before the release scan
+- **From:** S5 · 2026-12-22
+- **What:** `python3 tools/check.py --estate-patterns .git/info/estate-patterns` matches `.plan/RUN-REVIEW.md` line 17 (pattern line 4 of the local pattern file), committed in e5ca902 on `plan-runner-box`. `.plan/` is deleted at closeout, but the commit stays in history, so the full-history scan before release (`--commits -- --all`, S24) will flag it. Reword that line now, or plan the history finding into S24.
+- **Why parked:** outside S5's files (`ci.yml`, `.gitleaks.toml`); the plan-review file belongs to the run review, not this stage.
+
 ## Proposed issue set
 
 <!-- Written by SF on its clean pass and rewritten from scratch each time; empty

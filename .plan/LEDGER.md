@@ -19,7 +19,7 @@ protocol, finish protocol).
 | S2 Test hypervisor: test VM behind the firewall | done | yes | 2026-12-21 | CI VLAN segment on the router; test VM behind it; 30/30 root probes pass; clean-base snapshot |
 | S3 Isolation spike §7-S1 on the test VM | done | yes | 2026-12-22 | Rootless Docker per slot holds in a VM; 95/0 probes; XFS project quota; ProcSubset=pid dropped |
 | S4 OpenWrt spike §7-S5 (fw3 and fw4) | done | yes | 2026-12-22 | One code path: same batch, same CI zone on fw3 (21.02.7) and fw4 (25.12.7); D13 amended; VMs removed |
-| S5 CI workflow and required-check ruleset | doing | yes | 2026-12-22 | CI job check on hosted runners (check entry point, actionlint, gitleaks); ruleset requires it on the plan branch |
+| S5 CI workflow and required-check ruleset | done | yes | 2026-12-22 | CI job check on hosted runners (check entry point, actionlint, gitleaks); ruleset requires it on the plan branch |
 | S6 Controller GitHub client | done | yes | 2026-12-21 | GitHub client: App auth, owner guard before every mint, discovery, JIT mint/delete; 35 tests |
 | S7 Failover command | done | yes | 2026-12-21 | Failover command: --off/--on over a repo list, queued-run commands printed, dry run; 9 tests with mock gh |
 | S8 Native runner spike §7-S3 on the test VM | todo | — | — | — |
