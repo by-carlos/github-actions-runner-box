@@ -1,0 +1,75 @@
+# CI on GitHub-hosted runners (design D18). One job, named `check`: required
+# checks match by job name (design D16), so renaming it breaks the ruleset
+# on the plan branch until the ruleset is updated too.
+#
+# Actions are pinned by commit SHA and downloaded tools by SHA-256 (D16).
+# No secrets are used; the token is read-only.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GITLEAKS_VERSION: "8.30.1"
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+      ACTIONLINT_VERSION: "1.7.12"
+      ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+    steps:
+      - name: Check out (full history, for gitleaks)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Python 3.12 (Ubuntu 24.04's version)
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install ruff and pytest
+        run: python -m pip install --disable-pip-version-check ruff==0.17.8 pytest==8.3.5
+
+      - name: Install gitleaks and actionlint (checksum-verified)
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/bin"
+          cd "$RUNNER_TEMP"
+          gl="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          al="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          curl -fsSLo "$gl" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$gl"
+          curl -fsSLo "$al" "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/$al"
+          printf '%s  %s\n' "$GITLEAKS_SHA256" "$gl" "$ACTIONLINT_SHA256" "$al" | sha256sum -c -
+          tar -xzf "$gl" -C bin gitleaks
+          tar -xzf "$al" -C bin actionlint
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Tool versions
+        run: |
+          shellcheck --version | sed -n 2p
+          ruff --version
+          python -m pytest --version
+          gitleaks version
+          actionlint -version | head -n 1
+
+      - name: Check entry point (shellcheck, ruff, pytest, installer dry run)
+        run: python tools/check.py
+
+      - name: actionlint
+        run: actionlint -color
+
+      - name: gitleaks (whole history)
+        run: gitleaks git . --config .gitleaks.toml --redact --no-banner --verbose --exit-code 1
