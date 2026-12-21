@@ -23,7 +23,7 @@ protocol, finish protocol).
 | S6 Controller GitHub client | done | yes | 2026-12-21 | GitHub client: App auth, owner guard before every mint, discovery, JIT mint/delete; 35 tests |
 | S7 Failover command | done | yes | 2026-12-21 | Failover command: --off/--on over a repo list, queued-run commands printed, dry run; 9 tests with mock gh |
 | S8 Native runner spike §7-S3 on the test VM | todo | — | — | — |
-| S9 Controller demand logic and ledger | todo | — | — | — |
+| S9 Controller demand logic and ledger | doing | yes | 2026-12-22 | Demand, round-robin, cleanup and own-prefix rule as pure functions; atomic ledger with rebuild; 76 tests |
 | S10 OpenWrt CI-segment script | todo | — | — | — |
 | S11 Installer framework | todo | — | — | — |
 | S12 Controller daemon | todo | — | — | — |
@@ -530,7 +530,101 @@ Artifacts check: outside: tests/test_stubs.py
 _(empty)_
 
 ### S9 Controller demand logic and ledger
-_(empty)_
+
+#### As built
+
+- `controller/runnerbox/demand.py`, pure (no I/O, no clock):
+  - `labels_match(job_labels, box_labels)` / `servable(jobs, box_labels)` — `self-hosted` implied, no case; `queued_by_repo(jobs)` counts per repo.
+  - `per_repo_cap(slots, max_slots_per_repo=None)` — `MAX_SLOTS_PER_REPO` when set, else `SLOTS − 1`, never below 1.
+  - `shortfall(queued, idle, held, cap)` — per repo `min(queued − idle, cap − held)`, positive only; `held` counts idle and busy slots.
+  - `allocate(need, free_slots, after=None) -> [Grant(repo, slot)]` — one slot per repo per turn in name order; pass the previous cycle's last `Grant.repo` as `after` so the turn rotates.
+  - Names: `runner_name(box, slot, seq)` = `runnerbox-<box>-<slot>-<seq>`; `parse_name(name, box)` is the own-prefix rule (full match only); `next_name(box, slot, taken)` takes the per-box max sequence + 1.
+  - Cleanup: `idle_runners(entries, now, idle_timeout)`; `orphan_registrations(registrations, held_names, box, first_seen, now, idle_timeout) -> (due, first_seen)` — offline, own-name, not in the ledger, seen for `idle_timeout`; the daemon carries `first_seen` between cycles.
+- `controller/runnerbox/ledger.py`: `Entry(name, runner_id, repo, slot, minted_at, took_job)`, `Ledger` (one runner per slot; `held_by_repo`, `idle_by_repo`, `by_slot`, `add`, `remove`, `observe(registrations)` marks busy runners `took_job`), `load` (absent → empty; anything else unreadable → `LedgerError`), `save` (mkstemp in the same dir, fsync, chmod 0640, `os.replace`, fsync dir; clears a leftover `.state.json.*.tmp`), `held_slots(drop_dir, slots)` (presence of `drop/N/jit` only, never read), `rebuild(box, held, registrations, now)` (own names in held slots, highest seq wins per slot, `minted_at = now`, `took_job = busy`).
+
+#### For later stages
+
+- **S12:** the box name in runner names (`<box>`) has no config key in design D11 or D-22; S12 picks its source (e.g. the hostname) and passes it to `parse_name`/`next_name`/`rebuild`/`orphan_registrations`. On `RunnerNameTaken`, call `next_name` with the ledger names plus `runners()` names. On start, `rebuild` rather than trusting `load`; on `LedgerError`, rebuild. `demand.labels_match` duplicates S6's private `github._labels_satisfied` (same rule); the daemon may filter in either place.
+
+#### Acceptance evidence (2026-12-22, from the stage worktree)
+
+`python3 -m pytest tests/test_demand.py tests/test_ledger.py -v` (76 passed in 0.20s). Coverage by acceptance item: demand with and without idle runners `test_shortfall[no idle runners|idle runners cover part|idle runners cover all|more idle than queued|busy runners do not cover demand]`; per-repo cap `test_per_repo_cap[*]`, `test_shortfall[cap limits a burst|cap counts busy slots|cap already reached|idle and cap together]`; round-robin with three repos and two slots `test_round_robin_three_repos_two_slots`; matrix burst `test_matrix_burst_cannot_starve_a_second_repo`; idle cleanup `test_idle_cleanup[*]`; offline cleanup `test_offline_cleanup_waits_the_idle_timeout_then_deletes`, `test_first_seen_drops_registrations_that_went_away`; own-prefix rule `test_own_prefix_rule[*]`, `test_parse_name[*]`; ledger write killed between temp file and rename (real `SIGKILL` in a child process) `test_write_killed_between_temp_file_and_rename_keeps_old_state`, plus `test_failed_rename_leaves_old_state_and_no_temp`; rebuild from slot files and a fake API `test_rebuild_from_slot_files_and_a_fake_api`.
+
+```
+tests/test_demand.py::test_labels_match[job0-box0-True] PASSED
+tests/test_demand.py::test_labels_match[job1-box1-True] PASSED
+tests/test_demand.py::test_labels_match[job2-box2-True] PASSED
+tests/test_demand.py::test_labels_match[job3-box3-True] PASSED
+tests/test_demand.py::test_labels_match[job4-box4-True] PASSED
+tests/test_demand.py::test_labels_match[job5-box5-False] PASSED
+tests/test_demand.py::test_labels_match[job6-box6-False] PASSED
+tests/test_demand.py::test_labels_match[job7-box7-False] PASSED
+tests/test_demand.py::test_servable_keeps_matching_jobs_in_order_and_counts_per_repo PASSED
+tests/test_demand.py::test_per_repo_cap[4-None-3] PASSED
+tests/test_demand.py::test_per_repo_cap[2-None-1] PASSED
+tests/test_demand.py::test_per_repo_cap[1-None-1] PASSED
+tests/test_demand.py::test_per_repo_cap[4-2-2] PASSED
+tests/test_demand.py::test_per_repo_cap[4-4-4] PASSED
+tests/test_demand.py::test_per_repo_cap[4-0-1] PASSED
+tests/test_demand.py::test_shortfall[no idle runners-...] PASSED
+tests/test_demand.py::test_shortfall[idle runners cover part-...] PASSED
+tests/test_demand.py::test_shortfall[idle runners cover all-...] PASSED
+tests/test_demand.py::test_shortfall[more idle than queued-...] PASSED
+tests/test_demand.py::test_shortfall[busy runners do not cover demand-...] PASSED
+tests/test_demand.py::test_shortfall[cap limits a burst-...] PASSED
+tests/test_demand.py::test_shortfall[cap counts busy slots-...] PASSED
+tests/test_demand.py::test_shortfall[cap already reached-...] PASSED
+tests/test_demand.py::test_shortfall[idle and cap together-...] PASSED
+tests/test_demand.py::test_shortfall[repos are independent-...] PASSED
+tests/test_demand.py::test_shortfall[nothing queued-...] PASSED
+tests/test_demand.py::test_round_robin_three_repos_two_slots PASSED
+tests/test_demand.py::test_matrix_burst_cannot_starve_a_second_repo PASSED
+tests/test_demand.py::test_allocate_table[need0..need7] PASSED (8 cases)
+tests/test_demand.py::test_parse_name[*] PASSED (9 cases)
+tests/test_demand.py::test_next_name_runs_above_every_taken_sequence PASSED
+tests/test_demand.py::test_idle_cleanup[0-False-False] PASSED
+tests/test_demand.py::test_idle_cleanup[299.0-False-False] PASSED
+tests/test_demand.py::test_idle_cleanup[300.0-False-True] PASSED
+tests/test_demand.py::test_idle_cleanup[3000.0-False-True] PASSED
+tests/test_demand.py::test_idle_cleanup[3000.0-True-False] PASSED
+tests/test_demand.py::test_offline_cleanup_waits_the_idle_timeout_then_deletes PASSED
+tests/test_demand.py::test_own_prefix_rule[runnerbox-box1-1-3-offline-False-True] PASSED
+tests/test_demand.py::test_own_prefix_rule[runnerbox-box1-1-3-offline-True-False] PASSED
+tests/test_demand.py::test_own_prefix_rule[runnerbox-box1-1-3-online-False-False] PASSED
+tests/test_demand.py::test_own_prefix_rule[runnerbox-box2-1-3-offline-False-False] PASSED
+tests/test_demand.py::test_own_prefix_rule[build-server-offline-False-False] PASSED
+tests/test_demand.py::test_own_prefix_rule[runnerbox-box1-offline-False-False] PASSED
+tests/test_demand.py::test_own_prefix_rule[runnerbox-box1-1-3-old-offline-False-False] PASSED
+tests/test_demand.py::test_first_seen_drops_registrations_that_went_away PASSED
+tests/test_ledger.py::test_counts_per_repo PASSED
+tests/test_ledger.py::test_a_slot_holds_one_runner PASSED
+tests/test_ledger.py::test_observe_marks_busy_runners_as_having_taken_a_job PASSED
+tests/test_ledger.py::test_save_and_load_round_trip PASSED
+tests/test_ledger.py::test_absent_file_is_an_empty_ledger PASSED
+tests/test_ledger.py::test_a_bad_file_is_a_ledger_error[*] PASSED (6 cases)
+tests/test_ledger.py::test_failed_rename_leaves_old_state_and_no_temp PASSED
+tests/test_ledger.py::test_write_killed_between_temp_file_and_rename_keeps_old_state PASSED
+tests/test_ledger.py::test_held_slots_from_the_drop_files PASSED
+tests/test_ledger.py::test_rebuild_from_slot_files_and_a_fake_api PASSED
+tests/test_ledger.py::test_rebuild_with_nothing_held_is_empty PASSED
+============================== 76 passed in 0.20s ==============================
+```
+
+(Parametrised cases with identical outcomes are folded onto one line above; each ran and passed individually.)
+
+Check entry point, `python3 tools/check.py`, exit 0:
+
+```
+== shellcheck (15 files): ok
+== ruff check: ok - All checks passed!
+== ruff format --check: ok - 24 files already formatted
+== pytest: ok - 316 passed in 4.21s
+== installer dry run: ok - install.sh: done (dry run, nothing changed)
+check: all 5 checks passed
+```
+
+Actuals: 2026-12-21T10:59:34.659Z → 2026-12-21T11:04:20.947Z · 5 min · tokens in=59 out=32957 cache_read=3526894 cache_write=127501 · subagents=0
+Artifacts check: match (by hand: this session's permission mode refused `cd` into the worktree, so `finish.py` and `artifacts_check.py`, which read the current directory, could not run; the stage commit touches exactly the four `## Artifacts` paths besides `.plan/`)
 
 ### S10 OpenWrt CI-segment script
 _(empty)_

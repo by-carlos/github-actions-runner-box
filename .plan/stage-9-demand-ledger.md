@@ -20,20 +20,20 @@ calls these functions.
 
 ## Steps
 
-- [ ] Label matching: keep queued jobs whose labels the box can satisfy,
+- [x] Label matching: keep queued jobs whose labels the box can satisfy,
   treating `self-hosted` as implied (as the GitHub spike's findings say).
-- [ ] Demand: per repo, queued matching jobs minus runners handed out and
+- [x] Demand: per repo, queued matching jobs minus runners handed out and
   still idle, never above the per-repo cap (default `SLOTS − 1`, minimum 1).
-- [ ] Allocation: free slots are given round-robin across repos with demand,
+- [x] Allocation: free slots are given round-robin across repos with demand,
   so one matrix cannot starve the rest.
-- [ ] Cleanup decisions: a runner that took no job within the idle timeout is
+- [x] Cleanup decisions: a runner that took no job within the idle timeout is
   to be stopped and deleted; offline registrations with the controller's own
   name prefix that no slot holds are deleted after the idle timeout; names of
   other runners are never touched.
-- [ ] Ledger: per handed-out runner record name, runner id, repo, slot,
+- [x] Ledger: per handed-out runner record name, runner id, repo, slot,
   minted-at and whether it took a job; write it atomically (temp file and
   rename); rebuild from the slot files and the API on restart.
-- [ ] Keep every function free of I/O so tests need no clock, network or disk
+- [x] Keep every function free of I/O so tests need no clock, network or disk
   beyond a temp directory.
 
 <!-- Checkboxes are the resume mechanism: a session that stops mid-stage marks
