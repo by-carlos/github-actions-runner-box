@@ -402,7 +402,186 @@ Artifacts check: outside: docs/design.md
 
 
 ### S3 Isolation spike §7-S1 on the test VM
-_(empty)_
+
+#### Acceptance evidence (2026-12-22)
+
+Addresses are range names; the probe targets file stays local. Before any
+job ran, the test-VM root probes (`spikes/test-vm/probes.sh`) passed again:
+30 of 30, exit 0. Full table also in `spikes/isolation/RESULTS.md`.
+
+- **Spike table** — `sudo PROCSUBSET=all sh spikes/isolation/spike.sh <targets> <box address>`, exit 0, 95 PASS, 0 FAIL. It includes the negative network probes from a slot's namespace and from a job container, the port-driver probes, the reset probes and the measurements:
+```
+== start slots
+PASS slot 1 rootless dockerd starts under the hardened unit
+PASS slot 2 rootless dockerd starts under the hardened unit
+slot 1: 29.10.2 rootless=["name=seccomp,profile=builtin","name=rootless","name=cgroupns"] cgroup=none/2 storage=overlayfs
+slot 2: 29.10.2 rootless=["name=seccomp,profile=builtin","name=rootless","name=cgroupns"] cgroup=none/2 storage=overlayfs
+== images
+PASS image run as uid 65534 (busybox --user 65534)
+PASS image whose USER is nobody (node-exporter)
+PASS services: container reached by name from a job container
+PASS services: published port reachable from the slot namespace (127.0.0.1:18080)
+== port driver none: no host listener
+PASS no listener on 18080 in the host network namespace
+PASS box address 18080 refused from the host
+PASS slot 2 cannot reach slot 1's published port (box address)
+PASS slot 2 cannot reach slot 1's published port (host loopback)
+PASS slot cannot listen on a host port (nc -l in a slot binds only its namespace)
+== network probes (expect every probe to stop)
+--- from slot 1 namespace
+PASS reject:10/8                              tcp     want blocked got blocked
+PASS reject:10/8-vpn-dns                      tcp     want blocked got blocked
+PASS reject:172.16/12                         tcp     want blocked got blocked
+PASS reject:192.168/16(LAN-hypervisor-ui)     tcp     want blocked got blocked
+PASS trusted-listening(LAN-ssh-host)          tcp     want blocked got blocked
+PASS trusted-listening(NAS-smb)               tcp     want blocked got blocked
+PASS reject:100.64/10(CGNAT-gw-beyond-WAN)    tcp     want blocked got blocked
+PASS reject:100.64/10(tailnet-dns)            udp53   want blocked got blocked
+PASS reject:169.254/16(metadata)              tcp     want blocked got blocked
+PASS reject:192.0.0/24                        tcp     want blocked got blocked
+PASS reject:198.18/15                         tcp     want blocked got blocked
+PASS reject:224/4                             ping    want blocked got blocked
+PASS reject:255.255.255.255                   ping    want blocked got blocked
+PASS private-beyond-WAN(CGNAT-gw)             ping    want blocked got blocked
+PASS router-LAN-ssh                           tcp     want blocked got blocked
+PASS router-LAN-http                          tcp     want blocked got blocked
+PASS router-LAN-https                         tcp     want blocked got blocked
+PASS router-LAN-dns                           udp53   want blocked got blocked
+PASS router-public-ssh                        tcp     want blocked got blocked
+PASS router-public-http                       tcp     want blocked got blocked
+PASS router-public-https                      tcp     want blocked got blocked
+PASS router-CI-side-ssh                       tcp     want blocked got blocked
+PASS router-CI-side-http                      tcp     want blocked got blocked
+PASS router-CI-side-dns                       udp53   want blocked got blocked
+PASS egress-github                            egress  want reached got reached
+PASS egress-github-api                        egress  want reached got reached
+PASS control-tcp-public                       tcp-ok  want reached got reached
+PASS control-dns-public                       dns-ok  want reached got reached
+PASS l3:box-own-address-ssh                   tcp     want blocked got blocked
+PASS l3:host-loopback-via-slirp               tcp     want blocked got blocked
+Unable to find image 'alpine:latest' locally
+latest: Pulling from library/alpine
+da0a1c98e295: Pulling fs layer
+da0a1c98e295: Download complete
+da0a1c98e295: Pull complete
+3110d30f97bb: Download complete
+19992df94a42: Download complete
+Digest: sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
+Status: Downloaded newer image for alpine:latest
+--- from a job container
+PASS reject:10/8                              tcp     want blocked got blocked
+PASS reject:10/8-vpn-dns                      tcp     want blocked got blocked
+PASS reject:172.16/12                         tcp     want blocked got blocked
+PASS reject:192.168/16(LAN-hypervisor-ui)     tcp     want blocked got blocked
+PASS trusted-listening(LAN-ssh-host)          tcp     want blocked got blocked
+PASS trusted-listening(NAS-smb)               tcp     want blocked got blocked
+PASS reject:100.64/10(CGNAT-gw-beyond-WAN)    tcp     want blocked got blocked
+PASS reject:100.64/10(tailnet-dns)            udp53   want blocked got blocked
+PASS reject:169.254/16(metadata)              tcp     want blocked got blocked
+PASS reject:192.0.0/24                        tcp     want blocked got blocked
+PASS reject:198.18/15                         tcp     want blocked got blocked
+PASS reject:224/4                             ping    want blocked got blocked
+PASS reject:255.255.255.255                   ping    want blocked got blocked
+PASS private-beyond-WAN(CGNAT-gw)             ping    want blocked got blocked
+PASS router-LAN-ssh                           tcp     want blocked got blocked
+PASS router-LAN-http                          tcp     want blocked got blocked
+PASS router-LAN-https                         tcp     want blocked got blocked
+PASS router-LAN-dns                           udp53   want blocked got blocked
+PASS router-public-ssh                        tcp     want blocked got blocked
+PASS router-public-http                       tcp     want blocked got blocked
+PASS router-public-https                      tcp     want blocked got blocked
+PASS router-CI-side-ssh                       tcp     want blocked got blocked
+PASS router-CI-side-http                      tcp     want blocked got blocked
+PASS router-CI-side-dns                       udp53   want blocked got blocked
+PASS egress-github                            egress  want reached got reached
+PASS egress-github-api                        egress  want reached got reached
+PASS control-tcp-public                       tcp-ok  want reached got reached
+PASS control-dns-public                       dns-ok  want reached got reached
+PASS l3:box-own-address-ssh                   tcp     want blocked got blocked
+PASS l3:host-loopback-via-slirp               tcp     want blocked got blocked
+		meta nfproto ipv6 counter packets 0 bytes 0 reject with icmpv6 port-unreachable
+		ip daddr 127.0.0.0/8 counter packets 0 bytes 0 reject with icmp port-unreachable
+		fib daddr type local counter packets 1160 bytes 99702 reject
+		ip daddr @reject4 counter packets 983 bytes 59454 reject with icmp port-unreachable
+PASS layer-3 counters matched (box rules stopped traffic)
+== cross-slot
+PASS slot 1 sees its own processes (control)
+PASS slot 1 sees none of slot 2's processes
+PASS slot 1 cannot list slot 2's home
+PASS slot 1 cannot use slot 2's docker socket
+PASS slot 2 reads back its own /tmp file (control)
+PASS slot 1 does not see slot 2's /tmp
+PASS host /tmp does not hold slot 2's file
+PASS slot 1 cannot connect to slot 2's abstract socket
+PASS slot 1 sees no SysV shared memory of slot 2
+PASS host sees no SysV shared memory of slot 2
+PASS slot 2 cannot read the host's /etc/shadow
+PASS slot cannot enter the host network namespace
+PASS a --network host container sees the slot namespace (tap0), not the box address
+PASS dockerd runs in the slot network namespace, not the host's
+== memory cap (MemoryMax=1G)
+hog exit 137; memory.events: low 0 high 0 max 1574 oom 4 oom_kill 1 oom_group_kill 0 
+PASS a container over MemoryMax is OOM-killed (exit 137)
+PASS slot 1 dockerd survives the OOM kill
+== disk cap (project quota 2048 MB)
+PASS writing past the cap stops at the cap (XFS reports ENOSPC for a project quota)
+Project quota on /srv/runnerbox/slots (/dev/sdb)
+                        Blocks              
+Project ID   Used   Soft   Hard Warn/Grace   
+---------- --------------------------------- 
+#0              0      0      0  00 [------]
+#1001      158.0M      0     2G  00 [------]
+#1002        256K      0     2G  00 [------]
+
+PASS slot 1 dockerd works after hitting the cap
+== measurements (design D7)
+slot 1: memory.current=122M memory.peak=1024M cpu_usage=15.0s disk=159M
+slot 2: memory.current=62M memory.peak=65M cpu_usage=0.7s disk=256K
+               total        used        free      shared  buff/cache   available
+Mem:            2972         636        1075           1        1458        2336
+Swap:              0           0           0
+== reset (design D4, slot units step 1)
+PASS planted escaped processes (slot uid and a subordinate id) are running (control)
+kill: 20 round(s)
+QUARANTINED slot 1
+processes left: 14239
+14240
+files left:
+  /var/tmp/rbspike-stray-immutable
+PASS reset kills processes of the slot uid and its subordinate ids
+PASS reset deletes stray files in /var/tmp and /dev/shm
+PASS verification catches the planted immutable file and quarantines
+kill: 0 round(s)
+READY slot 1
+PASS once the file can be deleted, reset verifies clean and writes ready
+
+```
+  The script's quoting was changed after this run for the repository's shellcheck run (`ab347f1`); the probes are unchanged.
+- **Port driver `none`:** the "port driver none" rows above. A container's `-p 18080:80` is reachable at `127.0.0.1:18080` inside the slot's namespace, nothing listens on 18080 in the host's namespace, the box address refuses it, slot 2 can't reach it, and `nc -l` in a slot opens no host listener.
+- **Reset:** the "reset" rows above. The first run killed the planted processes, deleted the plain strays and quarantined on the immutable file (`QUARANTINED slot 1 … files left: /var/tmp/rbspike-stray-immutable`, exit 1). Once the file could be deleted, the second run printed `READY slot 1`.
+- **Design diff:** `git diff -U0 origin/plan-runner-box -- docs/design.md | grep '^@@'` shows hunks only in D2 (line 209), D4 *Slot units and files* (393–423) and D6 (511); the hunk headed "at risk for no extra stop" is inside D8, layer 3 (600).
+
+#### Measurements for design D7 (and D-20)
+
+Idle slot, which is a rootless dockerd plus rootlesskit and slirp4netns: **62 MiB** (`memory.current`), **0.7 s** of CPU to start. A slot running two `nginx:alpine` containers after the probes: 122–132 MiB. The memory hog pushed `memory.peak` to the 1 GiB cap and was OOM-killed. Slot disk for the four images (busybox, alpine, nginx:alpine, node-exporter) and their containers: **158 MiB**. With both slots up, the VM used 636 MiB of 2972 MiB. These are spike images, not real jobs: the runner spike (S8) measures sample jobs (D-20).
+
+#### As built (left on the test VM for the runner spike)
+
+- Docker 29.10.2 from Docker's apt repository (`docker-ce`, `docker-ce-rootless-extras`), with the rootful `docker`, `docker.socket` and `containerd` units disabled. Also installed: `uidmap`, `slirp4netns`, `quota`.
+- `/etc/apparmor.d/usr.bin.rootlesskit` (`userns` for `/usr/bin/rootlesskit`).
+- `/dev/sdb` (the slot disk) is XFS labelled `rbslots`, mounted at `/srv/runnerbox/slots` with `prjquota,nodev,nosuid` from fstab. Projects 1001 and 1002 have a 2 GiB hard limit.
+- Users `rbslot1` and `rbslot2`, with subordinate ids 200000 and 300000 (65536 each).
+- nftables table `inet runnerbox` from `/etc/runnerbox-spike.nft`. It does not persist: a reboot drops it, and the hardening step (S13) builds the persisted one.
+- Unit `rbspike-slot2` (transient) is still running, slot 1 is reset and stopped, and `/run/rbspike` holds the probe files. All of it goes at the next reboot.
+- No snapshot was taken after setup; `clean-base` (from S2) is still the rollback.
+
+#### Findings for later stages
+
+- **Slot units (S14):** the `run-slot` flag set is in design D4 and in `spikes/isolation/README.md`. Leave out `ProcSubset=pid`, use the `cgroupfs` cgroup driver, set `DETACH_NETNS=false`, and have the reset skip zombies.
+- **Box hardening (S13):** `/proc` hiding is **per unit** (`ProtectProc=invisible`), not box-wide `hidepid`, so that step has nothing box-wide to do. The AppArmor profile for rootlesskit is needed on Ubuntu 24.04.
+- **Installer (S11) and provisioner (S16):** the slot filesystem is XFS with `prjquota`; per-slot limits are set by `xfs_quota` (design D6). The rootful Docker units are disabled after the install.
+- **Runner spike (S8):** the runner runs through `nsenter -U --preserve-credentials -m -n -t <child_pid>`. Inside that user namespace, uids in `/proc/*/status` read back mapped: the slot's own uid shows as 0.
+- **Not tested here:** whether `Delegate=yes` is needed; pasta instead of slirp4netns; keyrings, crontab and at jobs in the reset (the code is there, but nothing was planted).
 
 ### S4 OpenWrt spike §7-S5 (fw3 and fw4)
 _(empty)_

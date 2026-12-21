@@ -23,28 +23,28 @@ was measured. The installer (S11), the hardening step (S13) and the slot units
 
 ## Steps
 
-- [ ] Confirm the test VM sits on the CI segment and S2's root probes passed
+- [x] Confirm the test VM sits on the CI segment and S2's root probes passed
   (design D8 layer 1, D-27) before anything runs; no job runs without it.
-- [ ] Create two slot users with disjoint subordinate id ranges and a
+- [x] Create two slot users with disjoint subordinate id ranges and a
   rootless Docker daemon for each under rootlesskit with its own network
   namespace and the host-loopback option off.
-- [ ] Pull and run an image whose process uses uid 65534, and a
+- [x] Pull and run an image whose process uses uid 65534, and a
   `services:`-style second container; confirm both work.
-- [ ] Prove isolation both ways: from a slot, the reject-set ranges, the
+- [x] Prove isolation both ways: from a slot, the reject-set ranges, the
   gateway, the box's own addresses and loopback ports all fail (nftables
   `meta skuid` rules included); one slot cannot see the other's processes,
   files, sockets or ports (`ProtectProc`/`hidepid`, private IPC and tmp).
-- [ ] Test rootless Docker with the port driver set to none: from a slot, a
+- [x] Test rootless Docker with the port driver set to none: from a slot, a
   published container port must not open a listener in the host network
   namespace (the slot cannot bind a host port on the box address), while
   `services:`-style ports stay reachable from steps inside the slot's
   namespace. Record the result and the flag set `run-slot` (S14) must use.
-- [ ] Prove cgroup delegation lets `MemoryMax` bind a slot, and choose the
+- [x] Prove cgroup delegation lets `MemoryMax` bind a slot, and choose the
   per-slot disk cap mechanism (a volume per slot or project quotas).
-- [ ] Prove the reset: processes under the subordinate id range are killed,
+- [x] Prove the reset: processes under the subordinate id range are killed,
   stray files are removed, and verification catches a deliberately left file.
-- [ ] Record RAM, CPU and disk observations for design D7.
-- [ ] Amend design D2, D4, D6 and D8. If rootless Docker fails the model,
+- [x] Record RAM, CPU and disk observations for design D7.
+- [x] Amend design D2, D4, D6 and D8. If rootless Docker fails the model,
   stop and block with the options of D2 (option 9) for the operator.
 
 <!-- Checkboxes are the resume mechanism: a session that stops mid-stage marks
