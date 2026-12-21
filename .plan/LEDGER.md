@@ -23,7 +23,7 @@ protocol, finish protocol).
 | S6 Controller GitHub client | done | yes | 2026-12-21 | GitHub client: App auth, owner guard before every mint, discovery, JIT mint/delete; 35 tests |
 | S7 Failover command | done | yes | 2026-12-21 | Failover command: --off/--on over a repo list, queued-run commands printed, dry run; 9 tests with mock gh |
 | S8 Native runner spike §7-S3 on the test VM | todo | — | — | — |
-| S9 Controller demand logic and ledger | doing | yes | 2026-12-22 | Demand, round-robin, cleanup and own-prefix rule as pure functions; atomic ledger with rebuild; 76 tests |
+| S9 Controller demand logic and ledger | done | yes | 2026-12-22 | Demand, round-robin, cleanup and own-prefix rule as pure functions; atomic ledger with rebuild; 76 tests |
 | S10 OpenWrt CI-segment script | todo | — | — | — |
 | S11 Installer framework | todo | — | — | — |
 | S12 Controller daemon | todo | — | — | — |
