@@ -805,9 +805,14 @@ it is a documented, separately confirmed step with a rollback. So is the
    (input REJECT except DHCP, forward to WAN only, plus a CI → WAN reject
    for the D8 reject set), trusted → CI rules for SSH and,
    optionally, the metrics ports (`METRICS_PORTS`); BusyBox ash
-   compatible — *recommended*. UCI firewall syntax is the same on fw3
-   (iptables) and fw4 (nftables) (*assumed — spike S5*). Both matter: the
-   first deployment's router runs fw3; current OpenWrt ships fw4.
+   compatible — *recommended*. **One code path for fw3 and fw4**: the same
+   batch gives the same zone on fw3 (iptables) and fw4 (nftables) (*verified*
+   by §7-S5, 2026-12-22: applied unchanged to OpenWrt 21.02.7 and 25.12.7,
+   every command exited 0, and the loaded rulesets match rule for rule in
+   what they accept and reject; only the rule text differs, as fw4 uses sets
+   and one `inet` table. The rulesets were compared, no packets were sent;
+   `spikes/openwrt/RESULTS.md`). Both matter: the first deployment's router
+   runs fw3; current OpenWrt ships fw4.
 2. **Documentation only** — rejected: an agent must be able to carry it out.
 3. **fw4 only** — rejected: would not serve the first deployment's fw3 router.
 
@@ -818,7 +823,18 @@ on the one port the hypervisor uses (for example `lanN.<id>`), which leaves
 the LAN bridge's VLAN filtering off. Whether a given switch driver passes
 tagged frames that way is checked live, with a rollback over another path to
 the router (*verified* on the first deployment's router, DSA on kernel 5.4
-with fw3, 2026-12-21; other drivers stay *assumed* until tried).
+with fw3, 2026-12-21; other drivers stay *assumed* until tried). The VLAN
+device input per hardware family:
+
+- **DSA** (most current targets): an 8021q device on the hypervisor's port,
+  `type 8021q`, `ifname <port>` (for example `lan4`), `vid <id>`, name
+  `<port>.<id>`. The `ifname` option is accepted on both 21.02 and 25.12
+  (§7-S5).
+- **`swconfig`** (older targets): a `switch_vlan` with the CPU port and the
+  hypervisor's port tagged, and the interface on `<cpu-device>.<id>`
+  (*assumed*, not tried).
+- **x86 or a plain NIC**: an 8021q device on the NIC, as for DSA (used by
+  §7-S5 on virtio NICs; says nothing about switch drivers).
 
 ### D14. Access to the box
 

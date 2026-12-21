@@ -1,0 +1,169 @@
+Warning: Unable to locate ipset utility, disabling ipset support
+iptables -t filter -P INPUT ACCEPT
+iptables -t filter -P OUTPUT ACCEPT
+iptables -t filter -P FORWARD DROP
+iptables -t filter -N reject
+iptables -t filter -N input_rule
+iptables -t filter -N output_rule
+iptables -t filter -N forwarding_rule
+iptables -t filter -N syn_flood
+iptables -t filter -N zone_lan_input
+iptables -t filter -N zone_lan_output
+iptables -t filter -N zone_lan_forward
+iptables -t filter -N zone_lan_src_ACCEPT
+iptables -t filter -N zone_lan_dest_ACCEPT
+iptables -t filter -N input_lan_rule
+iptables -t filter -N output_lan_rule
+iptables -t filter -N forwarding_lan_rule
+iptables -t filter -A zone_lan_input -m comment --comment "!fw3: Custom lan input rule chain" -j input_lan_rule
+iptables -t filter -A zone_lan_output -m comment --comment "!fw3: Custom lan output rule chain" -j output_lan_rule
+iptables -t filter -A zone_lan_forward -m comment --comment "!fw3: Custom lan forwarding rule chain" -j forwarding_lan_rule
+iptables -t filter -N zone_wan_input
+iptables -t filter -N zone_wan_output
+iptables -t filter -N zone_wan_forward
+iptables -t filter -N zone_wan_src_REJECT
+iptables -t filter -N zone_wan_dest_ACCEPT
+iptables -t filter -N zone_wan_dest_REJECT
+iptables -t filter -N input_wan_rule
+iptables -t filter -N output_wan_rule
+iptables -t filter -N forwarding_wan_rule
+iptables -t filter -A zone_wan_input -m comment --comment "!fw3: Custom wan input rule chain" -j input_wan_rule
+iptables -t filter -A zone_wan_output -m comment --comment "!fw3: Custom wan output rule chain" -j output_wan_rule
+iptables -t filter -A zone_wan_forward -m comment --comment "!fw3: Custom wan forwarding rule chain" -j forwarding_wan_rule
+iptables -t filter -N zone_ci_input
+iptables -t filter -N zone_ci_output
+iptables -t filter -N zone_ci_forward
+iptables -t filter -N zone_ci_src_REJECT
+iptables -t filter -N zone_ci_dest_ACCEPT
+iptables -t filter -N zone_ci_dest_REJECT
+iptables -t filter -N input_ci_rule
+iptables -t filter -N output_ci_rule
+iptables -t filter -N forwarding_ci_rule
+iptables -t filter -A zone_ci_input -m comment --comment "!fw3: Custom ci input rule chain" -j input_ci_rule
+iptables -t filter -A zone_ci_output -m comment --comment "!fw3: Custom ci output rule chain" -j output_ci_rule
+iptables -t filter -A zone_ci_forward -m comment --comment "!fw3: Custom ci forwarding rule chain" -j forwarding_ci_rule
+iptables -t filter -A INPUT -i lo -m comment --comment "!fw3" -j ACCEPT
+iptables -t filter -A OUTPUT -o lo -m comment --comment "!fw3" -j ACCEPT
+iptables -t filter -A INPUT -m comment --comment "!fw3: Custom input rule chain" -j input_rule
+iptables -t filter -A OUTPUT -m comment --comment "!fw3: Custom output rule chain" -j output_rule
+iptables -t filter -A FORWARD -m comment --comment "!fw3: Custom forwarding rule chain" -j forwarding_rule
+iptables -t filter -A INPUT -m conntrack --ctstate RELATED,ESTABLISHED -m comment --comment "!fw3" -j ACCEPT
+iptables -t filter -A OUTPUT -m conntrack --ctstate RELATED,ESTABLISHED -m comment --comment "!fw3" -j ACCEPT
+iptables -t filter -A FORWARD -m conntrack --ctstate RELATED,ESTABLISHED -m comment --comment "!fw3" -j ACCEPT
+iptables -t filter -A syn_flood -p tcp -m tcp --tcp-flags FIN,SYN,RST,ACK SYN -m limit --limit 25/sec --limit-burst 50 -m comment --comment "!fw3" -j RETURN
+iptables -t filter -A syn_flood -m comment --comment "!fw3" -j DROP
+iptables -t filter -A INPUT -p tcp -m tcp --tcp-flags FIN,SYN,RST,ACK SYN -m comment --comment "!fw3" -j syn_flood
+iptables -t filter -A reject -p tcp -m comment --comment "!fw3" -j REJECT --reject-with tcp-reset
+iptables -t filter -A reject -m comment --comment "!fw3" -j REJECT --reject-with icmp-port-unreachable
+iptables -t filter -A zone_wan_input -p udp -m udp --dport 68 -m comment --comment "!fw3: Allow-DHCP-Renew" -j ACCEPT
+iptables -t filter -A zone_wan_input -p icmp -m icmp --icmp-type 8 -m comment --comment "!fw3: Allow-Ping" -j ACCEPT
+iptables -t filter -A zone_wan_input -p 2 -m comment --comment "!fw3: Allow-IGMP" -j ACCEPT
+iptables -t filter -A zone_wan_forward -p esp -m comment --comment "!fw3: Allow-IPSec-ESP" -j zone_lan_dest_ACCEPT
+iptables -t filter -A zone_wan_forward -p udp -m udp --dport 500 -m comment --comment "!fw3: Allow-ISAKMP" -j zone_lan_dest_ACCEPT
+iptables -t filter -A zone_ci_input -p udp -m udp --sport 68 --dport 67 -m comment --comment "!fw3: CI-DHCP" -j ACCEPT
+iptables -t filter -A zone_ci_forward -d 10.0.0.0/255.0.0.0 -m comment --comment "!fw3: CI-reject-set" -j zone_wan_dest_REJECT
+iptables -t filter -A zone_ci_forward -d 172.16.0.0/255.240.0.0 -m comment --comment "!fw3: CI-reject-set" -j zone_wan_dest_REJECT
+iptables -t filter -A zone_ci_forward -d 192.168.0.0/255.255.0.0 -m comment --comment "!fw3: CI-reject-set" -j zone_wan_dest_REJECT
+iptables -t filter -A zone_ci_forward -d 100.64.0.0/255.192.0.0 -m comment --comment "!fw3: CI-reject-set" -j zone_wan_dest_REJECT
+iptables -t filter -A zone_ci_forward -d 169.254.0.0/255.255.0.0 -m comment --comment "!fw3: CI-reject-set" -j zone_wan_dest_REJECT
+iptables -t filter -A zone_ci_forward -d 192.0.0.0/255.255.255.0 -m comment --comment "!fw3: CI-reject-set" -j zone_wan_dest_REJECT
+iptables -t filter -A zone_ci_forward -d 198.18.0.0/255.254.0.0 -m comment --comment "!fw3: CI-reject-set" -j zone_wan_dest_REJECT
+iptables -t filter -A zone_ci_forward -d 224.0.0.0/240.0.0.0 -m comment --comment "!fw3: CI-reject-set" -j zone_wan_dest_REJECT
+iptables -t filter -A zone_ci_forward -d 255.255.255.255/255.255.255.255 -m comment --comment "!fw3: CI-reject-set" -j zone_wan_dest_REJECT
+iptables -t filter -A zone_lan_forward -p tcp -s 198.51.100.8/255.255.255.255 -m tcp --dport 22 -m comment --comment "!fw3: Trusted-to-CI" -j zone_ci_dest_ACCEPT
+iptables -t filter -A zone_lan_forward -p tcp -s 198.51.100.8/255.255.255.255 -m tcp --dport 9100 -m comment --comment "!fw3: Trusted-to-CI" -j zone_ci_dest_ACCEPT
+iptables -t filter -A zone_lan_forward -p tcp -s 198.51.100.9/255.255.255.255 -m tcp --dport 22 -m comment --comment "!fw3: Trusted-to-CI" -j zone_ci_dest_ACCEPT
+iptables -t filter -A zone_lan_forward -p tcp -s 198.51.100.9/255.255.255.255 -m tcp --dport 9100 -m comment --comment "!fw3: Trusted-to-CI" -j zone_ci_dest_ACCEPT
+iptables -t filter -A zone_lan_forward -m comment --comment "!fw3: Zone lan to wan forwarding policy" -j zone_wan_dest_ACCEPT
+iptables -t filter -A zone_ci_forward -m comment --comment "!fw3: Zone ci to wan forwarding policy" -j zone_wan_dest_ACCEPT
+iptables -t filter -A zone_lan_input -m conntrack --ctstate DNAT -m comment --comment "!fw3: Accept port redirections" -j ACCEPT
+iptables -t filter -A zone_lan_forward -m conntrack --ctstate DNAT -m comment --comment "!fw3: Accept port forwards" -j ACCEPT
+iptables -t filter -A zone_lan_input -m comment --comment "!fw3" -j zone_lan_src_ACCEPT
+iptables -t filter -A zone_lan_forward -m comment --comment "!fw3" -j zone_lan_dest_ACCEPT
+iptables -t filter -A zone_lan_output -m comment --comment "!fw3" -j zone_lan_dest_ACCEPT
+iptables -t filter -D zone_lan_src_ACCEPT -i br-lan -m conntrack --ctstate NEW,UNTRACKED -m comment --comment "!fw3" -j ACCEPT
+iptables -t filter -A zone_lan_src_ACCEPT -i br-lan -m conntrack --ctstate NEW,UNTRACKED -m comment --comment "!fw3" -j ACCEPT
+iptables -t filter -D zone_lan_dest_ACCEPT -o br-lan -m comment --comment "!fw3" -j ACCEPT
+iptables -t filter -A zone_lan_dest_ACCEPT -o br-lan -m comment --comment "!fw3" -j ACCEPT
+iptables -t filter -D INPUT -i br-lan -m comment --comment "!fw3" -j zone_lan_input
+iptables -t filter -A INPUT -i br-lan -m comment --comment "!fw3" -j zone_lan_input
+iptables -t filter -D OUTPUT -o br-lan -m comment --comment "!fw3" -j zone_lan_output
+iptables -t filter -A OUTPUT -o br-lan -m comment --comment "!fw3" -j zone_lan_output
+iptables -t filter -D FORWARD -i br-lan -m comment --comment "!fw3" -j zone_lan_forward
+iptables -t filter -A FORWARD -i br-lan -m comment --comment "!fw3" -j zone_lan_forward
+iptables -t filter -A zone_wan_input -m conntrack --ctstate DNAT -m comment --comment "!fw3: Accept port redirections" -j ACCEPT
+iptables -t filter -A zone_wan_forward -m conntrack --ctstate DNAT -m comment --comment "!fw3: Accept port forwards" -j ACCEPT
+iptables -t filter -A zone_wan_input -m comment --comment "!fw3" -j zone_wan_src_REJECT
+iptables -t filter -A zone_wan_forward -m comment --comment "!fw3" -j zone_wan_dest_REJECT
+iptables -t filter -A zone_wan_output -m comment --comment "!fw3" -j zone_wan_dest_ACCEPT
+iptables -t filter -D zone_wan_dest_ACCEPT -o eth1 -m conntrack --ctstate INVALID -m comment --comment "!fw3: Prevent NAT leakage" -j DROP
+iptables -t filter -A zone_wan_dest_ACCEPT -o eth1 -m conntrack --ctstate INVALID -m comment --comment "!fw3: Prevent NAT leakage" -j DROP
+iptables -t filter -D zone_wan_dest_ACCEPT -o eth1 -m comment --comment "!fw3" -j ACCEPT
+iptables -t filter -A zone_wan_dest_ACCEPT -o eth1 -m comment --comment "!fw3" -j ACCEPT
+iptables -t filter -D zone_wan_src_REJECT -i eth1 -m comment --comment "!fw3" -j reject
+iptables -t filter -A zone_wan_src_REJECT -i eth1 -m comment --comment "!fw3" -j reject
+iptables -t filter -D zone_wan_dest_REJECT -o eth1 -m comment --comment "!fw3" -j reject
+iptables -t filter -A zone_wan_dest_REJECT -o eth1 -m comment --comment "!fw3" -j reject
+iptables -t filter -D INPUT -i eth1 -m comment --comment "!fw3" -j zone_wan_input
+iptables -t filter -A INPUT -i eth1 -m comment --comment "!fw3" -j zone_wan_input
+iptables -t filter -D OUTPUT -o eth1 -m comment --comment "!fw3" -j zone_wan_output
+iptables -t filter -A OUTPUT -o eth1 -m comment --comment "!fw3" -j zone_wan_output
+iptables -t filter -D FORWARD -i eth1 -m comment --comment "!fw3" -j zone_wan_forward
+iptables -t filter -A FORWARD -i eth1 -m comment --comment "!fw3" -j zone_wan_forward
+iptables -t filter -A zone_ci_input -m conntrack --ctstate DNAT -m comment --comment "!fw3: Accept port redirections" -j ACCEPT
+iptables -t filter -A zone_ci_forward -m conntrack --ctstate DNAT -m comment --comment "!fw3: Accept port forwards" -j ACCEPT
+iptables -t filter -A zone_ci_input -m comment --comment "!fw3" -j zone_ci_src_REJECT
+iptables -t filter -A zone_ci_forward -m comment --comment "!fw3" -j zone_ci_dest_REJECT
+iptables -t filter -A zone_ci_output -m comment --comment "!fw3" -j zone_ci_dest_ACCEPT
+iptables -t filter -D zone_ci_dest_ACCEPT -o eth0.20 -m comment --comment "!fw3" -j ACCEPT
+iptables -t filter -A zone_ci_dest_ACCEPT -o eth0.20 -m comment --comment "!fw3" -j ACCEPT
+iptables -t filter -D zone_ci_src_REJECT -i eth0.20 -m comment --comment "!fw3" -j reject
+iptables -t filter -A zone_ci_src_REJECT -i eth0.20 -m comment --comment "!fw3" -j reject
+iptables -t filter -D zone_ci_dest_REJECT -o eth0.20 -m comment --comment "!fw3" -j reject
+iptables -t filter -A zone_ci_dest_REJECT -o eth0.20 -m comment --comment "!fw3" -j reject
+iptables -t filter -D INPUT -i eth0.20 -m comment --comment "!fw3" -j zone_ci_input
+iptables -t filter -A INPUT -i eth0.20 -m comment --comment "!fw3" -j zone_ci_input
+iptables -t filter -D OUTPUT -o eth0.20 -m comment --comment "!fw3" -j zone_ci_output
+iptables -t filter -A OUTPUT -o eth0.20 -m comment --comment "!fw3" -j zone_ci_output
+iptables -t filter -D FORWARD -i eth0.20 -m comment --comment "!fw3" -j zone_ci_forward
+iptables -t filter -A FORWARD -i eth0.20 -m comment --comment "!fw3" -j zone_ci_forward
+iptables -t filter -A FORWARD -m comment --comment "!fw3" -j reject
+iptables -t nat -N prerouting_rule
+iptables -t nat -N postrouting_rule
+iptables -t nat -N zone_lan_postrouting
+iptables -t nat -N zone_lan_prerouting
+iptables -t nat -N prerouting_lan_rule
+iptables -t nat -N postrouting_lan_rule
+iptables -t nat -A zone_lan_prerouting -m comment --comment "!fw3: Custom lan prerouting rule chain" -j prerouting_lan_rule
+iptables -t nat -A zone_lan_postrouting -m comment --comment "!fw3: Custom lan postrouting rule chain" -j postrouting_lan_rule
+iptables -t nat -N zone_wan_postrouting
+iptables -t nat -N zone_wan_prerouting
+iptables -t nat -N prerouting_wan_rule
+iptables -t nat -N postrouting_wan_rule
+iptables -t nat -A zone_wan_prerouting -m comment --comment "!fw3: Custom wan prerouting rule chain" -j prerouting_wan_rule
+iptables -t nat -A zone_wan_postrouting -m comment --comment "!fw3: Custom wan postrouting rule chain" -j postrouting_wan_rule
+iptables -t nat -N zone_ci_postrouting
+iptables -t nat -N zone_ci_prerouting
+iptables -t nat -N prerouting_ci_rule
+iptables -t nat -N postrouting_ci_rule
+iptables -t nat -A zone_ci_prerouting -m comment --comment "!fw3: Custom ci prerouting rule chain" -j prerouting_ci_rule
+iptables -t nat -A zone_ci_postrouting -m comment --comment "!fw3: Custom ci postrouting rule chain" -j postrouting_ci_rule
+iptables -t nat -A PREROUTING -m comment --comment "!fw3: Custom prerouting rule chain" -j prerouting_rule
+iptables -t nat -A POSTROUTING -m comment --comment "!fw3: Custom postrouting rule chain" -j postrouting_rule
+iptables -t nat -D PREROUTING -i br-lan -m comment --comment "!fw3" -j zone_lan_prerouting
+iptables -t nat -A PREROUTING -i br-lan -m comment --comment "!fw3" -j zone_lan_prerouting
+iptables -t nat -D POSTROUTING -o br-lan -m comment --comment "!fw3" -j zone_lan_postrouting
+iptables -t nat -A POSTROUTING -o br-lan -m comment --comment "!fw3" -j zone_lan_postrouting
+iptables -t nat -A zone_wan_postrouting -m comment --comment "!fw3" -j MASQUERADE
+iptables -t nat -D PREROUTING -i eth1 -m comment --comment "!fw3" -j zone_wan_prerouting
+iptables -t nat -A PREROUTING -i eth1 -m comment --comment "!fw3" -j zone_wan_prerouting
+iptables -t nat -D POSTROUTING -o eth1 -m comment --comment "!fw3" -j zone_wan_postrouting
+iptables -t nat -A POSTROUTING -o eth1 -m comment --comment "!fw3" -j zone_wan_postrouting
+iptables -t nat -D PREROUTING -i eth0.20 -m comment --comment "!fw3" -j zone_ci_prerouting
+iptables -t nat -A PREROUTING -i eth0.20 -m comment --comment "!fw3" -j zone_ci_prerouting
+iptables -t nat -D POSTROUTING -o eth0.20 -m comment --comment "!fw3" -j zone_ci_postrouting
+iptables -t nat -A POSTROUTING -o eth0.20 -m comment --comment "!fw3" -j zone_ci_postrouting
+iptables -t mangle -D FORWARD -p tcp -o eth1 -m tcp --tcp-flags SYN,RST SYN -m comment --comment "!fw3: Zone wan MTU fixing" -j TCPMSS --clamp-mss-to-pmtu
+iptables -t mangle -A FORWARD -p tcp -o eth1 -m tcp --tcp-flags SYN,RST SYN -m comment --comment "!fw3: Zone wan MTU fixing" -j TCPMSS --clamp-mss-to-pmtu
+iptables -t mangle -D FORWARD -p tcp -i eth1 -m tcp --tcp-flags SYN,RST SYN -m comment --comment "!fw3: Zone wan MTU fixing" -j TCPMSS --clamp-mss-to-pmtu
+iptables -t mangle -A FORWARD -p tcp -i eth1 -m tcp --tcp-flags SYN,RST SYN -m comment --comment "!fw3: Zone wan MTU fixing" -j TCPMSS --clamp-mss-to-pmtu

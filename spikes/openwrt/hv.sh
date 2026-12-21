@@ -54,6 +54,7 @@ prep_one() { # version sha256
 	hash=$(openssl passwd -6 "$pw")
 	unset pw
 	sed -i "s|^root:[^:]*:|root:$hash:|" mnt/etc/shadow
+	# shellcheck disable=SC2016 # a literal $6$ prefix
 	grep -q '^root:\$6\$' mnt/etc/shadow
 	mkdir -p mnt/root/spike
 	cp candidate.uci run.sh mnt/root/spike/

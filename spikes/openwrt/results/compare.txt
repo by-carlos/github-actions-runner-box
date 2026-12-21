@@ -1,0 +1,146 @@
+== DISTRIB_DESCRIPTION='OpenWrt 21.02.7 r16847-f8282da11e' (fw3)
+-- base chains (policy, conntrack, zone dispatch, final verdict)
+:INPUT ACCEPT [0:0]
+:OUTPUT ACCEPT [2:116]
+:INPUT ACCEPT [9:872]
+:FORWARD ACCEPT [0:0]
+:OUTPUT ACCEPT [9:592]
+-A FORWARD -o eth1 -p tcp -m tcp --tcp-flags SYN,RST SYN -m comment --comment "!fw3: Zone wan MTU fixing" -j TCPMSS --clamp-mss-to-pmtu
+-A FORWARD -i eth1 -p tcp -m tcp --tcp-flags SYN,RST SYN -m comment --comment "!fw3: Zone wan MTU fixing" -j TCPMSS --clamp-mss-to-pmtu
+:INPUT ACCEPT [0:0]
+:FORWARD DROP [0:0]
+:OUTPUT ACCEPT [0:0]
+-A INPUT -i lo -m comment --comment "!fw3" -j ACCEPT
+-A INPUT -m comment --comment "!fw3: Custom input rule chain" -j input_rule
+-A INPUT -m conntrack --ctstate RELATED,ESTABLISHED -m comment --comment "!fw3" -j ACCEPT
+-A INPUT -p tcp -m tcp --tcp-flags FIN,SYN,RST,ACK SYN -m comment --comment "!fw3" -j syn_flood
+-A INPUT -i br-lan -m comment --comment "!fw3" -j zone_lan_input
+-A INPUT -i eth1 -m comment --comment "!fw3" -j zone_wan_input
+-A INPUT -i eth0.20 -m comment --comment "!fw3" -j zone_ci_input
+-A FORWARD -m comment --comment "!fw3: Custom forwarding rule chain" -j forwarding_rule
+-A FORWARD -m conntrack --ctstate RELATED,ESTABLISHED -m comment --comment "!fw3" -j ACCEPT
+-A FORWARD -i br-lan -m comment --comment "!fw3" -j zone_lan_forward
+-A FORWARD -i eth1 -m comment --comment "!fw3" -j zone_wan_forward
+-A FORWARD -i eth0.20 -m comment --comment "!fw3" -j zone_ci_forward
+-A FORWARD -m comment --comment "!fw3" -j reject
+-A OUTPUT -o lo -m comment --comment "!fw3" -j ACCEPT
+-A OUTPUT -m comment --comment "!fw3: Custom output rule chain" -j output_rule
+-A OUTPUT -m conntrack --ctstate RELATED,ESTABLISHED -m comment --comment "!fw3" -j ACCEPT
+-A OUTPUT -o br-lan -m comment --comment "!fw3" -j zone_lan_output
+-A OUTPUT -o eth1 -m comment --comment "!fw3" -j zone_wan_output
+-A OUTPUT -o eth0.20 -m comment --comment "!fw3" -j zone_ci_output
+-- CI zone, IPv4
+-A zone_ci_postrouting -m comment --comment "!fw3: Custom ci postrouting rule chain" -j postrouting_ci_rule
+-A zone_ci_prerouting -m comment --comment "!fw3: Custom ci prerouting rule chain" -j prerouting_ci_rule
+-A reject -p tcp -m comment --comment "!fw3" -j REJECT --reject-with tcp-reset
+-A reject -m comment --comment "!fw3" -j REJECT --reject-with icmp-port-unreachable
+-A zone_ci_forward -m comment --comment "!fw3: Custom ci forwarding rule chain" -j forwarding_ci_rule
+-A zone_ci_forward -d 10.0.0.0/8 -m comment --comment "!fw3: CI-reject-set" -j zone_wan_dest_REJECT
+-A zone_ci_forward -d 172.16.0.0/12 -m comment --comment "!fw3: CI-reject-set" -j zone_wan_dest_REJECT
+-A zone_ci_forward -d 192.168.0.0/16 -m comment --comment "!fw3: CI-reject-set" -j zone_wan_dest_REJECT
+-A zone_ci_forward -d 100.64.0.0/10 -m comment --comment "!fw3: CI-reject-set" -j zone_wan_dest_REJECT
+-A zone_ci_forward -d 169.254.0.0/16 -m comment --comment "!fw3: CI-reject-set" -j zone_wan_dest_REJECT
+-A zone_ci_forward -d 192.0.0.0/24 -m comment --comment "!fw3: CI-reject-set" -j zone_wan_dest_REJECT
+-A zone_ci_forward -d 198.18.0.0/15 -m comment --comment "!fw3: CI-reject-set" -j zone_wan_dest_REJECT
+-A zone_ci_forward -d 224.0.0.0/4 -m comment --comment "!fw3: CI-reject-set" -j zone_wan_dest_REJECT
+-A zone_ci_forward -d 255.255.255.255/32 -m comment --comment "!fw3: CI-reject-set" -j zone_wan_dest_REJECT
+-A zone_ci_forward -m comment --comment "!fw3: Zone ci to wan forwarding policy" -j zone_wan_dest_ACCEPT
+-A zone_ci_forward -m conntrack --ctstate DNAT -m comment --comment "!fw3: Accept port forwards" -j ACCEPT
+-A zone_ci_forward -m comment --comment "!fw3" -j zone_ci_dest_REJECT
+-A zone_ci_input -m comment --comment "!fw3: Custom ci input rule chain" -j input_ci_rule
+-A zone_ci_input -p udp -m udp --sport 68 --dport 67 -m comment --comment "!fw3: CI-DHCP" -j ACCEPT
+-A zone_ci_input -m conntrack --ctstate DNAT -m comment --comment "!fw3: Accept port redirections" -j ACCEPT
+-A zone_ci_input -m comment --comment "!fw3" -j zone_ci_src_REJECT
+-A zone_ci_output -m comment --comment "!fw3: Custom ci output rule chain" -j output_ci_rule
+-A zone_ci_output -m comment --comment "!fw3" -j zone_ci_dest_ACCEPT
+-A zone_lan_forward -s 198.51.100.8/32 -p tcp -m tcp --dport 22 -m comment --comment "!fw3: Trusted-to-CI" -j zone_ci_dest_ACCEPT
+-A zone_lan_forward -s 198.51.100.8/32 -p tcp -m tcp --dport 9100 -m comment --comment "!fw3: Trusted-to-CI" -j zone_ci_dest_ACCEPT
+-A zone_lan_forward -s 198.51.100.9/32 -p tcp -m tcp --dport 22 -m comment --comment "!fw3: Trusted-to-CI" -j zone_ci_dest_ACCEPT
+-A zone_lan_forward -s 198.51.100.9/32 -p tcp -m tcp --dport 9100 -m comment --comment "!fw3: Trusted-to-CI" -j zone_ci_dest_ACCEPT
+-A zone_wan_dest_ACCEPT -o eth1 -m conntrack --ctstate INVALID -m comment --comment "!fw3: Prevent NAT leakage" -j DROP
+-A zone_wan_dest_ACCEPT -o eth1 -m comment --comment "!fw3" -j ACCEPT
+-A zone_wan_dest_REJECT -o eth1 -m comment --comment "!fw3" -j reject
+-- CI zone, IPv6
+-A zone_ci_forward -m comment --comment "!fw3: Custom ci forwarding rule chain" -j forwarding_ci_rule
+-A zone_ci_forward -m comment --comment "!fw3: Zone ci to wan forwarding policy" -j zone_wan_dest_ACCEPT
+-A zone_ci_forward -m comment --comment "!fw3" -j zone_ci_dest_REJECT
+-A zone_ci_input -m comment --comment "!fw3: Custom ci input rule chain" -j input_ci_rule
+-A zone_ci_input -m comment --comment "!fw3" -j zone_ci_src_REJECT
+-A zone_ci_output -m comment --comment "!fw3: Custom ci output rule chain" -j output_ci_rule
+-A zone_ci_output -m comment --comment "!fw3" -j zone_ci_dest_ACCEPT
+-- NAT
+-A zone_wan_postrouting -m comment --comment "!fw3" -j MASQUERADE
+
+== DISTRIB_DESCRIPTION='OpenWrt 25.12.7 r33553-be3d18fc70' (fw4)
+	chain input {
+		type filter hook input priority filter; policy drop;
+		iif "lo" accept comment "!fw4: Accept traffic from loopback"
+		ct state vmap { established : accept, related : accept } comment "!fw4: Handle inbound flows"
+		tcp flags & (fin | syn | rst | ack) == syn jump syn_flood comment "!fw4: Rate limit TCP syn packets"
+		iifname "br-lan" jump input_lan comment "!fw4: Handle lan IPv4/IPv6 input traffic"
+		iifname "eth1" jump input_wan comment "!fw4: Handle wan IPv4/IPv6 input traffic"
+		iifname "eth0.20" jump input_ci comment "!fw4: Handle ci IPv4/IPv6 input traffic"
+		jump handle_reject
+	}
+	chain forward {
+		type filter hook forward priority filter; policy drop;
+		ct state vmap { established : accept, related : accept } comment "!fw4: Handle forwarded flows"
+		iifname "br-lan" jump forward_lan comment "!fw4: Handle lan IPv4/IPv6 forward traffic"
+		iifname "eth1" jump forward_wan comment "!fw4: Handle wan IPv4/IPv6 forward traffic"
+		iifname "eth0.20" jump forward_ci comment "!fw4: Handle ci IPv4/IPv6 forward traffic"
+		jump handle_reject
+	}
+	chain output {
+		type filter hook output priority filter; policy accept;
+		oif "lo" accept comment "!fw4: Accept traffic towards loopback"
+		ct state vmap { established : accept, related : accept } comment "!fw4: Handle outbound flows"
+		oifname "br-lan" jump output_lan comment "!fw4: Handle lan IPv4/IPv6 output traffic"
+		oifname "eth1" jump output_wan comment "!fw4: Handle wan IPv4/IPv6 output traffic"
+		oifname "eth0.20" jump output_ci comment "!fw4: Handle ci IPv4/IPv6 output traffic"
+	}
+	chain handle_reject {
+		meta l4proto tcp reject with tcp reset comment "!fw4: Reject TCP traffic"
+		reject comment "!fw4: Reject any other traffic"
+	}
+	chain forward_lan {
+		ip saddr { 198.51.100.8, 198.51.100.9 } tcp dport { 22, 9100 } counter packets 0 bytes 0 jump accept_to_ci comment "!fw4: Trusted-to-CI"
+		jump accept_to_wan comment "!fw4: Accept lan to wan forwarding"
+		jump accept_to_lan
+	}
+	chain accept_to_wan {
+		meta nfproto ipv4 oifname "eth1" ct state invalid counter packets 0 bytes 0 drop comment "!fw4: Prevent NAT leakage"
+		oifname "eth1" counter packets 2 bytes 228 accept comment "!fw4: accept wan IPv4/IPv6 traffic"
+	}
+	chain srcnat_wan {
+		meta nfproto ipv4 masquerade comment "!fw4: Masquerade IPv4 wan traffic"
+	}
+	chain reject_to_wan {
+		oifname "eth1" counter packets 0 bytes 0 jump handle_reject comment "!fw4: reject wan IPv4/IPv6 traffic"
+	}
+	chain input_ci {
+		meta nfproto ipv4 udp sport 68 udp dport 67 counter packets 0 bytes 0 accept comment "!fw4: CI-DHCP"
+		jump reject_from_ci
+	}
+	chain output_ci {
+		jump accept_to_ci
+	}
+	chain forward_ci {
+		ip daddr { 10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.168.0.0/16, 198.18.0.0/15, 224.0.0.0/4, 255.255.255.255 } counter packets 0 bytes 0 jump reject_to_wan comment "!fw4: CI-reject-set"
+		jump accept_to_wan comment "!fw4: Accept ci to wan forwarding"
+		jump reject_to_ci
+	}
+	chain helper_ci {
+	}
+	chain accept_to_ci {
+		oifname "eth0.20" counter packets 0 bytes 0 accept comment "!fw4: accept ci IPv4/IPv6 traffic"
+	}
+	chain reject_from_ci {
+		iifname "eth0.20" counter packets 0 bytes 0 jump handle_reject comment "!fw4: reject ci IPv4/IPv6 traffic"
+	}
+	chain reject_to_ci {
+		oifname "eth0.20" counter packets 0 bytes 0 jump handle_reject comment "!fw4: reject ci IPv4/IPv6 traffic"
+	}
+
+== IPv6 address on the CI device (expect none)
+fw3: 0
+fw4: 0

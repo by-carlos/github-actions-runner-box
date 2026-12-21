@@ -1,0 +1,10 @@
+uci batch exit=0
+commit network exit=0
+commit dhcp exit=0
+commit firewall exit=0
+network reload exit=0
+udhcpc: started, v1.37.0
+udhcpc: broadcasting discover
+udhcpc: no lease, failing
+dnsmasq reload exit=0
+firewall reload exit=0

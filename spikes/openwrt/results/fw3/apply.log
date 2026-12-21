@@ -1,0 +1,57 @@
+uci batch exit=0
+commit network exit=0
+commit dhcp exit=0
+commit firewall exit=0
+network reload exit=0
+udhcpc: started, v1.33.2
+udhcpc: sending discover
+udhcpc: no lease, failing
+dnsmasq reload exit=0
+Warning: Unable to locate ipset utility, disabling ipset support
+ * Clearing IPv4 filter table
+ * Clearing IPv4 nat table
+ * Clearing IPv4 mangle table
+ * Populating IPv4 filter table
+   * Rule 'Allow-DHCP-Renew'
+   * Rule 'Allow-Ping'
+   * Rule 'Allow-IGMP'
+   * Rule 'Allow-IPSec-ESP'
+   * Rule 'Allow-ISAKMP'
+   * Rule 'CI-DHCP'
+   * Rule 'CI-reject-set'
+   * Rule 'Trusted-to-CI'
+   * Forward 'lan' -> 'wan'
+   * Forward 'ci' -> 'wan'
+   * Zone 'lan'
+   * Zone 'wan'
+   * Zone 'ci'
+ * Populating IPv4 nat table
+   * Zone 'lan'
+   * Zone 'wan'
+   * Zone 'ci'
+ * Populating IPv4 mangle table
+   * Zone 'lan'
+   * Zone 'wan'
+   * Zone 'ci'
+ * Clearing IPv6 filter table
+ * Clearing IPv6 mangle table
+ * Populating IPv6 filter table
+   * Rule 'Allow-DHCPv6'
+   * Rule 'Allow-MLD'
+   * Rule 'Allow-ICMPv6-Input'
+   * Rule 'Allow-ICMPv6-Forward'
+   * Rule 'Allow-IPSec-ESP'
+   * Rule 'Allow-ISAKMP'
+   * Forward 'lan' -> 'wan'
+   * Forward 'ci' -> 'wan'
+   * Zone 'lan'
+   * Zone 'wan'
+   * Zone 'ci'
+ * Populating IPv6 mangle table
+   * Zone 'lan'
+   * Zone 'wan'
+   * Zone 'ci'
+ * Set tcp_ecn to off
+ * Set tcp_syncookies to on
+ * Set tcp_window_scaling to on
+firewall reload exit=0
