@@ -21,18 +21,18 @@ through it.
 
 ## Steps
 
-- [ ] Write the CI workflow: run the check entry point (shellcheck, ruff,
+- [x] Write the CI workflow: run the check entry point (shellcheck, ruff,
   pytest, installer dry-run), actionlint and gitleaks. Pin every action by
   commit SHA, set least-privilege `permissions`, and use no secrets.
-- [ ] Write the gitleaks config allowlisting only the placeholder pattern
+- [x] Write the gitleaks config allowlisting only the placeholder pattern
   (`\[placeholder: [^\]]*\]`), never whole `*.example` files, so templates do
   not trip it while a real value pasted into one still does.
-- [ ] Open the PR and read the run result; fix the workflow until the check is
+- [x] Open the PR and read the run result; fix the workflow until the check is
   green and a deliberately bad line (in a throwaway branch) turns it red.
-- [ ] With the operator's yes, create a ruleset on the plan branch requiring
+- [x] With the operator's yes, create a ruleset on the plan branch requiring
   the CI check by name. Do not touch the default branch's settings and never
   force or bypass.
-- [ ] Record the check's exact name in the ledger notes for later stages.
+- [x] Record the check's exact name in the ledger notes for later stages.
 
 <!-- Checkboxes are the resume mechanism: a session that stops mid-stage marks
 the row `doing`, ticks the boxes it finished, and writes a handoff note in the

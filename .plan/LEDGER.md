@@ -19,7 +19,7 @@ protocol, finish protocol).
 | S2 Test hypervisor: test VM behind the firewall | done | yes | 2026-12-21 | CI VLAN segment on the router; test VM behind it; 30/30 root probes pass; clean-base snapshot |
 | S3 Isolation spike §7-S1 on the test VM | done | yes | 2026-12-22 | Rootless Docker per slot holds in a VM; 95/0 probes; XFS project quota; ProcSubset=pid dropped |
 | S4 OpenWrt spike §7-S5 (fw3 and fw4) | done | yes | 2026-12-22 | One code path: same batch, same CI zone on fw3 (21.02.7) and fw4 (25.12.7); D13 amended; VMs removed |
-| S5 CI workflow and required-check ruleset | todo | — | — | — |
+| S5 CI workflow and required-check ruleset | doing | yes | 2026-12-22 | CI job check on hosted runners (check entry point, actionlint, gitleaks); ruleset requires it on the plan branch |
 | S6 Controller GitHub client | done | yes | 2026-12-21 | GitHub client: App auth, owner guard before every mint, discovery, JIT mint/delete; 35 tests |
 | S7 Failover command | done | yes | 2026-12-21 | Failover command: --off/--on over a repo list, queued-run commands printed, dry run; 9 tests with mock gh |
 | S8 Native runner spike §7-S3 on the test VM | todo | — | — | — |
@@ -664,7 +664,119 @@ Actuals: 2026-12-21T11:49:29.472Z → 2026-12-21T13:45:04.470Z · 116 min · tok
 Artifacts check: match
 
 ### S5 CI workflow and required-check ruleset
-_(empty)_
+#### Acceptance evidence (2026-12-22)
+**Required check name: `check`** (workflow `CI`, job `check`, source GitHub
+Actions, integration id 15368). Later stages: keep the job name, or update the
+ruleset in the same change.
+
+Stage PR's run is green (`gh run view`, URL line removed):
+```
+✓ plan-runner-box-s5 CI by-carlos/github-actions-runner-box#13 · 50818211779
+Triggered via pull_request
+JOBS
+✓ check in 29s (ID 156833645376)
+```
+Its log (tool versions, then the check entry point and gitleaks):
+```
+shellcheck version: 0.9.0 · Python 3.12.3 · jwt 2.7.0 cryptography 41.0.7
+ruff 0.17.8 · pytest 8.3.5 · gitleaks 8.30.1 · actionlint 1.7.12
+== shellcheck (21 files): ok
+== ruff check: ok - All checks passed!
+== ruff format --check: ok - 31 files already formatted
+== pytest: ok - 377 passed in 8.43s
+== installer dry run: ok - install.sh: done (dry run, nothing changed)
+check: all 5 checks passed
+INF 32 commits scanned.
+INF no leaks found
+```
+Throwaway branch with a seeded ShellCheck violation (SC2086 in
+`install/lib/packages.sh`), run 50818219349 — fails:
+```
+X check in 29s
+  X Check entry point (shellcheck, ruff, pytest, installer dry run)
+== shellcheck (21 files): FAILED -   https://www.shellcheck.net/wiki/SC2086 -- Double quote to prevent globbing ...
+check: FAILED - shellcheck (21 files)
+```
+Throwaway branch with `API_KEY=<32 random characters>` in
+`docs/throwaway.env.example`, run 50818222196 — fails at gitleaks only:
+```
+  ✓ Check entry point (shellcheck, ruff, pytest, installer dry run)
+  ✓ actionlint
+  X gitleaks (history of the commit under test)
+RuleID:      generic-api-key
+File:        docs/throwaway.env.example
+WRN leaks found: 1
+```
+Throwaway branch with the placeholder form in the same file, chosen because
+the default rules flag it (`SLACK_TOKEN=[placeholder: bot token, e.g.
+xoxb-…]`, slack-bot-token without the allowlist), run 50818219670 — passes:
+```
+✓ check in 35s
+INF 33 commits scanned.
+INF no leaks found
+```
+Ruleset on the plan branch (`gh api repos/<owner>/<repo>/rulesets/30126823`,
+owner and repository fields removed):
+```json
+{
+  "id": 30126823,
+  "name": "plan-runner-box: require CI check",
+  "target": "branch",
+  "enforcement": "active",
+  "conditions": {"ref_name": {"exclude": [], "include": ["refs/heads/plan-runner-box"]}},
+  "rules": [{"type": "required_status_checks", "parameters": {
+    "strict_required_status_checks_policy": false,
+    "do_not_enforce_on_create": false,
+    "required_status_checks": [{"context": "check", "integration_id": 15368}]}}],
+  "bypass_actors": [{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}]
+}
+```
+Ruleset behaviour, proven first on a throwaway branch with an identical
+throwaway ruleset (both deleted afterwards), operator's yes 2026-12-22:
+```
+direct push by the admin → accepted, "Bypassed rule violations ... Required status check "check" is expected."
+gh pr merge <red PR> --squash, check pending → X ... not mergeable: the base branch policy prohibits the merge.
+gh pr merge <red PR> --squash, check failed  → X ... not mergeable: the base branch policy prohibits the merge.
+```
+Secret and estate search of `ci.yml` and `.gitleaks.toml`: `gitleaks dir` →
+no leaks found; grep for `secrets.`, password, token, api key, private
+addresses, `.lan`, the owner's name → nothing. `tools/check.py
+--estate-patterns` over all tracked files finds one match, in
+`.plan/RUN-REVIEW.md` line 17 (pattern line 4) — pre-existing on the plan
+branch (commit e5ca902), not this stage's files; see Parked.
+#### As built — contracts later stages rely on
+- **One required check, `check`.** It runs `tools/check.py`, then
+  `actionlint`, then `gitleaks git --log-opts=HEAD` with `.gitleaks.toml`.
+  A new check belongs in `tools/check.py` (so local and CI agree) or as a
+  step in this job — never a second job, which the ruleset would not
+  require.
+- **Python in CI is Ubuntu 24.04's own** (3.12.3) with `python3-jwt` and
+  `python3-cryptography` from apt (2.7.0 / 41.0.7, older than the
+  workstation's 2.10.1 / 43.0.0); ruff and pytest come from pip in a venv
+  with `--system-site-packages`. A new controller runtime library goes into
+  the apt line here and into `install/lib/packages.sh`.
+- **CI's shellcheck is the runner image's 0.9.0**; the workstation has 0.10.0.
+- **gitleaks scans only the history of the commit under test.** Its default
+  (`git log --all`) with a full-depth checkout scanned every branch, so one
+  branch's finding failed every other PR (seen in this stage).
+- **gitleaks allowlist:** a line whose whole value is
+  `KEY=[placeholder: …]` (line target, anchored). A match-target allowlist
+  would never fire: no default rule's match can contain the placeholder.
+- **The ruleset's admin bypass is what lets the plan's direct pushes**
+  (`done` rows, brief, block records) through; a plain `gh pr merge` still
+  waits for a green `check`. `--admin` would bypass it — never use it on a
+  stage PR.
+- Triggers: `pull_request` (any base) and `push` to `main`. Pushes to the
+  plan branch do not run CI (they are bypass pushes of ledger files).
+
+Actuals: 2026-12-21T13:52:09.059Z → 2026-12-21T14:25:58.047Z · 34 min · tokens in=138 out=41009 cache_read=8298440 cache_write=132639 · subagents=0
+Artifacts check: match
+#### Parked
+- `tools/check.py --estate-patterns` matches `.plan/RUN-REVIEW.md` line 17
+  (pattern line 4), committed in e5ca902 on the plan branch. `.plan/` is
+  deleted at closeout, but the commit stays in history, so the S24
+  full-history scan (`--commits -- --all`) will flag it: reword the line
+  before then, or plan for it in S24.
 
 ### S6 Controller GitHub client
 
