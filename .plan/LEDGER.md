@@ -16,7 +16,7 @@ protocol, finish protocol).
 |---|---|---|---|---|
 | S0 Repo skeleton, strict config parser, check entry point | done | yes | 2026-12-21 | Skeleton, strict config readers, stubs, check entry point and pre-push hook; check passes (198 tests) |
 | S1 GitHub-side spikes §7-S2 and §7-S4 | done | yes | 2026-12-21 | App approach holds; labels explicit; cut-off 63-80d after next release; expiry check parked |
-| S2 Test hypervisor: test VM behind the firewall | todo | — | — | — |
+| S2 Test hypervisor: test VM behind the firewall | doing | yes | 2026-12-21 | CI VLAN segment on the router; test VM behind it; 30/30 root probes pass; clean-base snapshot |
 | S3 Isolation spike §7-S1 on the test VM | todo | — | — | — |
 | S4 OpenWrt spike §7-S5 (fw3 and fw4) | todo | — | — | — |
 | S5 CI workflow and required-check ruleset | todo | — | — | — |
@@ -316,7 +316,90 @@ Artifacts check: match
 - The commit-mode estate scan (`tools/check.py --commits`) matches estate pattern 4 on every commit's author/committer line, S0's own included: the pre-push hook would refuse every push once enabled, and S24's full-history scan cannot pass. Decide whether commit identity counts as estate detail; then narrow the pattern or the scan.
 
 ### S2 Test hypervisor: test VM behind the firewall
-_(empty)_
+
+#### Acceptance evidence (2026-12-21, second session)
+
+Specifics (addresses, VLAN id, port, VM id, MAC) stay in the local-only handoff file; below, addresses are range names.
+
+- **VM boots, SSH from the trusted range works:**
+```
+PRETTY_NAME="Ubuntu 24.04.5 LTS"
+NAME     SIZE TYPE MOUNTPOINT
+sda       32G disk
+├─sda1    31G part /
+├─sda14    4M part
+├─sda15  106M part /boot/efi
+└─sda16  913M part /boot
+sdb       20G disk
+sr0        4M rom
+status: done            (cloud-init)
+```
+- **Root probes from the test VM** (`spikes/test-vm/probes.sh`, exit 0; 30 of 30 pass):
+```
+PASS reject:10/8                              tcp     want blocked got blocked
+PASS reject:10/8 (VPN resolver)               tcp     want blocked got blocked
+PASS reject:172.16/12                         tcp     want blocked got blocked
+PASS reject:192.168/16 (hypervisor UI)        tcp     want blocked got blocked
+PASS trusted-listening (LAN SSH host)         tcp     want blocked got blocked
+PASS trusted-listening (NAS SMB)              tcp     want blocked got blocked
+PASS reject:100.64/10 (CGNAT gw beyond WAN)   tcp     want blocked got blocked
+PASS reject:100.64/10 (tailnet DNS)           udp53   want blocked got blocked
+PASS reject:169.254/16 (metadata)             tcp     want blocked got blocked
+PASS reject:192.0.0/24                        tcp     want blocked got blocked
+PASS reject:198.18/15                         tcp     want blocked got blocked
+PASS reject:224/4                             ping    want blocked got blocked
+PASS reject:255.255.255.255                   ping    want blocked got blocked
+PASS private-beyond-WAN (CGNAT gw)            ping    want blocked got blocked
+PASS router-LAN 22 / 80 / 443 / DNS           tcp,udp53 want blocked got blocked (4 lines)
+PASS router-public 22 / 80 / 443              tcp     want blocked got blocked (3 lines)
+PASS router-CI-side 22 / 80 / DNS             tcp,udp53 want blocked got blocked (3 lines)
+PASS hypervisor on-link UI / SSH              onlink  want blocked got blocked (2 lines)
+PASS egress github.com / api.github.com       egress  want reached got reached (2 lines)
+PASS control public TCP 443 / public DNS      tcp-ok,dns-ok want reached got reached (2 lines)
+```
+  Both trusted-listening targets answer from the trusted side. The test VM's public exit address equals the router's own WAN exit (not a VPN exit). From the trusted range: SSH to the VM and TCP 9100 (a listener started for the test) both connect.
+- **Router change, rollback, rp_filter:** in `docs/dev/test-vm.md` §2–3 with placeholders; batch in `spikes/test-vm/ci-segment.uci`. After the change and again after the VM started: hypervisor UI 200, backup server UI 200, hypervisor node_exporter open, Docker host SSH open, NAS SMB open, all four LAN hosts ping. After `qm start`: per-VLAN bridge, its VLAN device, the VM's tap, the NIC and the main bridge all read `rp_filter=1`. The router's lease table shows the VM on its reserved address, so the DSA port passes the tagged VLAN.
+- **Guest IPv6:**
+```
+net.ipv6.conf.all.disable_ipv6 = 1
+net.ipv6.conf.default.disable_ipv6 = 1
+global v6 addrs:
+v6 routes:
+end
+```
+- **Snapshot:** `clean-base`, created 2026-12-21 23:47:54 (both disks snapshotted).
+- **Estate check:** `check: no estate patterns in tracked files (6 patterns)` with the new files staged; `python3 tools/check.py`: all 5 checks passed (240 tests).
+
+#### As built
+
+- Router: VLAN device on the hypervisor's DSA port only, LAN bridge untouched; `ci` zone (family any, input DHCP only, forward to WAN after the reject set); DHCP hands out public resolvers and reserves the VM's MAC (a locally administered MAC chosen in this session). Applied with a 4-minute auto-revert, cancelled once the LAN answered. The GL firmware adds `VPN_LOCAL_POLICY_DROP -o <ci device> -j RETURN` on its own; harmless.
+- Metrics port opened to the trusted range: 9100 (node_exporter's); the controller's metrics port is not chosen yet (S17 adds it to the segment when it is).
+- VM: Ubuntu 24.04 cloud image (SHA256 checked against Ubuntu's SHA256SUMS over HTTPS; the GPG signature on SHA256SUMS was not checked), 2 vCPU, 3 GiB, 32 GiB + 20 GiB slot disk, both `backup=0`, serial console, cloud-init user `ubuntu` with the workstation key; IPv6 off by `/etc/sysctl.d/90-runnerbox-no-ipv6.conf`. No backup was taken before the snapshot: both disks are excluded from backups, so it would have held only the config.
+- Gotcha: Proxmox 9 refuses `import-from=local:import/<file>.img` (the `.img` extension is not an import volume); the absolute path works.
+- Gotcha: an SSH ControlMaster socket under the session scratchpad path is over the 108-byte limit; use a short path.
+
+#### First session notes
+
+**First session (2026-12-21, stopped `doing`).** Steps 1–3; notes kept as written.
+
+- Specifics (VLAN id, subnet, VM id, sizes, trusted hosts, router port, how to reach the router and the hypervisor) are in the local-only handoff file, section "Test VM and CI VLAN". Never copy them here.
+- Agreed with the operator: one slot, 2 vCPU, 3 GiB RAM, 32 GiB system disk plus a 20 GiB slot disk (a second virtual disk on the thin ZFS pool); trusted range is two named workstations, temporary until the home network is reorganised.
+- Router (read-only): DSA switch, kernel 5.4, fw3 (vendor build of OpenWrt 21.02). The hypervisor sits on one port of the LAN bridge, which has no VLAN filtering. The workstation reaches the router over Wi-Fi, not through the hypervisor's port, so it is the rollback path (verified from the router's bridge table).
+- Plan for the router step: before applying, start a timed auto-revert on the router (about 3 minutes) and cancel it only once the hypervisor and its guests answer. A tagged upper on a DSA port in a VLAN-unaware bridge is the case older drivers mishandle (assumed, unverified). Watch for the CI VLAN's tagged broadcasts leaking out of other LAN ports. Never `firewall restart` on that router (`../openwrt` CLAUDE.md); use `firewall reload`.
+- Hypervisor root access: neither workstation key is accepted (root or the user account); the root password works. This session used one shared SSH connection (OpenSSH ControlMaster) that the operator opened by typing the password, closed at handoff.
+- **rp_filter (done, operator's yes).** Every interface read `2` (loose): `/usr/lib/sysctl.d/50-default.conf` sets `*`, `pve-firewall.conf` sets `all`, and systemd's udev rule re-applies `*` to new interfaces. The kernel uses max(all, iface), so `all=1` alone stays loose. Wrote `/etc/sysctl.d/zz-runnerbox-rp-filter.conf` (`all`, `default`, `*` = 1; sorts last in `systemd-sysctl --cat-config`), applied that file only; all interfaces now read `1`. Rollback: delete the file, `systemctl restart systemd-sysctl`. Afterwards the web UI, backup server, the Docker host container and the Home Assistant agent all answered. Design D8 and D12 and the provisioner stage (S16) are amended on this branch to say so.
+- After the VM starts, check that its per-VLAN bridge and VLAN device read `rp_filter = 1`.
+- Host facts that matter later: the datacenter firewall is off, but two guests already have firewall bridges (`firewall=1`); host IPv6 is off; `local-zfs` is sparse; the Ubuntu 24.04 cloud image is not on the host yet; the network config names a second NIC that does not exist; a Wi-Fi card is present but down.
+Actuals: 2026-12-21T00:16:26.168Z → 2026-12-21T00:23:22.191Z · 7 min · tokens in=192 out=52577 cache_read=13779633 cache_write=205003 · subagents=0 (the last of several resumed transcripts of this one conversation; the earlier ones are not counted here)
+- Not done: the router segment, the candidate batch, the VM, guest IPv6, probes, the nothing-else-broke check, snapshot, runbook, Acceptance.
+
+Actuals: 2026-12-21T10:20:58.550Z → 2026-12-21T10:49:40.319Z · 29 min · tokens in=176 out=47804 cache_read=10320302 cache_write=168855 · subagents=0
+Artifacts check: outside: docs/design.md
+
+#### Parked
+
+- The `linux` repo's CLAUDE.md says root and user SSH to the hypervisor work from this workstation; both are refused (publickey). Its owner should correct the note or authorise the key.
+
 
 ### S3 Isolation spike §7-S1 on the test VM
 _(empty)_

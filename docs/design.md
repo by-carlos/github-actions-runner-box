@@ -566,9 +566,16 @@ at risk for no extra stop.*
    bridge alone (*verified*: admin guide, network chapter; `PVE/Network.pm`).
    That per-VLAN bridge gives the hypervisor an interface on the CI VLAN that
    still accepts IPv4, so the hypervisor needs **strict reverse-path
-   filtering** (`net.ipv4.conf.all.rp_filter=1`). Otherwise a rooted guest can
-   put packets straight into the host, one hop away, with no router in the
-   path. *Decided 2026-12-18; amended 2026-12-21.*
+   filtering**. Otherwise a rooted guest can put packets straight into the
+   host, one hop away, with no router in the path. The kernel uses the higher
+   of `all` and the interface's own value, and on Debian and Proxmox every
+   interface defaults to loose (`2`: `50-default.conf` sets `*`,
+   `pve-firewall.conf` sets `all`; systemd re-applies `*` to each new
+   interface, the per-VLAN bridge included). So one drop-in that sorts after
+   `pve-firewall.conf` sets `all`, `default` and `*` to `1`
+   (`/etc/sysctl.d/zz-runnerbox-rp-filter.conf`); `all=1` alone stays loose
+   (*verified* on the test hypervisor, 2026-12-21). *Decided 2026-12-18;
+   amended 2026-12-21.*
 2. **Operator's own firewall** (flat LAN only), anywhere between the box and
    the LAN: at the hypervisor (its NIC firewall) or on a separate device.
    What it must do: drop all IPv6; drop outbound IPv4 to the reject set below;
@@ -739,8 +746,9 @@ provisioner writes no firewall file and never touches the hypervisor's
 firewall; the outside layer is the router segment (D13) or the operator's
 own firewall (D8 layer 2, documented only). The root probes decide whether
 the install passes. The preflight
-reads `net.ipv4.conf.all.rp_filter` and refuses when the NIC has a `tag` and
-reverse-path filtering is not strict (D8 layer 1).
+refuses when the NIC has a `tag` and reverse-path filtering is not strict:
+`all` and `default` must read `1`, and after boot so must the per-VLAN
+bridge and its VLAN device (D8 layer 1).
 
 **No LXC provisioner** (D2): an LXC would need host-side idmap changes and
 would put the hypervisor's kernel one bug away from every job.
@@ -775,7 +783,8 @@ family, never guessed. On DSA the documented first choice is a VLAN device
 on the one port the hypervisor uses (for example `lanN.<id>`), which leaves
 the LAN bridge's VLAN filtering off. Whether a given switch driver passes
 tagged frames that way is checked live, with a rollback over another path to
-the router (*assumed* until tried).
+the router (*verified* on the first deployment's router, DSA on kernel 5.4
+with fw3, 2026-12-21; other drivers stay *assumed* until tried).
 
 ### D14. Access to the box
 

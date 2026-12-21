@@ -32,8 +32,8 @@ verification (S23) runs it.
 - [ ] Write no hypervisor firewall file and never touch the hypervisor's
   firewall (design D8 layer 2 is documented only, D12, D-27); the outside
   layer is the segment or the operator's own firewall, and the root probes
-  decide. Preflight reads `net.ipv4.conf.all.rp_filter` and
-  refuses when the NIC has a `tag` and reverse-path filtering is not strict.
+  decide. Preflight refuses when the NIC has a `tag` and reverse-path
+  filtering is not strict, checked as design D12 says.
 - [ ] Exclude the VM from backups; boot; wait for SSH; copy the release
   (tarball layout in D-23) and box config; deliver the key by streaming it over
   SSH straight into its place on the VM, never writing it to the hypervisor's
