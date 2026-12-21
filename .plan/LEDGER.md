@@ -18,7 +18,7 @@ protocol, finish protocol).
 | S1 GitHub-side spikes §7-S2 and §7-S4 | done | yes | 2026-12-21 | App approach holds; labels explicit; cut-off 63-80d after next release; expiry check parked |
 | S2 Test hypervisor: test VM behind the firewall | done | yes | 2026-12-21 | CI VLAN segment on the router; test VM behind it; 30/30 root probes pass; clean-base snapshot |
 | S3 Isolation spike §7-S1 on the test VM | done | yes | 2026-12-22 | Rootless Docker per slot holds in a VM; 95/0 probes; XFS project quota; ProcSubset=pid dropped |
-| S4 OpenWrt spike §7-S5 (fw3 and fw4) | doing | — | — | — |
+| S4 OpenWrt spike §7-S5 (fw3 and fw4) | doing | yes | 2026-12-22 | One code path: same batch, same CI zone on fw3 (21.02.7) and fw4 (25.12.7); D13 amended; VMs removed |
 | S5 CI workflow and required-check ruleset | todo | — | — | — |
 | S6 Controller GitHub client | done | yes | 2026-12-21 | GitHub client: App auth, owner guard before every mint, discovery, JIT mint/delete; 35 tests |
 | S7 Failover command | done | yes | 2026-12-21 | Failover command: --off/--on over a repo list, queued-run commands printed, dry run; 9 tests with mock gh |
@@ -659,6 +659,9 @@ zfs datasets matching vm-1241/1242: 0
 - Gotcha: OpenWrt `.img.gz` files carry trailing padding, so `gunzip` exits 2 ("trailing garbage ignored"); `hv.sh` accepts that.
 - Gotcha: two OpenWrt VMs on one bridge serve DHCP to each other's WAN port from their default LAN. Harmless on a portless bridge, but give each VM its own bridge if a later spike needs clean WAN state.
 - Root SSH to the hypervisor used one shared connection at `/tmp/s4-pve` (short path, under the socket-length limit) that the operator opened with the password; closed at the end.
+
+Actuals: 2026-12-21T11:49:29.472Z → 2026-12-21T13:45:04.470Z · 116 min · tokens in=166 out=44647 cache_read=9918254 cache_write=150275 · subagents=0
+Artifacts check: match
 
 ### S5 CI workflow and required-check ruleset
 _(empty)_
