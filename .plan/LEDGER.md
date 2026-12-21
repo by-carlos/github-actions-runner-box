@@ -585,7 +585,7 @@ Idle slot, which is a rootless dockerd plus rootlesskit and slirp4netns: **62 Mi
 - **Runner spike (S8):** the runner runs through `nsenter -U --preserve-credentials -m -n -t <child_pid>`. Inside that user namespace, uids in `/proc/*/status` read back mapped: the slot's own uid shows as 0.
 - **Not tested here:** whether `Delegate=yes` is needed; pasta instead of slirp4netns; keyrings, crontab and at jobs in the reset (the code is there, but nothing was planted).
 
-Actuals: 2026-12-21T11:01:02.687Z → 2026-12-21T11:31:34.769Z · 31 min · tokens in=168 out=90529 cache_read=14319107 cache_write=219146 · subagents=0
+Actuals: 2026-12-21T11:01:02.687Z → 2026-12-21T11:32:07.793Z · 31 min · tokens in=174 out=92340 cache_read=15048289 cache_write=222316 · subagents=0
 Artifacts check: match
 
 ### S4 OpenWrt spike §7-S5 (fw3 and fw4)
