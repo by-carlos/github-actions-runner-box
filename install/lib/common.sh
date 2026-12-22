@@ -171,6 +171,10 @@ put_file() {
 ensure_line() {
 	local file attributes="644 root:root"
 	file=$(rb_path "$1")
+	if dry_run && [[ -e $file && ! -r $file ]]; then
+		say "would check $1 for $2 (not readable without root)"
+		return 0
+	fi
 	if [[ -f $file ]]; then
 		grep -qxF -- "$2" "$file" && return 0
 		attributes=$(mode_owner "$file")

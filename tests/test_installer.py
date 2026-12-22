@@ -33,7 +33,7 @@ STEPS = [
 VERSION = "2.300.0"
 STAGED_KEY = "/run/runnerbox-staged/app.pem"
 INSTALLED_KEY = "/etc/runnerbox/app-key.pem"
-KEY_BODY = "bm90LWEtcmVhbC1rZXktanVzdC1hLXRlc3QtZml4dHVyZQ"
+KEY_BODY = "x" * 48  # nothing a secret scanner could take for a key
 ADMIN_KEYS = "# the admin's laptop\nssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEZpeHR1cmU admin@example\n"
 
 # Test values for the example's placeholders; the example itself is never edited.
@@ -249,6 +249,15 @@ def test_dry_run_reports_preflight_problems_and_goes_on(box):
     assert proc.returncode == 0
     assert "a real run would stop here with exit code 3" in proc.stderr
     assert [line.split()[0] for line in step_lines(proc)] == STEPS
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can read every file")
+def test_dry_run_without_root_passes_an_unreadable_file(box):
+    # Ubuntu's /etc/at.deny is root:daemon 0640.
+    box.write("/etc/at.deny", "daemon\n").chmod(0)
+    proc = box.install("--dry-run", MOCK_UID="1000")
+    assert proc.returncode == 0, proc.stderr
+    assert "would check /etc/at.deny for rbslot1" in proc.stdout
 
 
 def test_fresh_install_exits_0(box):
