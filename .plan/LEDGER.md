@@ -22,7 +22,7 @@ protocol, finish protocol).
 | S5 CI workflow and required-check ruleset | done | yes | 2026-12-22 | CI job check on hosted runners (check entry point, actionlint, gitleaks); ruleset requires it on the plan branch |
 | S6 Controller GitHub client | done | yes | 2026-12-21 | GitHub client: App auth, owner guard before every mint, discovery, JIT mint/delete; 35 tests |
 | S7 Failover command | done | yes | 2026-12-21 | Failover command: --off/--on over a repo list, queued-run commands printed, dry run; 9 tests with mock gh |
-| S8 Native runner spike §7-S3 on the test VM | todo | — | — | — |
+| S8 Native runner spike §7-S3 on the test VM | doing | yes | 2026-12-22 | Native runner 2.339.1 runs all sample jobs from an overlay in its own PID namespace; 2 GB/15 GB per slot holds; no mirror |
 | S9 Controller demand logic and ledger | done | yes | 2026-12-22 | Demand, round-robin, cleanup and own-prefix rule as pure functions; atomic ledger with rebuild; 76 tests |
 | S10 OpenWrt CI-segment script | todo | — | — | — |
 | S11 Installer framework | todo | — | — | — |
@@ -955,6 +955,9 @@ installed tree identical to the tarball after all jobs
 - **Consumer docs (S21):** a job runs as uid 0 of its own namespace, not root on the box. `sudo` and `apt-get install` in a job are expected not to work and were not tested; a `container:` job is the way to install system packages.
 - **Labels (S1's open question):** the runner adds no OS or architecture label when it connects; it keeps exactly the labels minted.
 - **Not tested:** the idle timeout and job cap, restart pacing, `docker://` actions, real consumer jobs (D-20).
+
+Actuals: 2026-12-22T01:42:59.935Z → 2026-12-22T02:08:11.095Z · 25 min · tokens in=84 out=60720 cache_read=6291601 cache_write=235706 · subagents=0
+Artifacts check: match
 
 #### Parked
 
