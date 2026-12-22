@@ -21,7 +21,7 @@ live verification (S23) follows the install guide as written.
 
 ## Steps
 
-- [ ] `docs/operations.md`: one section per anchor slug in Frozen decisions,
+- [x] `docs/operations.md`: one section per anchor slug in Frozen decisions,
   each with symptom, how to confirm, action and when to escalate; the
   heartbeat reasons and the `doctor` and `status` output must point at these
   anchors, through the reason-to-anchor table in Frozen decisions (D-10). The
@@ -29,15 +29,15 @@ live verification (S23) follows the install guide as written.
   shown by `status` and `doctor`) with the command to remove it once no
   upgrade is running; the `box-silent` section covers a failed last heartbeat
   ping.
-- [ ] Add the sections on key rotation (add, replace, reload, `doctor`, delete
+- [x] Add the sections on key rotation (add, replace, reload, `doctor`, delete
   old), restore (re-provision and re-install the key), failover for consumers,
   and the runner upgrade path, which includes the manual command that switches
   the runner `current` link back to the kept tree (also linked from the
   `runner-cutoff-soon` section).
-- [ ] `CHANGELOG.md` (Keep a Changelog) with the v0.1.0 entry, written here so
+- [x] `CHANGELOG.md` (Keep a Changelog) with the v0.1.0 entry, written here so
   it is in the tree before the live verification builds the tarball it ships
   in; the release stage (S24) only tags and compares checksums.
-- [ ] `docs/guide/install.md`: provisioner, the outside layer (router segment
+- [x] `docs/guide/install.md`: provisioner, the outside layer (router segment
   recommended; on a flat LAN, the rules the operator's own firewall must
   enforce at hypervisor or router level, with a Proxmox example marked
   untested and its two warnings from design D8 layer 2; the hypervisor's
@@ -45,13 +45,13 @@ live verification (S23) follows the install guide as written.
   scraper settings (with the sample and label limits), and what each consumer
   repo changes (the `runs-on` expression, the repository variable, timeouts,
   SHA pinning, Dependabot behaviour), all with placeholder values.
-- [ ] `AGENTS.md`: how to work on this repository, then the deploy and operate
+- [x] `AGENTS.md`: how to work on this repository, then the deploy and operate
   runbook as numbered steps, each risky step marked as needing the operator's
   explicit yes; no `CLAUDE.md`. Include the outside-layer steps for both
   cases, from the same rules as the install guide: check or build the router
   segment, or guide the operator through their own firewall on a flat LAN,
   then run the root probes as the pass/fail gate.
-- [ ] Add a test that every anchor slug exists as a heading in the operations
+- [x] Add a test that every anchor slug exists as a heading in the operations
   guide and that every anchor the code emits is one of them.
 
 <!-- Checkboxes are the resume mechanism: a session that stops mid-stage marks

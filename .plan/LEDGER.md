@@ -2295,7 +2295,47 @@ Artifacts check: outside: docs/design.md, docs/dev/probes.sh, docs/dev/test-vm.m
 - Turn on private vulnerability reporting when the repository is published.
 
 ### S21 Operations guide, install guide, agent runbook
-_(empty)_
+
+#### Acceptance evidence (2026-12-23, from the stage worktree, plan branch merged in)
+
+Anchor and command tests (`tests/test_docs_anchors.py`: slugs, reason table, anchors the code emits, links, and every shown `runnerbox` option against `--help`):
+```
+9 passed in 0.12s
+```
+CHANGELOG head: `## [0.1.0]` / `The first release.` / `### Added` / `- Installer for Ubuntu 24.04: idempotent, with a dry run; ...`
+
+Other commands: the `install.sh` and `provision.sh` options and the config keys, unit names and box paths in the guides were searched for in the code; only external tools' options and the temporary `current.new` link are not there.
+
+`AGENTS.md` steps marked for a yes: create the App and key (browser); install it (browser); read the router config, back it up and add the VLAN step, show the batch, apply, keep (router); apply the operator's own firewall (root or web page); strict `rp_filter`; copy and unpack the release; provision dry run; provision; add `firewall=1`; root probes (all root); change the consumer repositories.
+
+Outside-layer rules against design D8:
+
+| D8 | `AGENTS.md` / install guide |
+|---|---|
+| Segment: forward to WAN only, reject the reject set | same |
+| Segment: router input DHCP only, public resolver | same |
+| Segment: IPv6 off, zone covers both families | same |
+| Trusted to box: SSH and metrics ports only | same |
+| Own firewall: drop IPv6, drop the reject set, block spoofing, inbound SSH and metrics only | same |
+| Reject set: nine ranges plus the router's public address | same list |
+| Tag only the hypervisor's port; strict `rp_filter` | same |
+| Proxmox example untested, two warnings | same |
+
+Estate patterns: one match, `.plan/LEDGER.md:674`, S5's evidence from before this stage; none in the new files. No addresses in `CHANGELOG.md` or `docs/operations.md`; the others use documentation addresses and the reject set.
+```
+== shellcheck (19 files): ok
+== ruff check: ok - All checks passed!
+== ruff format --check: ok - 60 files already formatted
+== pytest: ok - 1158 passed in 196.47s (0:03:16)
+== installer dry run: ok
+check: all 5 checks passed
+```
+
+#### As built
+
+- Operations guide, install guide, `AGENTS.md`, changelog and the anchor test. A first run (2026-12-22) staged the five files and stopped; this session reviewed, checked and finished them.
+- `README.md` now links the two guides.
+- The guides and runbook say that a provisioner-built VM has no ready root login (parked by S20); the live verification (S23) will meet it at the root-probe step.
 
 ### S22 Release automation
 _(empty)_

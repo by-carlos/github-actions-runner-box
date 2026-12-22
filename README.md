@@ -147,8 +147,8 @@ over for each threat, before you rely on the box.
    Then set the repository variable `CI_RUNNER` to one of your
    `RUNNER_LABELS`. Unset it to go back to GitHub-hosted runners.
 
-The step-by-step install guide is `docs/guide/install.md` and the operations
-guide is `docs/operations.md`; both arrive before the first release.
+The step-by-step install guide is [`docs/guide/install.md`](docs/guide/install.md) and the operations
+guide is [`docs/operations.md`](docs/operations.md).
 
 ## Run the checks
 
