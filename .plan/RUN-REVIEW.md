@@ -1,16 +1,16 @@
 # Run review — plan-runner-box
 
-RUN: stopped:run-blocked
-UPDATED 2026-12-22T04:39:54Z
+RUN: running
+UPDATED 2026-12-22T04:57:41Z
 
 ## Blockers
 
-- **`doctor` and `status` (S18)** — stage-stopped: S18 opened its stage PR but the driver did not merge it: GitHub reads the PR DIRTY, not mergeable: red or missing required checks, a review rule or a conflict
-  - Where to look: https://github.com/by-carlos/github-actions-runner-box/pull/28
-- **Controller metrics page and node_exporter option (S17)** — blocked: Waiting for two web lookups this unattended session was refused: the node_exporter version and SHA-256 to pin, and the check of the metric names against the OpenTelemetry CI/CD conventions.
-  - Where to look: https://github.com/by-carlos/github-actions-runner-box/pull/25
+- **Controller metrics page and node_exporter option (S17)** — in-flight: S17 was in flight when an earlier run stopped: plan-runner-box-s17 holds work no run saw end; finish or discard it (its branch and any open PR), then resume the run
+  - Where to look: `.plan/LEDGER.md` › notes of S17, and `.plan/BLOCKED.md` › S17 if present
+- **Upgrade, rollback, drain and `runner-upgrade` (S19)** — in-flight: S19 was in flight when an earlier run stopped: plan-runner-box-s19 holds work no run saw end; finish or discard it (its branch and any open PR), then resume the run
+  - Where to look: `.plan/LEDGER.md` › notes of S19, and `.plan/BLOCKED.md` › S19 if present
 
-Not started because they wait on a blocker: README, threat model, CONTRIBUTING, SECURITY (S20) (waits on S17, S18, S19), Operations guide, install guide, agent runbook (S21) (waits on S17, S18, S19), Live verification on a fresh test VM (S23) (waits on S17, S18, S19, S20, S21, S22), Release v0.1.0 and teardown (S24) (waits on S20, S21, S23), Carry decisions out of `.plan/` (S25) (waits on S17, S18, S19, S20, S21, S22, S23, S24), Plan review (SF) (waits on S25).
+Not started because they wait on a blocker: README, threat model, CONTRIBUTING, SECURITY (S20) (waits on S17, S18), Operations guide, install guide, agent runbook (S21) (waits on S17, S18), Live verification on a fresh test VM (S23) (waits on S17, S18, S20, S21, S22), Release v0.1.0 and teardown (S24) (waits on S20, S21, S23), Carry decisions out of `.plan/` (S25) (waits on S17, S18, S20, S21, S22, S23, S24), Plan review (SF) (waits on S25).
 
 To carry on once each blocker is cleared: a fresh `/plan-run-local` (`driver run --resume`). To close only what is done, run `/plan-staged-rollout:plan-close` (a partial close).
 
@@ -29,20 +29,21 @@ To carry on once each blocker is cleared: a fresh `/plan-run-local` (`driver run
 - **OpenWrt CI-segment script (S10)** — CI-segment script: dry run by default, one batch for fw3 and fw4, re-runnable; stub-tested under dash and BusyBox ash, not run on a router
 - **Installer framework (S11)** — Installer framework and first steps: dry run, exit codes 0-4, preflight, packages, users, runner, controller and key, units; 67 tests with stub commands, not run on a real box
 - **Controller daemon (S12)** — Daemon loop, slot state from files, atomic JIT hand-off, drain/disk/watchdog, controller unit; 62 tests
-- **Box hardening step (S13)** — Hardening step: nftables table on slot ids loaded at boot, IPv6 off, journal cap, SSH for the admin only, provisioning access removed; 37 tests, table loaded in a real kernel namespace, not run on a real box · PR https://github.com/by-carlos/github-actions-runner-box/pull/26 · diff check: no frozen critical path among 13 changed path(s)
-- **Slot units: reset, run, systemd hardening (S14)** — Slot reset with quarantine, run-slot, hardened unit that needs the firewall table, config drop-in; 75 new tests with stand-ins, not run on a real box · PR https://github.com/by-carlos/github-actions-runner-box/pull/27 · diff check: no frozen critical path among 16 changed path(s)
+- **Box hardening step (S13)** — Hardening step: nftables table on slot ids loaded at boot, IPv6 off, journal cap, SSH for the admin only, provisioning access removed; 37 tests, table loaded in a real kernel namespace, not run on a real box
+- **Slot units: reset, run, systemd hardening (S14)** — Slot reset with quarantine, run-slot, hardened unit that needs the firewall table, config drop-in; 75 new tests with stand-ins, not run on a real box
 - **Heartbeat, health, status file, deprecation check (S15)** — Heartbeat, health test, status file and daily deprecation check, wired into the daemon; 64 new tests, check passes
-- **Proxmox VM provisioner (S16)** — Proxmox provisioner: VM build, strict rp_filter gate, key streamed over SSH, installer and doctor in one session; 66 tests with mocks, not run on a real host · PR https://github.com/by-carlos/github-actions-runner-box/pull/24 · diff check: no frozen critical path among 9 changed path(s)
+- **Proxmox VM provisioner (S16)** — Proxmox provisioner: VM build, strict rp_filter gate, key streamed over SSH, installer and doctor in one session; 66 tests with mocks, not run on a real host
+- **Upgrade, rollback, drain and `runner-upgrade` (S19)** — Upgrade hooks: drain, slot-by-slot restart, surplus slots removed; `runner-upgrade` with automatic switch back; 32 new tests with stand-ins, not run on a real box
 
 ## What was not verified
 
-- **Upgrade, rollback, drain and `runner-upgrade` (S19)** — not run (doing).
-- **README, threat model, CONTRIBUTING, SECURITY (S20)** — not run (waits on S17, S18, S19).
-- **Operations guide, install guide, agent runbook (S21)** — not run (waits on S17, S18, S19).
+- **`doctor` and `status` (S18)** — not run (todo).
+- **README, threat model, CONTRIBUTING, SECURITY (S20)** — not run (waits on S17, S18).
+- **Operations guide, install guide, agent runbook (S21)** — not run (waits on S17, S18).
 - **Release automation (S22)** — not run (todo; gate human, which a driver never starts).
-- **Live verification on a fresh test VM (S23)** — not run (waits on S17, S18, S19, S20, S21, S22; gate live, which a driver never starts).
+- **Live verification on a fresh test VM (S23)** — not run (waits on S17, S18, S20, S21, S22; gate live, which a driver never starts).
 - **Release v0.1.0 and teardown (S24)** — not run (waits on S20, S21, S23; gate human, which a driver never starts).
-- **Carry decisions out of `.plan/` (S25)** — not run (waits on S17, S18, S19, S20, S21, S22, S23, S24).
+- **Carry decisions out of `.plan/` (S25)** — not run (waits on S17, S18, S20, S21, S22, S23, S24).
 - **Plan review (SF)** — not run (waits on S25).
 
 ## Defaults taken
