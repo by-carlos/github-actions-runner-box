@@ -1,7 +1,7 @@
 # Run review — plan-runner-box
 
 RUN: running
-UPDATED 2026-12-22T03:57:25Z
+UPDATED 2026-12-22T04:10:14Z
 
 ## Blockers
 
@@ -31,7 +31,7 @@ To carry on once each blocker is cleared: a fresh `/plan-run-local` (`driver run
 
 ## What was not verified
 
-- **Box hardening step (S13)** — not run (todo).
+- **Box hardening step (S13)** — not run (doing).
 - **Slot units: reset, run, systemd hardening (S14)** — not run (todo).
 - **Proxmox VM provisioner (S16)** — not run (doing).
 - **`doctor` and `status` (S18)** — not run (waits on S13, S14).
