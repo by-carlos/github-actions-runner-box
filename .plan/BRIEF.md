@@ -1,4 +1,4 @@
-Generated from PLAN.md @ 62c07d35bb3f — do not edit
+Generated from PLAN.md @ 9e4476937e98 — do not edit
 # Runner box — plan brief
 
 > One page to check this plan against what you expect. Feedback goes in chat
@@ -66,7 +66,7 @@ flowchart LR
 | D-21 | One list of box paths: config dir, box config, App key, box runner pin, controller package and command, slot scripts, runner trees, ledger, runtime state, slot homes, the outside-layer flag, and the firewall table and its boot unit | Decided | every stage takes paths from it; values the design does not fix are defaults that the installer framework stage may revise |
 | D-22 | Extra config keys the design does not list: queue alert minutes (15), slot disk free percent (10), slot inode free percent (10), drain wait minutes (30), quarantine alert minutes (60) | Default for now | values revisable once the spikes have measured |
 | D-23 | The release tarball is `runnerbox-<version>.tar.gz` and unpacks to one top directory, with the installer inside it | Decided | the provisioner, the release build and live verification all use one layout |
-| D-24 | The estate-pattern scan also runs before a push through a tracked pre-push hook that contributors opt into with one config line, and the release stage scans the full git history | Needs you | answered 2026-12-20; pushed history cannot be rewritten |
+| D-24 | The estate-pattern scan also runs before a push through a tracked pre-push hook that contributors opt into with one config line, and the release stage scans the full git history | Needs you | answered 2026-12-20; pushed history cannot be rewritten; amended 2026-12-23: the owner's account name is an accepted exception |
 | D-25 | Live verification runs three failure drills on the test VM: kill -9 of a job's runner, a forced slot quarantine and heartbeat silence, each checked against its operations anchor | Needs you | answered 2026-12-20; the runbook is checked against what the box does |
 | D-26 | A slot quarantined longer than a configured time sends a fail ping linked to the slot-quarantined anchor; this amends design D15's alert policy | Needs you | answered 2026-12-20; one lost slot no longer goes unnoticed until all are unusable |
 | D-27 | The minimum network isolation is the box's own rules plus one outside layer (a CI segment on the router, or on a flat LAN the operator's own firewall, documented but not built), proven by root probes; the test VM sits on a CI VLAN tagged only on the hypervisor's router port, with strict reverse-path filtering on the hypervisor; this amends design D8 | Needs you | answered 2026-12-21; no datacenter firewall or bridge change, and a router reset is caught by scheduled probes |
@@ -90,7 +90,7 @@ flowchart LR
 - [ ] A private test-repo job succeeds.
 - [ ] A public-repo job is refused live, and fork refusal is proven by the controller unit test.
 - [ ] CI is green.
-- [ ] The estate-pattern search finds nothing, in the tracked files and in the full git history.
+- [ ] The estate-pattern search finds nothing, in the tracked files and in the full git history (the owner's account name excepted, D-24).
 
 ## Stage map
 
