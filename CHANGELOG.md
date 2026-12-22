@@ -1,0 +1,29 @@
+# Changelog
+
+All notable changes to this project are documented here. The format is
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.1.0]
+
+The first release.
+
+### Added
+
+- Installer for Ubuntu 24.04: idempotent, with a dry run; an upgrade or a
+  rollback is another release's installer, which drains the box first.
+- Controller: polls the private repositories of one account through a GitHub
+  App and hands each queued job a single-use, ephemeral runner; refuses public
+  repositories and forks.
+- Job slots, each with its own user, rootless Docker daemon and network
+  namespace, wiped and verified before every job; a slot that cannot be wiped
+  is quarantined.
+- Box firewall that keeps jobs away from private addresses and the box itself.
+- `runnerbox doctor` with negative probes, repeated on a timer, and
+  `runnerbox status`.
+- Heartbeat, a status file, a metrics page and an optional node_exporter.
+- `runnerbox runner-upgrade` with automatic switch back, and
+  `runnerbox failover` to move repositories to GitHub-hosted runners and back.
+- Proxmox VM provisioner.
+- OpenWrt CI-segment script.
+- Install guide, operations guide and agent runbook.
