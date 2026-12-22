@@ -1,16 +1,14 @@
 # Run review — plan-runner-box
 
-RUN: stopped:run-blocked
-UPDATED 2026-12-22T03:09:53Z
+RUN: running
+UPDATED 2026-12-22T03:40:45Z
 
 ## Blockers
 
-- **Heartbeat, health, status file, deprecation check (S15)** — stage-stopped: S15 opened its stage PR but the driver did not merge it: GitHub reads the PR BLOCKED, not mergeable: red or missing required checks, a review rule or a conflict
-  - Where to look: https://github.com/by-carlos/github-actions-runner-box/pull/20
-- **Installer framework (S11)** — stage-stopped: S11 opened its stage PR but the driver did not merge it: GitHub reads the PR DIRTY, not mergeable: red or missing required checks, a review rule or a conflict
-  - Where to look: https://github.com/by-carlos/github-actions-runner-box/pull/21
+- **Controller metrics page and node_exporter option (S17)** — blocked: Waiting for two web lookups this unattended session was refused: the node_exporter version and SHA-256 to pin, and the check of the metric names against the OpenTelemetry CI/CD conventions.
+  - Where to look: https://github.com/by-carlos/github-actions-runner-box/pull/25
 
-Not started because they wait on a blocker: Box hardening step (S13) (waits on S11), Slot units: reset, run, systemd hardening (S14) (waits on S11), Proxmox VM provisioner (S16) (waits on S11), Controller metrics page and node_exporter option (S17) (waits on S15), `doctor` and `status` (S18) (waits on S13, S14, S15), Upgrade, rollback, drain and `runner-upgrade` (S19) (waits on S14), README, threat model, CONTRIBUTING, SECURITY (S20) (waits on S13, S14, S16, S17, S18, S19), Operations guide, install guide, agent runbook (S21) (waits on S16, S17, S18, S19), Release automation (S22) (waits on S11), Live verification on a fresh test VM (S23) (waits on S16, S17, S18, S19, S20, S21, S22), Release v0.1.0 and teardown (S24) (waits on S20, S21, S23), Carry decisions out of `.plan/` (S25) (waits on S11, S13, S14, S15, S16, S17, S18, S19, S20, S21, S22, S23, S24), Plan review (SF) (waits on S25).
+Not started because they wait on a blocker: `doctor` and `status` (S18) (waits on S13, S14), Upgrade, rollback, drain and `runner-upgrade` (S19) (waits on S14), README, threat model, CONTRIBUTING, SECURITY (S20) (waits on S13, S14, S16, S17, S18, S19), Operations guide, install guide, agent runbook (S21) (waits on S16, S17, S18, S19), Live verification on a fresh test VM (S23) (waits on S16, S17, S18, S19, S20, S21, S22), Release v0.1.0 and teardown (S24) (waits on S20, S21, S23), Carry decisions out of `.plan/` (S25) (waits on S13, S14, S16, S17, S18, S19, S20, S21, S22, S23, S24), Plan review (SF) (waits on S25).
 
 To carry on once each blocker is cleared: a fresh `/plan-run-local` (`driver run --resume`). To close only what is done, run `/plan-staged-rollout:plan-close` (a partial close).
 
@@ -26,23 +24,24 @@ To carry on once each blocker is cleared: a fresh `/plan-run-local` (`driver run
 - **Failover command (S7)** — Failover command: --off/--on over a repo list, queued-run commands printed, dry run; 9 tests with mock gh
 - **Native runner spike §7-S3 on the test VM (S8)** — Native runner 2.339.1 runs all sample jobs from an overlay in its own PID namespace; 2 GB/15 GB per slot holds; no mirror
 - **Controller demand logic and ledger (S9)** — Demand, round-robin, cleanup and own-prefix rule as pure functions; atomic ledger with rebuild; 76 tests
-- **OpenWrt CI-segment script (S10)** — CI-segment script: dry run by default, one batch for fw3 and fw4, re-runnable; stub-tested under dash and BusyBox ash, not run on a router · PR https://github.com/by-carlos/github-actions-runner-box/pull/19 · diff check: no frozen critical path among 8 changed path(s)
+- **OpenWrt CI-segment script (S10)** — CI-segment script: dry run by default, one batch for fw3 and fw4, re-runnable; stub-tested under dash and BusyBox ash, not run on a router
+- **Installer framework (S11)** — Installer framework and first steps: dry run, exit codes 0-4, preflight, packages, users, runner, controller and key, units; 67 tests with stub commands, not run on a real box
 - **Controller daemon (S12)** — Daemon loop, slot state from files, atomic JIT hand-off, drain/disk/watchdog, controller unit; 62 tests
+- **Heartbeat, health, status file, deprecation check (S15)** — Heartbeat, health test, status file and daily deprecation check, wired into the daemon; 64 new tests, check passes
 
 ## What was not verified
 
-- **Box hardening step (S13)** — not run (waits on S11).
-- **Slot units: reset, run, systemd hardening (S14)** — not run (waits on S11).
-- **Proxmox VM provisioner (S16)** — not run (waits on S11).
-- **Controller metrics page and node_exporter option (S17)** — not run (waits on S15).
-- **`doctor` and `status` (S18)** — not run (waits on S13, S14, S15).
+- **Box hardening step (S13)** — not run (todo).
+- **Slot units: reset, run, systemd hardening (S14)** — not run (todo).
+- **Proxmox VM provisioner (S16)** — not run (todo).
+- **`doctor` and `status` (S18)** — not run (waits on S13, S14).
 - **Upgrade, rollback, drain and `runner-upgrade` (S19)** — not run (waits on S14).
 - **README, threat model, CONTRIBUTING, SECURITY (S20)** — not run (waits on S13, S14, S16, S17, S18, S19).
 - **Operations guide, install guide, agent runbook (S21)** — not run (waits on S16, S17, S18, S19).
-- **Release automation (S22)** — not run (waits on S11; gate human, which a driver never starts).
+- **Release automation (S22)** — not run (todo; gate human, which a driver never starts).
 - **Live verification on a fresh test VM (S23)** — not run (waits on S16, S17, S18, S19, S20, S21, S22; gate live, which a driver never starts).
 - **Release v0.1.0 and teardown (S24)** — not run (waits on S20, S21, S23; gate human, which a driver never starts).
-- **Carry decisions out of `.plan/` (S25)** — not run (waits on S11, S13, S14, S15, S16, S17, S18, S19, S20, S21, S22, S23, S24).
+- **Carry decisions out of `.plan/` (S25)** — not run (waits on S13, S14, S16, S17, S18, S19, S20, S21, S22, S23, S24).
 - **Plan review (SF)** — not run (waits on S25).
 
 ## Defaults taken
@@ -59,6 +58,27 @@ To carry on once each blocker is cleared: a fresh `/plan-run-local` (`driver run
 - **the controller unit's sandboxing** — Controller daemon (S12) took: `ProtectSystem=strict` with `ReadWritePaths=/var/lib/runnerbox /run/runnerbox`, no capabilities, `NoNewPrivileges`, `MemoryDenyWriteExecute`, `SystemCallFilter=@system-service` minus `@privileged @resources`; unproven on the box until live verification
   - Alternatives: lighter sandboxing, added back only where the live box needs it
   - Where to look: install/systemd/runnerbox-controller.service
+- **the heartbeat's wire format** — Heartbeat, health, status file, deprecation check (S15) took: a POST to `HEARTBEAT_URL` when healthy and to `<url>/fail` when not (the healthchecks.io convention), with a short text body naming each reason and its section; one attempt per cycle, 10 s timeout
+  - Alternatives: query parameters such as `?status=down&msg=` (Uptime Kuma's push form), which a service of that kind needs
+  - Where to look: controller/runnerbox/heartbeat.py
+- **the form of the section link** — Heartbeat, health, status file, deprecation check (S15) took: the repository-relative path `docs/operations.md#<anchor>`
+  - Alternatives: a full GitHub URL, which would put the account name in a tracked file
+  - Where to look: controller/runnerbox/health.py `section`
+- **a GitHub outage and a cut-off warning still ping success** — Heartbeat, health, status file, deprecation check (S15) took: both send a success ping whose body says so; sending nothing would make the dead-man's switch alarm
+  - Alternatives: no ping during an outage; a fail ping for the 14-day warning
+  - Where to look: controller/runnerbox/heartbeat.py `message`
+- **when a box has no usable slots** — Heartbeat, health, status file, deprecation check (S15) took: every slot is quarantined, or neither ready nor busy for more than ten minutes (design D4's "unusable"); a slot resetting between jobs, or held by doctor, does not count against the box
+  - Alternatives: D15's "ready or busy" read strictly, which would send a fail ping at every reset on a one-slot box
+  - Where to look: controller/runnerbox/health.py `evaluate`
+- **how a queued job's age is measured** — Heartbeat, health, status file, deprecation check (S15) took: from the first cycle that saw it queued; a controller restart starts it over
+  - Alternatives: the job's `created_at` from GitHub, which needs another field in the client and trusts the box clock
+  - Where to look: controller/runnerbox/health.py `QueueAges`
+- **how the status file gets its admin group** — Heartbeat, health, status file, deprecation check (S15) took: the controller writes mode 0640 and never calls chown (its unit's system call filter removes it); `/run/runnerbox` must be setgid with group `runnerbox-admin`, which the installer has to set up
+  - Alternatives: allow `@chown` again in the controller unit and add the group as a supplementary group
+  - Where to look: controller/runnerbox/statusfile.py
+- **a box config with no HEARTBEAT_URL** — Heartbeat, health, status file, deprecation check (S15) took: the controller serves jobs, logs an error at start and reports `heartbeat.configured: false`
+  - Alternatives: refuse to start with exit 2, as for a missing App key
+  - Where to look: controller/runnerbox/daemon.py `run`
 
 ## Side-by-side decisions
 
