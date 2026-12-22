@@ -1338,6 +1338,14 @@ _(empty)_
 - **If it is anything else:** fix it on this branch and push.
 - **To resume:** work from the stage worktree (`../github-actions-runner-box-s15`). The plan branch's row still reads `todo`, so a fresh run started from the clone stops at preflight, seeing a stage branch with commits.
 
+#### Handoff update (2026-12-22, attended session): cause confirmed, stopped on the usage limit
+
+- **Cause confirmed** from run 50958694031: gitleaks `generic-api-key` on `tests/test_heartbeat.py:16` in commit `efb58ea`. The value is a made-up test string, so it is a false positive. Nothing else failed in that log.
+- No code was changed. The weekly usage limit read 96% (resets 2026-12-25 19:00 UTC), so the usage check ended the session.
+- **Next:** rename the fixture constant and value, and put this branch's final content as one commit on `plan-runner-box-s15-redo-1`, cut from `plan-runner-box` (the branch name the preflight script already reads as S15). Close #20 (needs the operator's OK) before marking S15 `done`, open the new PR, and merge it on green.
+
+Actuals: 2026-12-22T03:03:51.554Z → 2026-12-22T03:06:19.023Z · 2 min · tokens in=32 out=9668 cache_read=1334621 cache_write=112792 · subagents=0
+
 #### As built
 
 - `health.py`: `Reason` (design D15's seven fail reasons plus `slot-quarantined-long`), `ANCHORS` (the D-10 table, with `degraded`, `drain-stale`, `heartbeat-silent` for the findings that are not ping reasons), `section(reason)` → `docs/operations.md#<anchor>`, `evaluate(...)` → `Health(failing, warnings, degraded)`, `QueueAges`.
