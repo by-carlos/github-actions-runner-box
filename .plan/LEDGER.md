@@ -2702,8 +2702,19 @@ request links in `.plan/`, one CI line in this ledger and one merge message.
 
 #### Notes
 
-- The alert for S23's silence drill is still not confirmed: the operator could
-  not tell it apart from other alerts.
+- The alert for S23's silence drill was never confirmed: the operator could not
+  tell it apart from other alerts, and approved deleting the test VM anyway.
+
+#### Teardown (2026-12-23, each item with the operator's yes)
+
+- [x] Both test VMs with their disks and the snapshot: the hypervisor's list
+  shows only the two guests that were there before, and no test disk is left.
+- [x] In root's home on the hypervisor: the release, its tarball, both configs
+  and the administrator's public key. A listing finds none of them.
+- [ ] The two test repositories and the test App (the operator, in the browser).
+- [ ] The App's key and its folder on the workstation, after the App is gone.
+- Left in place: the CI segment and `rp_filter` (D-27), and the downloaded
+  Ubuntu image in the provisioner's cache on the hypervisor.
 
 #### Parked
 
