@@ -24,7 +24,7 @@ protocol, finish protocol).
 | S7 Failover command | done | yes | 2026-12-21 | Failover command: --off/--on over a repo list, queued-run commands printed, dry run; 9 tests with mock gh |
 | S8 Native runner spike §7-S3 on the test VM | done | yes | 2026-12-22 | Native runner 2.339.1 runs all sample jobs from an overlay in its own PID namespace; 2 GB/15 GB per slot holds; no mirror |
 | S9 Controller demand logic and ledger | done | yes | 2026-12-22 | Demand, round-robin, cleanup and own-prefix rule as pure functions; atomic ledger with rebuild; 76 tests |
-| S10 OpenWrt CI-segment script | doing | yes | 2026-12-22 | CI-segment script: dry run by default, one batch for fw3 and fw4, re-runnable; stub-tested under dash and BusyBox ash, not run on a router |
+| S10 OpenWrt CI-segment script | done | yes | 2026-12-22 | CI-segment script: dry run by default, one batch for fw3 and fw4, re-runnable; stub-tested under dash and BusyBox ash, not run on a router |
 | S11 Installer framework | todo | — | — | — |
 | S12 Controller daemon | done | yes | 2026-12-22 | Daemon loop, slot state from files, atomic JIT hand-off, drain/disk/watchdog, controller unit; 62 tests |
 | S13 Box hardening step | todo | — | — | — |

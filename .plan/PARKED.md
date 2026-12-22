@@ -85,6 +85,17 @@ per entry:
 - **Duplicates:** Find out whether GitHub removes an unused JIT runner registration on its own
 - **Went to:**
 
+### Check whether a CI-segment host can register its DHCP name in the router's DNS
+- **From:** S10 · 2026-12-22
+- **What:** Design D8 layer 1 says handing out a public resolver prevents this, but the resolver a client uses and the name it sends in its DHCP request are separate: dnsmasq normally adds its DHCP clients' names to its own DNS, so a rooted box might give itself a name that LAN clients resolve. Not tested. On a router with the segment, request a lease from the box with a made-up hostname and look it up from a LAN host. If it resolves, make dnsmasq ignore names from the CI pool (`dhcp-ignore-names` with a tag; find how OpenWrt sets it), add that to `network/openwrt/ci-segment.sh` and correct D8; if not, record that in D8.
+- **Why parked:** needs a live router, which S10 may not touch.
+
+### Reword the estate-pattern match in S5's ledger evidence before the release scan
+- **From:** S10 · 2026-12-22
+- **What:** `.plan/LEDGER.md` line 674 matches line 4 of the local estate-pattern file and is already on `plan-runner-box`, so the full-history scan before release (S24) will flag it. Reword the line now, or plan the history finding into S24.
+- **Why parked:** the line belongs to S5, not S10.
+- **Duplicates:** Reword the estate-pattern match in the plan's run review before the release scan
+
 ## Proposed issue set
 
 <!-- Written by SF on its clean pass and rewritten from scratch each time; empty
