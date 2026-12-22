@@ -28,7 +28,7 @@ protocol, finish protocol).
 | S11 Installer framework | done | yes | 2026-12-22 | Installer framework and first steps: dry run, exit codes 0-4, preflight, packages, users, runner, controller and key, units; 67 tests with stub commands, not run on a real box |
 | S12 Controller daemon | done | yes | 2026-12-22 | Daemon loop, slot state from files, atomic JIT hand-off, drain/disk/watchdog, controller unit; 62 tests |
 | S13 Box hardening step | todo | — | — | — |
-| S14 Slot units: reset, run, systemd hardening | todo | — | — | — |
+| S14 Slot units: reset, run, systemd hardening | doing | yes | 2026-12-22 | Slot reset with quarantine, run-slot, hardened unit that needs the firewall table, config drop-in; 75 new tests with stand-ins, not run on a real box |
 | S15 Heartbeat, health, status file, deprecation check | done | yes | 2026-12-22 | Heartbeat, health test, status file and daily deprecation check, wired into the daemon; 64 new tests, check passes |
 | S16 Proxmox VM provisioner | todo | — | — | — |
 | S17 Controller metrics page and node_exporter option | todo | — | — | — |
@@ -1467,7 +1467,104 @@ Artifacts check: outside: tests/test_stubs.py (by hand, from `git log --name-onl
 _(empty)_
 
 ### S14 Slot units: reset, run, systemd hardening
-_(empty)_
+
+#### Acceptance evidence (2026-12-22)
+
+Everything ran without root, against a staged root with stand-in commands.
+Nothing ran on a real box; that is S23's.
+
+- **Reset: order, links, quarantine** (`tests/test_reset_slot.py`, 30 tests):
+```
+test_ready_goes_first_and_the_kill_comes_before_the_wipe PASSED
+test_kills_by_every_kind_of_uid_and_leaves_the_rest PASSED
+test_process_that_survives_quarantines_the_slot PASSED
+test_unreadable_process_list_quarantines_the_slot PASSED
+test_never_follows_a_symlink_out_of_the_slot PASSED
+test_files_of_others_and_other_places_are_left_alone PASSED
+test_planted_stray_file_quarantines_with_an_error_line PASSED
+test_quarantine_stays_until_root_removes_the_marker PASSED
+test_failed_search_quarantines PASSED
+test_unsafe_identity_deletes_nothing 5 passed
+--- the planted file's log line (staged root shortened to <root>); <3> is journal priority "error"
+<3>reset-slot: slot 1: QUARANTINED: 2 stray file(s) left: <root>/var/tmp/keep $'<root>/var/tmp/keep/stray\E[31m'
+```
+- **Unit file** (`tests/test_slot_unit.py`, 9 tests):
+```
+test_sets_every_hardening_option_of_the_spike PASSED
+test_sets_none_that_breaks_rootless_docker PASSED
+test_memory_cap_is_there_without_the_drop_in PASSED
+test_restarts_for_ever_and_never_waits_long PASSED
+test_needs_the_firewall_unit PASSED
+test_first_start_command_fails_without_the_table[False-1] PASSED
+test_first_start_command_fails_without_the_table[True-0] PASSED
+============================== 39 passed in 5.97s ==============================
+```
+- **Configuration only in the environment, flags, timeouts, logs**
+  (`tests/test_run_slot.py`, 32 tests). The command-line test reads every
+  process's `/proc/*/cmdline` while the stand-in runner runs, with `run-slot 1`
+  as the positive control:
+```
+test_configuration_is_in_the_environment_and_on_no_command_line PASSED
+test_print_net_flags PASSED
+test_dockerd_starts_with_the_printed_flags PASSED
+test_runner_starts_as_the_runner_spike_proved PASSED
+test_idle_runner_is_stopped PASSED
+test_job_timeout_counts_from_the_start_of_the_job PASSED
+test_log_tail_is_capped_and_marked_untrusted PASSED
+test_a_linked_log_is_not_copied PASSED
+--- a job past its limit
+run-slot: slot 1: job build___test of example-owner/example-api started
+<3>run-slot: slot 1: job build___test of example-owner/example-api reached the limit of 3 s: stopping it
+[untrusted job=build___test repo=example-owner/example-api log=runner.log] 2026-12-22 02:04:29Z: Running job: build & test
+```
+- **Check entry point**, exit 0:
+```
+== shellcheck (27 files): ok
+== ruff check: ok - All checks passed!
+== ruff format --check: ok - 49 files already formatted
+== pytest: ok - 786 passed in 96.42s (0:01:36)
+== installer dry run: ok -   preflight: 6 problem(s); a real run would stop here with exit code 3
+check: all 5 checks passed
+```
+
+#### As built
+
+- Decisions are in D-30; design D4 is amended to match.
+- **Outside the declared artifacts, needed:** the slot user cannot read
+  `box.env`, so the installer's units step writes the slot unit's drop-in
+  (`units.sh`), `config_check` refuses a memory cap systemd would ignore and bad
+  timeouts (`common.sh`), and `packages.sh` adds `keyutils`.
+- **No `WorkingDirectory=`** in the unit: it applies to the `+` commands too, so
+  a home lost in an interrupted reset would block every later start.
+- `run.sh` starts the runner, as the runner spike proved; `run-slot` watches the
+  runner's output for `Running job:` instead of wrapping it in `tee` and
+  `timeout`, so fewer processes hold the JIT configuration.
+
+#### Findings for later stages
+
+- **S13:** the slots cannot start until `runnerbox-nft.service` exists.
+- **S18:** `run-slot --print-net-flags` prints `KEY=VALUE` lines for `env`.
+- **S19:** `Requires=` passes a stop or restart of `runnerbox-nft.service` on to
+  the slots, which ends running jobs; the units step restarts that unit on an
+  upgrade, so the drain has to come first (`step_upgrade_begin`). A stopped slot
+  gives the runner 30 s to end its job.
+- **S21:** clearing a quarantine: find the cause in `journalctl -u
+  runnerbox-slot@N`, then remove `/run/runnerbox/state/N/quarantined`.
+- **S23, not provable here:** the real kill, wipe and `find` over the box's
+  mounts and how long they take; clearing the keyrings with `keyctl`; whether
+  systemd's restart delay grows with successful jobs too (assumed, so the
+  longest is 20 s); `RuntimeMaxSec=`; the runner under this unit.
+- The unit file was not run through `systemd-analyze verify`: this session's
+  permission mode refused it.
+- `tools/check.py --estate-patterns` over the tracked files reports 4 matches
+  that were on the plan branch before this stage: `.plan/LEDGER.md` line 674 (S5's
+  notes) and `.plan/RUN-REVIEW.md` lines 9, 11 and 29. None is in this
+  stage's files. S24's scan will hit them.
+
+Actuals: 2026-12-22T03:23:33.501Z → 2026-12-22T03:40:03.595Z · 17 min · tokens in=30 out=82476 cache_read=3699194 cache_write=301334 · subagents=0
+Artifacts check: outside: docs/design.md, install/lib/common.sh, install/lib/packages.sh, install/lib/units.sh, tests/test_installer.py, tests/test_stubs.py
+(Both lines by hand, the second from `git show --stat`: the unattended session could
+not enter the stage worktree, which `finish.py` and `artifacts_check.py` need.)
 
 ### S15 Heartbeat, health, status file, deprecation check
 
