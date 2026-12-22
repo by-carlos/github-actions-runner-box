@@ -1,14 +1,16 @@
 # Run review — plan-runner-box
 
-RUN: running
-UPDATED 2026-12-22T02:59:55Z
+RUN: stopped:run-blocked
+UPDATED 2026-12-22T03:09:53Z
 
 ## Blockers
 
 - **Heartbeat, health, status file, deprecation check (S15)** — stage-stopped: S15 opened its stage PR but the driver did not merge it: GitHub reads the PR BLOCKED, not mergeable: red or missing required checks, a review rule or a conflict
   - Where to look: https://github.com/by-carlos/github-actions-runner-box/pull/20
+- **Installer framework (S11)** — stage-stopped: S11 opened its stage PR but the driver did not merge it: GitHub reads the PR DIRTY, not mergeable: red or missing required checks, a review rule or a conflict
+  - Where to look: https://github.com/by-carlos/github-actions-runner-box/pull/21
 
-Not started because they wait on a blocker: Box hardening step (S13) (waits on S11), Slot units: reset, run, systemd hardening (S14) (waits on S11), Proxmox VM provisioner (S16) (waits on S11), Controller metrics page and node_exporter option (S17) (waits on S15), `doctor` and `status` (S18) (waits on S13, S14, S15), Upgrade, rollback, drain and `runner-upgrade` (S19) (waits on S14), README, threat model, CONTRIBUTING, SECURITY (S20) (waits on S10, S13, S14, S16, S17, S18, S19), Operations guide, install guide, agent runbook (S21) (waits on S10, S16, S17, S18, S19), Release automation (S22) (waits on S11), Live verification on a fresh test VM (S23) (waits on S16, S17, S18, S19, S20, S21, S22), Release v0.1.0 and teardown (S24) (waits on S20, S21, S23), Carry decisions out of `.plan/` (S25) (waits on S10, S11, S13, S14, S15, S16, S17, S18, S19, S20, S21, S22, S23, S24), Plan review (SF) (waits on S25).
+Not started because they wait on a blocker: Box hardening step (S13) (waits on S11), Slot units: reset, run, systemd hardening (S14) (waits on S11), Proxmox VM provisioner (S16) (waits on S11), Controller metrics page and node_exporter option (S17) (waits on S15), `doctor` and `status` (S18) (waits on S13, S14, S15), Upgrade, rollback, drain and `runner-upgrade` (S19) (waits on S14), README, threat model, CONTRIBUTING, SECURITY (S20) (waits on S13, S14, S16, S17, S18, S19), Operations guide, install guide, agent runbook (S21) (waits on S16, S17, S18, S19), Release automation (S22) (waits on S11), Live verification on a fresh test VM (S23) (waits on S16, S17, S18, S19, S20, S21, S22), Release v0.1.0 and teardown (S24) (waits on S20, S21, S23), Carry decisions out of `.plan/` (S25) (waits on S11, S13, S14, S15, S16, S17, S18, S19, S20, S21, S22, S23, S24), Plan review (SF) (waits on S25).
 
 To carry on once each blocker is cleared: a fresh `/plan-run-local` (`driver run --resume`). To close only what is done, run `/plan-staged-rollout:plan-close` (a partial close).
 
@@ -24,24 +26,23 @@ To carry on once each blocker is cleared: a fresh `/plan-run-local` (`driver run
 - **Failover command (S7)** — Failover command: --off/--on over a repo list, queued-run commands printed, dry run; 9 tests with mock gh
 - **Native runner spike §7-S3 on the test VM (S8)** — Native runner 2.339.1 runs all sample jobs from an overlay in its own PID namespace; 2 GB/15 GB per slot holds; no mirror
 - **Controller demand logic and ledger (S9)** — Demand, round-robin, cleanup and own-prefix rule as pure functions; atomic ledger with rebuild; 76 tests
+- **OpenWrt CI-segment script (S10)** — CI-segment script: dry run by default, one batch for fw3 and fw4, re-runnable; stub-tested under dash and BusyBox ash, not run on a router · PR https://github.com/by-carlos/github-actions-runner-box/pull/19 · diff check: no frozen critical path among 8 changed path(s)
 - **Controller daemon (S12)** — Daemon loop, slot state from files, atomic JIT hand-off, drain/disk/watchdog, controller unit; 62 tests
 
 ## What was not verified
 
-- **OpenWrt CI-segment script (S10)** — not run (doing).
-- **Installer framework (S11)** — not run (todo).
 - **Box hardening step (S13)** — not run (waits on S11).
 - **Slot units: reset, run, systemd hardening (S14)** — not run (waits on S11).
 - **Proxmox VM provisioner (S16)** — not run (waits on S11).
 - **Controller metrics page and node_exporter option (S17)** — not run (waits on S15).
 - **`doctor` and `status` (S18)** — not run (waits on S13, S14, S15).
 - **Upgrade, rollback, drain and `runner-upgrade` (S19)** — not run (waits on S14).
-- **README, threat model, CONTRIBUTING, SECURITY (S20)** — not run (waits on S10, S13, S14, S16, S17, S18, S19).
-- **Operations guide, install guide, agent runbook (S21)** — not run (waits on S10, S16, S17, S18, S19).
+- **README, threat model, CONTRIBUTING, SECURITY (S20)** — not run (waits on S13, S14, S16, S17, S18, S19).
+- **Operations guide, install guide, agent runbook (S21)** — not run (waits on S16, S17, S18, S19).
 - **Release automation (S22)** — not run (waits on S11; gate human, which a driver never starts).
 - **Live verification on a fresh test VM (S23)** — not run (waits on S16, S17, S18, S19, S20, S21, S22; gate live, which a driver never starts).
 - **Release v0.1.0 and teardown (S24)** — not run (waits on S20, S21, S23; gate human, which a driver never starts).
-- **Carry decisions out of `.plan/` (S25)** — not run (waits on S10, S11, S13, S14, S15, S16, S17, S18, S19, S20, S21, S22, S23, S24).
+- **Carry decisions out of `.plan/` (S25)** — not run (waits on S11, S13, S14, S15, S16, S17, S18, S19, S20, S21, S22, S23, S24).
 - **Plan review (SF)** — not run (waits on S25).
 
 ## Defaults taken
