@@ -36,7 +36,7 @@ protocol, finish protocol).
 | S19 Upgrade, rollback, drain and `runner-upgrade` | done | yes | 2026-12-22 | Upgrade hooks: drain, slot-by-slot restart, surplus slots removed; `runner-upgrade` with automatic switch back; 32 new tests with stand-ins, not run on a real box |
 | S20 README, threat model, CONTRIBUTING, SECURITY | done | yes | 2026-12-23 | README, threat model, CONTRIBUTING, SECURITY written; spikes/ removed; check passes (1149 tests) |
 | S21 Operations guide, install guide, agent runbook | done | yes | 2026-12-23 | Operations guide, install guide, AGENTS.md and changelog written; anchor test added; check passes (1158 tests) |
-| S22 Release automation | todo | — | — | — |
+| S22 Release automation | doing | yes | 2026-12-23 | Deterministic tarball builder, release and runner-bump workflows, Dependabot; bump workflow tried on GitHub, release workflow not run (needs a tag) |
 | S23 Live verification on a fresh test VM | todo | — | — | — |
 | S24 Release v0.1.0 and teardown | todo | — | — | — |
 | S25 Carry decisions out of `.plan/` | todo | — | — | — |
@@ -2341,7 +2341,59 @@ Actuals: 2026-12-22T11:13:55.186Z → 2026-12-22T11:42:20.407Z · 28 min · toke
 Artifacts check: outside: README.md
 
 ### S22 Release automation
-_(empty)_
+
+#### Acceptance evidence (2026-12-23, from the stage worktree)
+
+Builder run twice on the stage's commit (`python3 tools/dist.py --version 0.1.0 --out <dir>`), then `cmp`:
+```
+373dcfc6060c816c5b5e6a1920248ca5d3840bef2a5abac718e976e371e20045  d1/runnerbox-0.1.0.tar.gz
+373dcfc6060c816c5b5e6a1920248ca5d3840bef2a5abac718e976e371e20045  d2/runnerbox-0.1.0.tar.gz
+identical
+```
+Listing: 107 entries, one top directory `runnerbox-0.1.0`; entries matching `/.plan/`, `*.pem`, `*.key`, `*.env` or `HANDOFF`: 0. `tests/test_dist.py` (15 tests) commits such files into a throwaway repository and checks they stay out:
+```
+15 passed in 0.60s
+```
+Local actionlint 1.7.12 on the three workflows: no findings. Full pytest run: 1173 passed (its ruff findings, line length in the new test file, were fixed after it; the new tests and ruff were re-run, CI re-runs everything).
+
+Rehearsal of the bump workflow's own shell steps on the workstation, with GitHub writes stubbed: with the current pin it stops ("The pin is current."); with the pin set back to 2.339.0 it finds 2.339.1, downloads it, matches GitHub's recorded digest and writes a pin file identical to the repository's.
+
+Bump workflow on GitHub (with the operator's yes, on a throwaway branch whose pin was set back to 2.339.0 and whose copy of the workflow had an extra `push` trigger, since the run button needs the file on `main`): run green in 12 s; it opened a pull request changing only the pin file. That pull request is closed and both branches are deleted.
+```
+✓ bump in 12s
+ install/runner.pin | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+```
+CI on that pull request read `action_required`, as the docs say.
+
+CI on the stage's PR (URL line removed; actionlint, gitleaks and the fixed-checksum test run inside it):
+```
+✓ plan-runner-box-s22 CI
+Triggered via pull_request about 5 minutes ago
+
+JOBS
+✓ check in 4m47s (ID 157626431859)
+
+For more information about the job, try: gh run view --job=157626431859
+Python 3.12.3
+== shellcheck (19 files): ok
+== ruff check: ok - All checks passed!
+== ruff format --check: ok - 62 files already formatted
+== pytest: ok - 1171 passed, 2 skipped in 260.70s (0:04:20)
+== installer dry run: ok -   preflight: 5 problem(s); a real run would stop here with exit code 3
+check: all 5 checks passed
+12:05PM INF no leaks found
+```
+
+#### As built
+
+- **Build from a commit.** `tools/dist.py` reads a commit (`--ref`, default `HEAD`), never the working tree, and uses the commit's time for every entry. So S23 must build from the commit that S24 will tag: another commit gives other bytes even with the same files.
+- **Same bytes on two machines.** S24 compares a file built by CI with one built on the workstation. `test_same_bytes_on_every_machine` holds a fixed checksum and passes only where Python and zlib give the same bytes; it runs in CI too.
+- **Release workflow:** tags `v<x>.<y>.<z>` only. The release notes are that version's `CHANGELOG.md` section; without one the job fails.
+- **Bump workflow:** needs the repository setting "Allow GitHub Actions to create and approve pull requests" (turned on by this stage on 2026-12-23, with the operator's yes). CI on its pull requests waits for "Approve workflows to run". The schedule and the run button work only once the file is on `main`. Closing its pull request unmerged skips that runner version.
+
+Actuals: 2026-12-22T11:53:26.421Z → 2026-12-22T12:06:23.580Z · 13 min · tokens in=66 out=34857 cache_read=3474388 cache_write=215739 · subagents=1
+Artifacts check: match
 
 ### S23 Live verification on a fresh test VM
 _(empty)_

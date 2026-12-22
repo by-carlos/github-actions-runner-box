@@ -21,20 +21,20 @@ tarball this stage builds.
 
 ## Steps
 
-- [ ] Write the tarball builder: sorted entries, fixed ownership and
+- [x] Write the tarball builder: sorted entries, fixed ownership and
   timestamps, a reproducible compression header, in the name and layout of the
   release-tarball entry in Frozen decisions (D-23), excluding `.plan/` and
   local files, plus a checksum file; building twice must give identical bytes (the
   deterministic-build entry in Frozen decisions).
-- [ ] The release workflow: on a version tag, build with the builder, attach the
+- [x] The release workflow: on a version tag, build with the builder, attach the
   tarball and checksum to a GitHub release, and make no other change; pin
   every action by commit SHA with least-privilege permissions.
-- [ ] The runner-bump workflow: on a schedule, check for a new runner release
+- [x] The runner-bump workflow: on a schedule, check for a new runner release
   and open a pull request updating the runner pin file's version and
   checksum; it never merges.
-- [ ] Dependabot configuration for the workflows' actions with SHA pinning and
+- [x] Dependabot configuration for the workflows' actions with SHA pinning and
   a seven-day cooldown.
-- [ ] Test the builder (determinism, exclusions, checksum) with pytest; lint the
+- [x] Test the builder (determinism, exclusions, checksum) with pytest; lint the
   workflows with actionlint through the CI from S5.
 
 <!-- Checkboxes are the resume mechanism: a session that stops mid-stage marks
