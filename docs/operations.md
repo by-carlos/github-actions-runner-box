@@ -120,10 +120,10 @@ fail ping follows when a slot stays quarantined longer than
 **Confirm** (admin):
 
 ```sh
-journalctl -u runnerbox-slot@<N> -n 100
+journalctl -b -u runnerbox-slot@<N> -g 'QUARANTINED|nftables'
 ```
 
-The line with `QUARANTINED:` names what survived the reset. A line saying the
+The last line with `QUARANTINED:` names what survived the reset. A line saying the
 nftables table is not loaded means the slot is held back because the box's
 firewall is missing.
 

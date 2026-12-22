@@ -301,7 +301,9 @@ Then point it at the box, with the label from `RUNNER_LABELS`:
 gh variable set CI_RUNNER --body runnerbox --repo <owner>/<repo>
 ```
 
-With the variable unset, jobs run on GitHub-hosted runners.
+With the variable unset, jobs run on GitHub-hosted runners. The box reads the
+App's list of repositories every five minutes, so a repository you just added
+to the App can wait that long for its first job.
 
 - **Timeouts.** `timeout-minutes` bounds a running job only. A job queued on a
   dead box waits until you see the heartbeat alert and
