@@ -20,7 +20,7 @@ past its cut-off can only be fixed by a new release. The operations guide
 
 ## Steps
 
-- [ ] The installer's upgrade logic, written as the three upgrade hooks in
+- [x] The installer's upgrade logic, written as the three upgrade hooks in
   `install/lib/upgrade.sh` that S11's entry point already calls
   (`step_upgrade_begin`, `step_upgrade_finish`, `step_upgrade_abort`, per the
   stubs entry D-8): begin creates the drain flag and waits (capped by the drain
@@ -28,20 +28,20 @@ past its cut-off can only be fixed by a new release. The operations guide
   replace files and keep the previous runner tree; finish restarts slot by
   slot and removes the drain flag; abort removes the drain flag in every exit
   path. This stage edits no S11 file.
-- [ ] Rollback: running an older release's installer follows the same path;
+- [x] Rollback: running an older release's installer follows the same path;
   config keys are only ever added, and a removed key is ignored for one
   release first.
-- [ ] Shrinking the slot count stops and removes the surplus slot units and
+- [x] Shrinking the slot count stops and removes the surplus slot units and
   users, done inside `upgrade.sh`'s hooks; growing beyond the slot maximum is
   refused with the fix named (provisioner first).
-- [ ] `runner-upgrade <version> <sha256>`: drain, unpack the new runner
+- [x] `runner-upgrade <version> <sha256>`: drain, unpack the new runner
   read-only, switch the `current` link (D-21), keep the previous tree for
   rollback, undrain. The box pin (D-21) is updated only after the new runner
   passes its first start; the repository's release pin is never touched. If
   the new runner fails its first start, switch the link back to the kept tree
   automatically, leave the box pin unchanged, exit non-zero with a one-line
   message naming the cause, and remove the drain flag.
-- [ ] Test the sequencing with fixture slot directories and stub system
+- [x] Test the sequencing with fixture slot directories and stub system
   commands, including a timeout while a slot stays busy and a failure midway
   that must still remove the drain flag.
 

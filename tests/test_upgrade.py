@@ -7,6 +7,7 @@ was set and which release's controller was on disk: that is the order under test
 
 from __future__ import annotations
 
+import contextlib
 import os
 import signal
 import subprocess
@@ -168,11 +169,16 @@ def test_signal_during_the_wait_ends_the_drain(box):
     for line in proc.stdout:
         if "waiting for slot 1" in line:
             break
-    # To the whole process group, as Ctrl-C does. Bash acts on a signal sent to
-    # the installer alone only once the running step has ended.
-    os.killpg(proc.pid, signal.SIGINT)
-    proc.communicate(timeout=20)
-    assert proc.returncode == 130
+    # To the whole process group, as a dropped terminal or Ctrl-C does. Bash acts
+    # on a signal sent to the installer alone only once the running step has
+    # ended. Not SIGINT: a background shell starts its jobs with it ignored.
+    os.killpg(proc.pid, signal.SIGHUP)
+    try:
+        proc.communicate(timeout=20)
+    finally:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(proc.pid, signal.SIGKILL)
+    assert proc.returncode == 129
     assert not box.path(FLAG).exists()
 
 
