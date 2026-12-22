@@ -1187,7 +1187,90 @@ _(empty)_
 _(empty)_
 
 ### S15 Heartbeat, health, status file, deprecation check
-_(empty)_
+
+#### As built
+
+- `health.py`: `Reason` (design D15's seven fail reasons plus `slot-quarantined-long`), `ANCHORS` (the D-10 table, with `degraded`, `drain-stale`, `heartbeat-silent` for the findings that are not ping reasons), `section(reason)` → `docs/operations.md#<anchor>`, `evaluate(...)` → `Health(failing, warnings, degraded)`, `QueueAges`.
+- `heartbeat.py`: `Heartbeat.send(url, health, now)` POSTs to the URL (healthy, degraded, cut-off warning) or `<url>/fail`; never raises; the URL is in no log line, error or status file.
+- `deprecation.py`: `installed_version` (active tree symlink, else box pin), `DeprecationCheck` (once a day, retry after an hour, the earlier non-null date; `warn` from 14 days, `fail` from 3).
+- `statusfile.py`: `build`/`write` of `/run/runnerbox/status.json` (atomic, 0640, no `chown`), App key fingerprint in GitHub's `SHA256:` form.
+- `daemon.py` (wiring): `Daemon.report_health(report)` runs after each cycle in `run()` (not under `--once`), inside a catch-all so a reporting bug cannot stop jobs being served. New `Settings` fields (heartbeat URL, queue, quarantine and drain times, key file), `BoxPaths.status`/`runner_current`/`runner_pin`, `CycleReport.jobs`.
+- `github.py` (outside `## Artifacts`): one public method, `runner_deprecation(repo, version)`.
+- While the drain flag is set the daemon does not ask for queued jobs, so `queue-stuck` cannot fire and the ping stays success; a stale drain shows in the status file (`drain.stale`) for `doctor` (D-10, F30).
+- Defaults taken: `.plan/defaults/S15.md`.
+
+#### For later stages
+
+- **S11 (installer):** `/run/runnerbox` must exist before the controller starts, and again after every boot (`/run` is a tmpfs). The controller must be able to create and rename files in it; it must be **setgid with group `runnerbox-admin`**, so `status.json` gets that group (the unit's system call filter removes `chown`, so the controller cannot set it); the admin user must be able to reach the file, and slot users may pass through but not read it. Also consider refusing a box config with an empty `HEARTBEAT_URL`.
+- **S17 (metrics):** heartbeat state is `daemon.heartbeat.last`, deprecation dates `daemon.deprecation.dates`, quota `daemon.client.rate_limit`.
+- **S18 (doctor, status):** read `status.json` (all times Unix seconds): `heartbeat.{configured,result,at}` with `poll_interval_seconds` for `box-silent`, `drain.{set,age_seconds,stale,section}`, `health.failing[].section`. Use `health.ANCHORS` and `health.section`; map no anchor of your own. A heartbeat can be up to an hour old during a rate-limit wait.
+- **S21 (guides):** the heartbeat service must accept `<url>/fail` (healthchecks.io style); fail pings name `docs/operations.md#<anchor>`.
+
+#### Acceptance evidence (2026-12-22, from the stage worktree)
+
+`python3 -m pytest -v tests/test_health.py tests/test_heartbeat.py tests/test_statusfile.py tests/test_deprecation.py` (64 passed in 7.08s).
+
+Every fail reason, its section, healthy and degraded:
+
+```
+test_health.py::test_every_reason_has_a_case PASSED
+test_health.py::test_each_reason_sends_a_fail_ping_with_its_section[credential-rejected] PASSED
+test_health.py::test_each_reason_sends_a_fail_ping_with_its_section[rate-limited] PASSED
+test_health.py::test_each_reason_sends_a_fail_ping_with_its_section[no-usable-slots] PASSED
+test_health.py::test_each_reason_sends_a_fail_ping_with_its_section[queue-stuck] PASSED
+test_health.py::test_each_reason_sends_a_fail_ping_with_its_section[runner-cutoff-soon] PASSED
+test_health.py::test_each_reason_sends_a_fail_ping_with_its_section[disk-low] PASSED
+test_health.py::test_each_reason_sends_a_fail_ping_with_its_section[outside-layer-open] PASSED
+test_health.py::test_each_reason_sends_a_fail_ping_with_its_section[slot-quarantined-long] PASSED
+test_health.py::test_the_anchor_table_is_the_frozen_one PASSED
+test_health.py::test_a_healthy_box_sends_a_success_ping PASSED
+test_health.py::test_a_github_outage_is_degraded_and_does_not_fail[500] PASSED
+test_health.py::test_a_github_outage_is_degraded_and_does_not_fail[502] PASSED
+test_health.py::test_a_github_outage_is_degraded_and_does_not_fail[drop] PASSED
+```
+
+Quarantine while another slot is ready, disk low, rate limited, failed ping and status file:
+
+```
+test_health.py::test_the_quarantine_alert_time_while_another_slot_is_ready[3599-False] PASSED
+test_health.py::test_the_quarantine_alert_time_while_another_slot_is_ready[3600-False] PASSED
+test_health.py::test_the_quarantine_alert_time_while_another_slot_is_ready[3601-True] PASSED
+test_health.py::test_low_disk_is_seen_when_every_slot_is_busy PASSED
+test_health.py::test_a_spent_quota_is_rate_limited_before_a_request_is_refused PASSED
+test_heartbeat.py::test_a_refused_ping_is_logged_and_remembered PASSED
+test_heartbeat.py::test_an_unreachable_receiver_is_logged_without_the_url PASSED
+test_statusfile.py::test_a_failed_ping_is_logged_and_shows_as_the_last_ping PASSED
+test_statusfile.py::test_it_holds_no_key_material_token_or_heartbeat_url PASSED
+test_statusfile.py::test_the_drain_flag_shows_with_its_age PASSED
+test_statusfile.py::test_mode_is_0640_and_no_chown_is_attempted PASSED
+test_statusfile.py::test_the_group_comes_from_the_setgid_directory PASSED
+test_statusfile.py::test_it_is_replaced_atomically PASSED
+```
+
+Deprecation table (days to the cut-off → level and ping):
+
+| Days | Level | Ping | Test |
+|---|---|---|---|
+| 15 | ok | success | `[15-days-ok] PASSED` |
+| 14 | warn | success, body warns | `[14-days-warn] PASSED` |
+| 4 | warn | success, body warns | `[4-days-warn] PASSED` |
+| 3 | fail | fail | `[3-days-fail] PASSED` |
+| past | fail | fail | `[past-fail] PASSED` |
+
+Check entry point, `python3 tools/check.py`, exit 0:
+
+```
+== shellcheck (24 files): ok
+== ruff check: ok - All checks passed!
+== ruff format --check: ok - 43 files already formatted
+== pytest: ok - 441 passed in 17.43s
+== installer dry run: ok - install.sh: done (dry run, nothing changed)
+check: all 5 checks passed
+```
+
+#### Parked
+
+- Nothing refuses a box config with no `HEARTBEAT_URL` line or an empty value, though design D11 calls it required: the controller only logs an error. Decide whether the installer or the controller should refuse it.
 
 ### S16 Proxmox VM provisioner
 _(empty)_

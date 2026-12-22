@@ -19,6 +19,10 @@ to do and hands single-use JIT configurations to free slots:
    slot whose filesystem is below the free-space or free-inode threshold
    (plan D-22) is not handed out.
 
+After each cycle the service loop reports the box's health (design D15): it
+sends the heartbeat (``heartbeat``), checks the runner's deprecation dates
+once a day (``deprecation``) and writes the status file (``statusfile``).
+
 GitHub trouble never crashes the loop: a 401 is the ``credential-rejected``
 state, a 5xx or timeout ``degraded``, a spent quota ``rate-limited`` (the next
 poll waits for the reset). The daemon runs under systemd ``Type=notify``: it
@@ -44,6 +48,7 @@ from enum import StrEnum
 from pathlib import Path
 
 from runnerbox import config as config_mod
+from runnerbox import statusfile
 from runnerbox.config import ConfigError, get_list
 from runnerbox.demand import (
     allocate,
@@ -54,16 +59,20 @@ from runnerbox.demand import (
     queued_by_repo,
     shortfall,
 )
+from runnerbox.deprecation import DeprecationCheck, installed_version
 from runnerbox.github import (
     ApiError,
     CredentialRejected,
     Degraded,
     GitHubClient,
     GitHubError,
+    Job,
     RateLimited,
     RepoRefused,
     RunnerNameTaken,
 )
+from runnerbox.health import Health, QueueAges, evaluate
+from runnerbox.heartbeat import Heartbeat
 from runnerbox.ledger import Entry, Ledger, LedgerError, held_slots, rebuild
 from runnerbox.ledger import load as load_ledger
 from runnerbox.ledger import save as save_ledger
@@ -75,6 +84,9 @@ DEFAULT_CONFIG = Path("/etc/runnerbox/box.env")
 DEFAULT_POLL_INTERVAL = 30.0  # seconds (design D4)
 DEFAULT_IDLE_TIMEOUT = 300.0  # seconds (design D4)
 DEFAULT_FS_MIN_FREE = 10.0  # percent (plan D-22)
+DEFAULT_QUEUE_ALERT_MINUTES = 15  # plan D-22, as are the two below
+DEFAULT_QUARANTINE_ALERT_MINUTES = 60
+DEFAULT_DRAIN_WAIT_MINUTES = 30
 EXIT_CONFIG = 2  # bad config or key: systemd does not restart (RestartPreventExitStatus)
 WAIT_SLICE = 1.0  # seconds; how quickly a signal is noticed while waiting
 
@@ -140,6 +152,11 @@ class Settings:
     poll_interval: float = DEFAULT_POLL_INTERVAL
     fs_min_free: float = DEFAULT_FS_MIN_FREE
     fs_min_inodes: float = DEFAULT_FS_MIN_FREE
+    heartbeat_url: str = field(default="", repr=False)  # a capability URL
+    queue_alert: float = DEFAULT_QUEUE_ALERT_MINUTES * 60.0
+    quarantine_alert: float = DEFAULT_QUARANTINE_ALERT_MINUTES * 60.0
+    drain_wait: float = DEFAULT_DRAIN_WAIT_MINUTES * 60.0
+    key_file: Path | None = None
 
     @property
     def cap(self) -> int:
@@ -166,6 +183,12 @@ class Settings:
             poll_interval=float(_int(values, "POLL_INTERVAL", 1, int(DEFAULT_POLL_INTERVAL))),
             fs_min_free=float(_int(values, "SLOT_FS_MIN_FREE_PERCENT", 0, min_free)),
             fs_min_inodes=float(_int(values, "SLOT_FS_MIN_FREE_INODES_PERCENT", 0, min_free)),
+            heartbeat_url=values.get("HEARTBEAT_URL", ""),
+            queue_alert=60.0 * _int(values, "QUEUE_ALERT_MINUTES", 1, DEFAULT_QUEUE_ALERT_MINUTES),
+            quarantine_alert=60.0
+            * _int(values, "QUARANTINE_ALERT_MINUTES", 0, DEFAULT_QUARANTINE_ALERT_MINUTES),
+            drain_wait=60.0 * _int(values, "DRAIN_WAIT_MINUTES", 0, DEFAULT_DRAIN_WAIT_MINUTES),
+            key_file=Path(values["GITHUB_APP_KEY_FILE"]),
         )
 
 
@@ -178,6 +201,9 @@ class BoxPaths:
     drain: Path = Path("/run/runnerbox/drain")
     outside_layer: Path = Path("/run/runnerbox/outside-layer-open")
     slots: SlotPaths = field(default_factory=SlotPaths)
+    status: Path = Path("/run/runnerbox/status.json")
+    runner_current: Path = Path("/opt/runnerbox/runner/current")
+    runner_pin: Path = Path("/etc/runnerbox/runner.pin")
 
 
 # --- systemd notify -------------------------------------------------------
@@ -251,6 +277,7 @@ class CycleReport:
     flags: dict[str, float] = field(default_factory=dict)  # flag name -> age in seconds
     disk_low: list[int] = field(default_factory=list)
     queued: dict[str, int] = field(default_factory=dict)
+    jobs: list[Job] | None = None  # the queued matching jobs; None when not asked for
     handed: list[Entry] = field(default_factory=list)
     deleted: list[str] = field(default_factory=list)
 
@@ -299,6 +326,9 @@ class Daemon:
         self.github_state = GitHubState.OK
         self.retry_at: float | None = None
         self.last_report: CycleReport | None = None
+        self.heartbeat = Heartbeat()
+        self.deprecation = DeprecationCheck()
+        self.queue_ages = QueueAges()
         self._needs_rebuild = True
         self._first_seen: dict[tuple[str, int], float] = {}
         self._last_repo: str | None = None
@@ -467,7 +497,7 @@ class Daemon:
         if not report.minting:
             return
         jobs = [job for repo in repos for job in self.client.queued_jobs(repo, s.labels)]
-        report.queued = queued_by_repo(jobs)
+        report.jobs, report.queued = jobs, queued_by_repo(jobs)
         need = shortfall(
             report.queued, self.ledger.idle_by_repo(), self.ledger.held_by_repo(), s.cap
         )
@@ -554,6 +584,66 @@ class Daemon:
             return
         self._dirty = False
 
+    # -- health, heartbeat, status file -----------------------------------
+
+    def report_health(self, report: CycleReport) -> Health:
+        """Judge the cycle, ping the heartbeat and write the status file."""
+        s = self.settings
+        now = self.clock()
+        version = installed_version(self.paths.runner_current, self.paths.runner_pin)
+        if report.github is GitHubState.OK:
+            self.deprecation.refresh(self.client, version, now)
+        oldest = None
+        if report.jobs is not None:
+            oldest = self.queue_ages.observe(report.jobs, now)
+        rate = self.client.rate_limit
+        disk_low = bool(report.disk_low) or self._slot_filesystem_low()
+        health = evaluate(
+            github=report.github,
+            slots=report.slots,
+            now=now,
+            outside_layer="outside-layer" in report.flags,
+            disk_low=disk_low,
+            quota_exhausted=rate.remaining == 0 and (rate.reset_at or 0) > now,
+            oldest_queued=oldest,
+            queue_alert=s.queue_alert,
+            quarantine_alert=s.quarantine_alert,
+            cutoff=self.deprecation.level(now),
+        )
+        self.heartbeat.send(s.heartbeat_url, health, now)
+        status = statusfile.build(
+            now=self.clock(),
+            poll_interval=s.poll_interval,
+            polled_at=report.at,
+            github=report.github.value,
+            detail=report.detail,
+            health=health,
+            slots=report.slots,
+            disk_low=disk_low,
+            queued=report.queued,
+            quota={"limit": rate.limit, "remaining": rate.remaining, "reset_at": rate.reset_at},
+            key=statusfile.key_info(s.key_file, now),
+            runner=statusfile.runner_info(version, self.deprecation, now),
+            heartbeat=statusfile.heartbeat_info(bool(s.heartbeat_url), self.heartbeat.last),
+            flags=report.flags,
+            drain_wait=s.drain_wait,
+        )
+        try:
+            statusfile.write(status, self.paths.status)
+        except OSError as exc:
+            log.error("status file %s not written: %s", self.paths.status, exc)
+        return health
+
+    def _slot_filesystem_low(self) -> bool:
+        """The slot filesystem as a whole, which counts when every slot is busy too."""
+        homes = self.paths.slots.homes
+        try:
+            free = disk_free(homes, self.statvfs)
+        except OSError as exc:
+            log.error("cannot read free space of %s: %s", homes, exc)
+            return True
+        return free.low(self.settings.fs_min_free, self.settings.fs_min_inodes)
+
     # -- the service loop -------------------------------------------------
 
     def next_delay(self, now: float) -> float:
@@ -588,11 +678,17 @@ class Daemon:
             self.settings.slots,
             self.settings.poll_interval,
         )
+        if not self.settings.heartbeat_url:
+            log.error("HEARTBEAT_URL is not set: nothing will notice if this box goes silent")
         self.notifier.ready("starting")
         while not self._stop:
             if self._reload:
                 self.reload()
             report = self.cycle()
+            try:
+                self.report_health(report)
+            except Exception:  # a reporting bug must not stop the box serving jobs
+                log.exception("health report failed")
             self.notifier.watchdog(report.summary())
             self.wait(self.next_delay(self.clock()))
         self.notifier.stopping()
