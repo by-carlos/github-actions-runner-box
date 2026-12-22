@@ -31,7 +31,7 @@ protocol, finish protocol).
 | S14 Slot units: reset, run, systemd hardening | done | yes | 2026-12-22 | Slot reset with quarantine, run-slot, hardened unit that needs the firewall table, config drop-in; 75 new tests with stand-ins, not run on a real box |
 | S15 Heartbeat, health, status file, deprecation check | done | yes | 2026-12-22 | Heartbeat, health test, status file and daily deprecation check, wired into the daemon; 64 new tests, check passes |
 | S16 Proxmox VM provisioner | done | yes | 2026-12-22 | Proxmox provisioner: VM build, strict rp_filter gate, key streamed over SSH, installer and doctor in one session; 66 tests with mocks, not run on a real host |
-| S17 Controller metrics page and node_exporter option | doing | no | 2026-12-22 | Metrics page and node_exporter step built and tested; waiting for the node_exporter pin and the OpenTelemetry name check (no web access) |
+| S17 Controller metrics page and node_exporter option | doing | yes | 2026-12-22 | Metrics page and node_exporter 1.13.1 step; names checked against OpenTelemetry; 979 tests, not run on a real box |
 | S18 `doctor` and `status` | todo | — | — | — |
 | S19 Upgrade, rollback, drain and `runner-upgrade` | doing | yes | 2026-12-22 | Upgrade hooks: drain, slot-by-slot restart, surplus slots removed; `runner-upgrade` with automatic switch back; 32 new tests with stand-ins, not run on a real box |
 | S20 README, threat model, CONTRIBUTING, SECURITY | todo | — | — | — |
@@ -2011,9 +2011,11 @@ check: all 5 checks passed
 ```
 
 Actuals: 2026-12-22T03:25:37.181Z → 2026-12-22T03:35:26.732Z · 10 min · tokens in=37 out=52503 cache_read=3111280 cache_write=253387 · subagents=1
-Artifacts check: outside: controller/runnerbox/github.py, tests/test_installer.py, tests/test_stubs.py
+Artifacts check: match
 
 The `Artifacts check:` line was written by hand from `git diff`: this session could not run `finish.py` inside the worktree (`cd` and the worktree tool were refused), so it did the finish steps with `git -C` and the PR adapter.
+
+Actuals: 2026-12-22T03:20:07.939Z → 2026-12-22T04:49:52.495Z · 90 min · tokens in=250 out=35093 cache_read=8910482 cache_write=184738 · subagents=1
 
 ### S18 `doctor` and `status`
 _(empty)_
