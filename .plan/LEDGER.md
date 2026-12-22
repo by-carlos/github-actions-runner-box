@@ -1530,7 +1530,7 @@ check: all 5 checks passed
 
 #### As built
 
-- Decisions are in D-30; design D4 is amended to match.
+- Decisions are in D-31; design D4 is amended to match.
 - **Outside the declared artifacts, needed:** the slot user cannot read
   `box.env`, so the installer's units step writes the slot unit's drop-in
   (`units.sh`), `config_check` refuses a memory cap systemd would ignore and bad

@@ -7,7 +7,7 @@
 #   run-slot --print-runtime-max  the longest a slot may run, in seconds: the
 #                                 unit's outer backstop (RuntimeMaxSec=)
 #
-# Environment, from the installer's drop-in for the unit (plan D-30; the slot
+# Environment, from the installer's drop-in for the unit (plan D-31; the slot
 # user cannot read the box config):
 #   IDLE_TIMEOUT        how long the runner waits for a job: 300, 300s, 5min, 1h
 #                       (plan D-28); empty means 300 seconds

@@ -323,7 +323,7 @@ same commit; feedback on the brief is applied here, never to the brief.
     other non-slot units itself; `step_upgrade_finish` owns the slots and the
     drain flag. `step_upgrade_abort` can run at any point after begin was
     called, so it must be safe to repeat.
-- **D-30 — Slot unit settings, quarantine and log marks** *(Decided by S14,
+- **D-31 — Slot unit settings, quarantine and log marks** *(Decided by S14,
   2026-12-22)*.
   - **Config to the slot:** the slot user cannot read `box.env`. The units
     step writes `/etc/systemd/system/runnerbox-slot@.service.d/box.conf` with

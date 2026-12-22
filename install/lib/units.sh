@@ -10,7 +10,7 @@
 #   a unit without one            installed only (a timer or a unit starts it)
 #
 # The slot unit also gets a drop-in with this box's memory cap and timeouts
-# (plan D-30): the slot user cannot read the box config, and must not, since
+# (plan D-31): the slot user cannot read the box config, and must not, since
 # the config holds the heartbeat URL.
 
 # unit_names: the non-template units to enable, one per line.

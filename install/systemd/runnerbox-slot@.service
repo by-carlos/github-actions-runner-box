@@ -1,6 +1,6 @@
 # One job slot: reset, then one job, then again (design D4, "Slot units and
 # files"). The installer adds a drop-in, runnerbox-slot@.service.d/box.conf,
-# with the box's memory cap and timeouts (plan D-30); the values here are the
+# with the box's memory cap and timeouts (plan D-31); the values here are the
 # defaults behind it.
 [Unit]
 Description=Runner box slot %i
