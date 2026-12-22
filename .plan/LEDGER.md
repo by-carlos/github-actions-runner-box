@@ -37,7 +37,7 @@ protocol, finish protocol).
 | S20 README, threat model, CONTRIBUTING, SECURITY | done | yes | 2026-12-23 | README, threat model, CONTRIBUTING, SECURITY written; spikes/ removed; check passes (1149 tests) |
 | S21 Operations guide, install guide, agent runbook | done | yes | 2026-12-23 | Operations guide, install guide, AGENTS.md and changelog written; anchor test added; check passes (1158 tests) |
 | S22 Release automation | done | yes | 2026-12-23 | Deterministic tarball builder, release and runner-bump workflows, Dependabot; bump workflow tried on GitHub, release workflow not run (needs a tag) |
-| S23 Live verification on a fresh test VM | doing | yes | 2026-12-23 | Fresh VM passed root doctor before and after a reboot, private job ran, public job refused, three drills done; six defects fixed; silence alert not confirmed by the operator yet |
+| S23 Live verification on a fresh test VM | done | yes | 2026-12-23 | Fresh VM passed root doctor before and after a reboot, private job ran, public job refused, three drills done; six defects fixed; silence alert not confirmed by the operator yet |
 | S24 Release v0.1.0 and teardown | todo | — | — | — |
 | S25 Carry decisions out of `.plan/` | todo | — | — | — |
 | SF Plan review | todo | — | — | — |

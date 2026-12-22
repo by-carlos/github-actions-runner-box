@@ -136,6 +136,12 @@ per entry:
 - **Dated:** the first Tuesday at least 7 days after the plan's final merge to `main` · check: `gh run list --workflow runner-bump.yml --event schedule --limit 1` and the repository's Insights › Dependency graph › Dependabot page · pass: one scheduled run with conclusion success, and a Dependabot check of github-actions without an error (both are weekly, so one full week is enough) · on failure: read the run's log, and check that the setting "Allow GitHub Actions to create and approve pull requests" is still on
 - **Went to:**
 
+### Correct the Proxmox provisioner's README: it has been tested on a real host
+- **From:** S23 · 2026-12-23
+- **What:** `provisioners/proxmox-vm/README.md` still says that the provisioner was never tested on a real host. The live verification ran it there three times, the last two with a clean `doctor`. Say so, and name what was not covered: the flat-LAN firewall layer.
+- **Why parked:** changing a file in the tarball changes its checksum, and v0.1.0 has to be the tarball that was verified.
+- **Went to:**
+
 ## Proposed issue set
 
 <!-- Written by SF on its clean pass and rewritten from scratch each time; empty
