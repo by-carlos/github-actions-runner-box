@@ -1,0 +1,226 @@
+# shellcheck shell=bash
+# These names are used by install.sh and the step files that source this one.
+# shellcheck disable=SC2034
+# Shared by install.sh and every step: box paths, the step runner, and
+# helpers that respect a dry run.
+#
+# Step contract (every install/lib/<step>.sh): define step_<name>; read
+# DRY_RUN (1 = print what would be done and change nothing); return 0 when
+# nothing changed, 10 when something changed, 20 when skipped because the
+# step is not implemented, anything else on failure. A step built on the
+# helpers below ends with `return "$(step_result)"`.
+#
+# Two failure codes carry their meaning to the installer's own exit code: 3
+# (the box cannot host this; the message names the fix) and 4 (doctor failed).
+# A command that fails inside a step always counts as a plain failure, even
+# when its own exit code happens to be 3, 4, 10 or 20 (see run_step).
+
+# RB_ROOT is a prefix for every box path. It is empty on a real box; tests
+# point it at a staged root directory.
+RB_ROOT=${RB_ROOT:-}
+
+# Box paths (plan decision D-21).
+RB_ETC=/etc/runnerbox
+RB_CONFIG_FILE=$RB_ETC/box.env
+RB_KEY_FILE=$RB_ETC/app-key.pem
+RB_PIN_FILE=$RB_ETC/runner.pin
+RB_OPT=/opt/runnerbox
+RB_CONTROLLER_DIR=$RB_OPT/controller
+RB_LIBEXEC_DIR=$RB_OPT/libexec
+RB_RUNNER_DIR=$RB_OPT/runner
+RB_COMMAND=/usr/local/bin/runnerbox
+RB_VAR=/var/lib/runnerbox
+RB_RUN=/run/runnerbox
+RB_SLOTS_DIR=/srv/runnerbox/slots
+RB_UNIT_DIR=/etc/systemd/system
+RB_SLOT_UNIT=runnerbox-slot
+
+# Users and ids (plan decision D-29).
+RB_USER=runnerbox
+RB_ADMIN_GROUP=runnerbox-admin
+RB_SUBID_BASE=1000000
+RB_SUBID_COUNT=65536
+
+RB_CHANGED=0
+
+# rb_path <absolute path>: the path under the staged root, if any.
+rb_path() { printf '%s%s\n' "$RB_ROOT" "$1"; }
+
+say() { printf '  %s\n' "$*"; }
+warn() { printf '  %s\n' "$*" >&2; }
+dry_run() { [[ ${DRY_RUN:-0} == 1 ]]; }
+mark_changed() { RB_CHANGED=1; }
+step_result() { echo "$((RB_CHANGED * 10))"; }
+
+slot_user() { echo "rbslot$1"; }
+subid_start() { echo "$((RB_SUBID_BASE + ($1 - 1) * RB_SUBID_COUNT))"; }
+
+# box_installed: a box counts as installed once its controller unit is in
+# place; that is the first moment slots and jobs can be running.
+box_installed() { [[ -f $(rb_path "$RB_UNIT_DIR/runnerbox-controller.service") ]]; }
+
+# --- Running steps ------------------------------------------------------------
+
+_step_error() {
+	local rc=$1 depth=$2 base=$3 command=$4
+	# At the base depth it is the step's own return code; deeper, a command
+	# inside the step failed, whatever its code.
+	((depth <= base)) && exit "$rc"
+	warn "failed: $command (exit $rc)"
+	exit 1
+}
+
+# run_step <function>: run it in a subshell that stops at the first failing
+# command; leave its code in STEP_RC. Call it as a plain command: bash
+# switches errexit off inside `run_step x || ...` and `if run_step x`.
+run_step() {
+	local saved base=${#FUNCNAME[@]}
+	saved=$(trap -p ERR)
+	trap - ERR
+	set +e
+	(
+		set -eE
+		trap '_step_error "$?" "${#FUNCNAME[@]}" '"$base"' "$BASH_COMMAND"' ERR
+		RB_CHANGED=0
+		"$1"
+	)
+	STEP_RC=$?
+	set -e
+	eval "$saved"
+}
+
+# log_step <name> <code>: the one "[step]" line; returns 1 on a failure code.
+log_step() {
+	case $2 in
+	0) echo "[step] $1 ok" ;;
+	10)
+		if dry_run; then
+			echo "[step] $1 planned"
+		else
+			echo "[step] $1 changed"
+		fi
+		;;
+	20) echo "[step] $1 skipped (not implemented)" ;;
+	*)
+		echo "[step] $1 fail (exit $2)" >&2
+		return 1
+		;;
+	esac
+}
+
+# --- Changing the box ---------------------------------------------------------
+
+# run <command...>: a change to the box; only printed in a dry run.
+run() {
+	RB_CHANGED=1
+	if dry_run; then
+		say "would run: $*"
+		return 0
+	fi
+	"$@"
+}
+
+# mode_owner <file>: for example "640 root:runnerbox".
+mode_owner() { stat -c '%a %U:%G' -- "$1"; }
+
+# ensure_dir <path> <mode> <owner:group>
+ensure_dir() {
+	local dir
+	dir=$(rb_path "$1")
+	if [[ -L $dir ]]; then
+		warn "$1 is a symbolic link; expected a directory"
+		return 1
+	fi
+	[[ -d $dir && $(mode_owner "$dir") == "$2 $3" ]] && return 0
+	RB_CHANGED=1
+	if dry_run; then
+		say "would create directory $1 ($3 $2)"
+		return 0
+	fi
+	mkdir -p -- "$dir"
+	# chown first: it clears a setgid bit.
+	chown "$3" "$dir"
+	chmod "$2" "$dir"
+	say "directory $1 ($3 $2)"
+}
+
+# put_file <source> <path> <mode> <owner:group>: install the source's content
+# at the path through a temporary file and a rename, only when it differs.
+put_file() {
+	local dest tmp
+	dest=$(rb_path "$2")
+	if [[ -f $dest && ! -L $dest ]] && cmp -s -- "$1" "$dest" &&
+		[[ $(mode_owner "$dest") == "$3 $4" ]]; then
+		return 0
+	fi
+	RB_CHANGED=1
+	if dry_run; then
+		say "would write $2 ($4 $3)"
+		return 0
+	fi
+	mkdir -p -- "$(dirname -- "$dest")"
+	tmp=$(mktemp -- "$dest.XXXXXX")
+	cat -- "$1" >"$tmp"
+	chown "$4" "$tmp"
+	chmod "$3" "$tmp"
+	mv -f -T -- "$tmp" "$dest"
+	say "wrote $2 ($4 $3)"
+}
+
+# ensure_line <path> <line>: append the line to a system file when missing.
+ensure_line() {
+	local file attributes="644 root:root"
+	file=$(rb_path "$1")
+	if dry_run && [[ -e $file && ! -r $file ]]; then
+		say "would check $1 for $2 (not readable without root)"
+		return 0
+	fi
+	if [[ -f $file ]]; then
+		grep -qxF -- "$2" "$file" && return 0
+		attributes=$(mode_owner "$file")
+	fi
+	{
+		if [[ -f $file ]]; then awk 1 "$file"; fi
+		printf '%s\n' "$2"
+	} >"$RB_TMP/line"
+	put_file "$RB_TMP/line" "$1" "${attributes% *}" "${attributes#* }"
+}
+
+# --- Config values ------------------------------------------------------------
+
+_config_bad() {
+	echo "config error: $1: $2" >&2
+	RB_CONFIG_BAD=1
+}
+
+# config_check: the values the installer itself relies on. Prints every
+# problem and returns 2 when there is one.
+config_check() {
+	local key value number='^[1-9][0-9]{0,3}$'
+	RB_CONFIG_BAD=0
+	for key in GITHUB_APP_ID GITHUB_OWNER SLOT_MEMORY_MAX HEARTBEAT_URL; do
+		[[ -n $(config_get "$key") ]] || _config_bad "$key" "is required"
+	done
+	for key in SLOTS SLOTS_MAX SLOT_DISK_GB; do
+		[[ $(config_get "$key") =~ $number ]] ||
+			_config_bad "$key" "must be a whole number from 1 to 9999"
+	done
+	if [[ $RB_CONFIG_BAD == 0 ]] && (($(config_get SLOTS) > $(config_get SLOTS_MAX))); then
+		_config_bad SLOTS "is above SLOTS_MAX; size the box for more slots first (provisioner)"
+	fi
+	for key in SLOT_DISK_SHARED NODE_EXPORTER; do
+		value=$(config_get "$key")
+		[[ $value =~ ^(yes|no)?$ ]] || _config_bad "$key" "must be yes or no"
+	done
+	for key in GITHUB_APP_KEY_FILE ADMIN_SSH_KEYS_FILE; do
+		value=$(config_get "$key")
+		[[ $value == /* && $value != *..* ]] || _config_bad "$key" "must be an absolute path"
+	done
+	value=$(config_get ADMIN_USER)
+	if [[ ! $value =~ ^[a-z_][a-z0-9_-]{0,30}$ ]]; then
+		_config_bad ADMIN_USER "must be a login name (lowercase letters, digits, - and _)"
+	elif [[ $value == root || $value == "$RB_USER" || $value =~ ^rbslot[0-9]+$ ]]; then
+		_config_bad ADMIN_USER "cannot be $value"
+	fi
+	((RB_CONFIG_BAD == 0)) || return 2
+}

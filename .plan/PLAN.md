@@ -296,6 +296,33 @@ same commit; feedback on the brief is applied here, never to the brief.
   lowercased, with every run of characters other than letters, digits and
   hyphens replaced by one hyphen (`runnerbox.daemon.box_name`); `doctor` and
   `status` (S18) use the same function.
+- **D-29 — Slot ids, runtime directories and installer inputs** *(Decided by
+  S11, 2026-12-22)*. The D-21 defaults stand unchanged.
+  - **Subordinate ids:** slot N gets 65,536 ids from 1,000,000 + (N − 1) ×
+    65,536, the same in `/etc/subuid` and `/etc/subgid`. Later stages read the
+    range from those files.
+  - **Runtime directories** are made at every boot from
+    `/etc/tmpfiles.d/runnerbox.conf`, which the installer writes:
+    `/run/runnerbox` is `root:runnerbox` 1775 (the controller writes its status
+    file there; it cannot remove root's flags), `state/N` is `root:runnerbox`
+    0750, `drop/N` is `runnerbox:rbslotN` **2750** (design D4 says 0750;
+    without setgid the `jit` file would get the controller's group and the slot
+    could not read it), `xdg/N` is `rbslotN` 0700. The slot reset (S14) empties
+    `drop/N` and never recreates it with other modes.
+  - **Disk cap:** the installer sets the XFS limit of project 1000 + N. The
+    slot reset recreates the home, so it marks the new one with the project
+    again (`xfs_quota -x -c 'project -s -p <home> <id>'`).
+  - **App key:** `GITHUB_APP_KEY_FILE` in the config given to the installer is
+    where it takes the key from: the D-21 key path itself, or a staged copy on
+    a tmpfs. The installed `box.env` always names the D-21 path.
+  - **Overrides:** `ACCEPT_SHARED_HOST_KERNEL=yes` is an environment variable
+    of the installer, not a config key.
+  - **Installed box:** the installer treats a box as installed, and calls the
+    upgrade hooks, when `runnerbox-controller.service` is in
+    `/etc/systemd/system/`. The units step restarts the controller and the
+    other non-slot units itself; `step_upgrade_finish` owns the slots and the
+    drain flag. `step_upgrade_abort` can run at any point after begin was
+    called, so it must be safe to repeat.
 - **Git strategy:** branch-per-stage (fixed — the only supported model).
   `.plan/` is **tracked** on the plan branch and the plan branch has an
   **upstream** — both are load-bearing, not housekeeping (preflight step 0.0).

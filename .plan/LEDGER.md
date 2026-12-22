@@ -25,7 +25,7 @@ protocol, finish protocol).
 | S8 Native runner spike §7-S3 on the test VM | done | yes | 2026-12-22 | Native runner 2.339.1 runs all sample jobs from an overlay in its own PID namespace; 2 GB/15 GB per slot holds; no mirror |
 | S9 Controller demand logic and ledger | done | yes | 2026-12-22 | Demand, round-robin, cleanup and own-prefix rule as pure functions; atomic ledger with rebuild; 76 tests |
 | S10 OpenWrt CI-segment script | done | yes | 2026-12-22 | CI-segment script: dry run by default, one batch for fw3 and fw4, re-runnable; stub-tested under dash and BusyBox ash, not run on a router |
-| S11 Installer framework | todo | — | — | — |
+| S11 Installer framework | doing | no | 2026-12-22 | Built, all local checks pass; PR #21 not merged: a secret-scanner false positive in its history; to be replaced from a fresh branch |
 | S12 Controller daemon | done | yes | 2026-12-22 | Daemon loop, slot state from files, atomic JIT hand-off, drain/disk/watchdog, controller unit; 62 tests |
 | S13 Box hardening step | todo | — | — | — |
 | S14 Slot units: reset, run, systemd hardening | todo | — | — | — |
@@ -1205,7 +1205,149 @@ Actuals: 2026-12-22T02:44:39.391Z → 2026-12-22T02:50:22.691Z · 6 min · token
 Artifacts check: match (by hand: this session's permission mode refused `EnterWorktree`, so `finish.py` and `artifacts_check.py`, which read the current directory, could not run; the stage commit touches exactly the six `## Artifacts` paths besides `.plan/`)
 
 ### S11 Installer framework
-_(empty)_
+
+#### Fresh branch (2026-12-22): why PR #21 was replaced
+
+CI's gitleaks step failed on PR #21 over a false positive: a made-up test string
+(`KEY_BODY`, decodes to "not-a-real-key-just-a-test-fixture") in that branch's
+first commit. CI scans the branch's history, so removing it at the tip did not
+help. By the operator's decision the same content went onto
+`plan-runner-box-s11-redo-1` as one commit, with no scanner exception, on top of
+the merged S10 and S15.
+
+#### Acceptance evidence (2026-12-22, from the stage worktree)
+
+Everything ran without root, against a staged root with stub system commands
+(`tests/mocks/box-command`). Nothing ran on a real box; that is S23's.
+
+- **Dry run** against the config generated from the example, staged root
+  unchanged before and after
+  (`test_dry_run_prints_every_step_and_changes_nothing`). The step lines, with
+  a sample of the plan under them (the full log is 60 lines):
+```
+[step] preflight ok
+  would run: curl https://download.docker.com/linux/ubuntu/gpg (checked against fingerprint 9DC858229FC7DD38854AE2D88D81803C0EBFCD88)
+[step] packages planned
+  would run: useradd --system --user-group --home-dir /srv/runnerbox/slots/1 --no-create-home --shell /usr/sbin/nologin rbslot1
+  would write /etc/subuid (root:root 644)
+[step] users planned
+  would run: ln -s 2.300.0 /opt/runnerbox/runner/current
+  would write /etc/runnerbox/runner.pin (root:root 644)
+[step] runner planned
+  would write /etc/runnerbox/box.env (root:runnerbox 640)
+  would write /etc/runnerbox/app-key.pem (runnerbox:runnerbox 400)
+[step] controller planned
+skipped: not implemented
+[step] hardening skipped (not implemented)
+skipped: not implemented
+[step] node_exporter skipped (not implemented)
+  would write /etc/systemd/system/runnerbox-controller.service (root:root 644)
+  would run: systemctl start runnerbox-controller.service
+  would run: runnerbox doctor
+[step] units planned
+install.sh: done (dry run, nothing changed)
+```
+- **Upgrade hooks**, traced on an installed box, then with a failure midway
+  (staged root path shortened to `<root>`):
+```
+test_upgrade_calls_begin_replace_finish
+  hook begin
+  chown root:root <root>/etc/systemd/system/runnerbox-controller.service.ka6dTl
+  systemctl daemon-reload
+  systemctl restart runnerbox-controller.service
+  hook finish
+test_failure_midway_calls_abort
+  hook begin
+  chown root:root <root>/etc/systemd/system/runnerbox-controller.service.ogXQhX
+  systemctl daemon-reload
+  hook abort
+test_fresh_box_calls_no_hook PASSED
+test_failing_hook_calls_abort[begin] PASSED, [finish] PASSED
+test_signal_midway_calls_abort PASSED
+test_doctor_failure_after_finish_does_not_abort PASSED
+```
+- **Admin user:** `test_admin_user_has_keys_and_group_and_no_sudo` and
+  `test_existing_admin_loses_root_groups_and_other_keys` PASSED.
+- **Runner pin:** `test_fresh_box_takes_the_release_pin`,
+  `test_newer_box_pin_is_kept`,
+  `test_newer_release_pin_replaces_the_box_pin_and_keeps_the_old_tree` and
+  `test_wrong_checksum_unpacks_nothing` PASSED.
+- **Exit codes 0 to 4**, one group of tests each:
+```
+test_fresh_install_exits_0 PASSED
+test_exit_1_names_the_failed_step  5 passed (packages, users, runner, controller, units)
+test_exit_2_names_the_bad_config_key  7 passed
+test_exit_3_names_the_fix_and_changes_nothing  12 passed
+test_exit_4_when_doctor_fails PASSED
+============================= 66 passed in 33.35s ==============================
+```
+- **Overlap:** `test_overlapping_ranges_are_refused` 5 passed (with a slot,
+  between two other users, a moved slot, malformed, a real uid inside);
+  `test_clean_ranges_are_written_and_disjoint` PASSED.
+- **Key handling:** `test_key_is_installed_and_the_staged_copy_is_gone` (mode
+  `400 runnerbox:runnerbox`, staged copy gone, no key text in the output or the
+  command log), `test_key_never_shows_in_a_bash_trace` (`set -x`) and
+  `test_key_staged_on_a_disk_is_refused_with_exit_3` PASSED.
+- **Check entry point**, exit 0, on the fresh branch with S10 and S15 in it (all
+  67 installer tests among the 712):
+```
+== shellcheck (27 files): ok
+== ruff check: ok - All checks passed!
+== ruff format --check: ok - 46 files already formatted
+== pytest: ok - 712 passed in 51.94s
+== installer dry run: ok -   preflight: 6 problem(s); a real run would stop here with exit code 3
+check: all 5 checks passed
+```
+  The six problems are the workstation's own (not Ubuntu, not root, no slot
+  disk and so on): a dry run prints them and goes on, because `tools/check.py`
+  dry-runs the installer on any machine.
+
+#### As built
+
+- **`install/lib/common.sh`** holds the step contract, the D-21 paths and the
+  helpers: `run`, `put_file`, `ensure_dir`, `ensure_line` and `mark_changed`
+  respect `DRY_RUN` and record a change; a step ends with
+  `return "$(step_result)"`. Use `rb_path` for every box path, so the step
+  works against a staged root. `$RB_TMP` is a private scratch directory.
+- **`run_step`** runs a step in a subshell that stops at the first failing
+  command. A command inside a step that happens to exit 10 or 20 counts as a
+  failure, not as "changed" or "skipped". Never call it with `||` or in an
+  `if`: Bash then ignores failures inside the step.
+- **Dry run** logs `planned` where a real run would log `changed`.
+- **Units:** add a file to `install/systemd/`, nothing else. A unit with an
+  `[Install]` section is enabled and started, one without is only installed,
+  and `runnerbox-slot@.service` gets one instance per slot.
+- **Doctor:** exit 20 (still a stub) is logged as skipped, any other non-zero
+  gives exit 4.
+- **Tests:** a stage that builds a stub step moves its name from
+  `STEP_FUNCTIONS` to `BUILT_STEPS` in `tests/test_stubs.py`, and reuses the
+  `Box` fixture of `tests/test_installer.py`, whose exact step lists then
+  change for that step.
+
+#### Findings for later stages
+
+- **S13:** the admin user's root groups are already removed and their
+  `authorized_keys` is exactly the keys file. The sudoers drop-in, `AllowUsers`,
+  the IPv6 sysctl and the AppArmor profile for rootlesskit are still S13's.
+- **S14:** see D-29 for the drop directory's setgid mode and the XFS project.
+- **S16:** put the key at the D-21 path or on a tmpfs; anything else exits 3.
+  The slot disk must be XFS, mounted with `prjquota`, before the installer runs,
+  and the box must have no global IPv6 address by then.
+- **S19:** the hook contract is in D-29. Shrinking `SLOTS` leaves the surplus
+  units and users untouched here.
+- **S23, not provable here:** the real `apt` run and Docker's key fingerprint,
+  `useradd` and `gpasswd` on Ubuntu, `systemd-tmpfiles`, `xfs_quota`'s report
+  format, and the units starting.
+- **S1–S3 leftovers:** the test VM's spike users have other id ranges, so the
+  installer refuses that VM until it is rolled back to `clean-base`.
+- Read outside the slice: the ledger's S12 notes, for the directories its unit
+  needs.
+
+Actuals: 2026-12-22T02:45:41.242Z → 2026-12-22T03:07:30.193Z · 22 min · tokens in=61 out=107546 cache_read=8347246 cache_write=279333 · subagents=0
+Actuals: 2026-12-22T03:12:21.478Z → 2026-12-22T03:14:20.949Z · 2 min · tokens in=24 out=9683 cache_read=924029 cache_write=115902 · subagents=0
+Artifacts check: outside: tests/test_stubs.py
+(Written by hand from `git show --stat`: the unattended session could not enter the
+stage worktree, which `finish.py` and `artifacts_check.py` need.)
 
 ### S12 Controller daemon
 

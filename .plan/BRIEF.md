@@ -1,4 +1,4 @@
-Generated from PLAN.md @ ff655dc34104 — do not edit
+Generated from PLAN.md @ 218371996783 — do not edit
 # Runner box — plan brief
 
 > One page to check this plan against what you expect. Feedback goes in chat
@@ -71,6 +71,7 @@ flowchart LR
 | D-26 | A slot quarantined longer than a configured time sends a fail ping linked to the slot-quarantined anchor; this amends design D15's alert policy | Needs you | answered 2026-12-20; one lost slot no longer goes unnoticed until all are unusable |
 | D-27 | The minimum network isolation is the box's own rules plus one outside layer (a CI segment on the router, or on a flat LAN the operator's own firewall, documented but not built), proven by root probes; the test VM sits on a CI VLAN tagged only on the hypervisor's router port, with strict reverse-path filtering on the hypervisor; this amends design D8 | Needs you | answered 2026-12-21; no datacenter firewall or bridge change, and a router reset is caught by scheduled probes |
 | D-28 | `IDLE_TIMEOUT` takes whole seconds or a number with an `s`, `min` or `h` style suffix, `POLL_INTERVAL` whole seconds; the box part of runner names is the host name's first label, cleaned | Decided | set by the controller daemon stage; the slot units, `doctor` and `status` read them the same way |
+| D-29 | Slot N's subordinate ids start at 1,000,000 + (N − 1) × 65,536; runtime directories are made at boot with fixed modes; the installer sets each slot's disk cap, takes the App key from its final path or a tmpfs copy, and treats a box with the controller unit as an upgrade | Decided | set by the installer framework stage; the hardening, slot unit, provisioner and upgrade stages build on it |
 
 **Plan review lenses:** Simplicity — always on; Architect — installer, controller, provisioner and router script, and their interfaces (config file, CLI, state.json, status.json); Security — the GitHub App key, job network isolation, firewall rules; Operator — the controller, slot reset and heartbeat run unattended. Reviewed 2026-12-20: 30 findings changed the plan (28 directly, 3 after the operator's answers, one finding split in two), 4 accepted with a reason.
 
