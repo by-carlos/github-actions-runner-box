@@ -20,23 +20,23 @@ with `--apply`. The install guide (S21) and the README (S20) describe it.
 
 ## Steps
 
-- [ ] Write the script compatible with BusyBox ash: dry-run prints the exact
+- [x] Write the script compatible with BusyBox ash: dry-run prints the exact
   `uci batch`; `--apply` runs it, then commits and reloads only the affected
   services.
-- [ ] Build the zone from the spike's result and design D8 layer 1: family
+- [x] Build the zone from the spike's result and design D8 layer 1: family
   `any`, input rejected except DHCP, forward to WAN only with a CI → WAN reject
   for the reject set, IPv6 off on the CI device, DHCP handing out the public
   resolver in `CI_DNS`, trusted-to-CI rules for SSH and, when configured, the
   metrics ports. On DSA, the documented default is a VLAN device on the one
   port the hypervisor uses, never VLAN filtering on the LAN bridge.
-- [ ] Take the VLAN device and every address as an input from the config
+- [x] Take the VLAN device and every address as an input from the config
   file, never guessed; document one step per hardware family (DSA
   `bridge-vlan`, `swconfig`) in the script's README.
-- [ ] Add the network config example with every value as a placeholder and the
+- [x] Add the network config example with every value as a placeholder and the
   README.
-- [ ] Parse the config with the strict `KEY=VALUE` rules of the config
+- [x] Parse the config with the strict `KEY=VALUE` rules of the config
   contract, never source it.
-- [ ] Test through pytest with subprocess: golden dry-run output, a stub `uci`
+- [x] Test through pytest with subprocess: golden dry-run output, a stub `uci`
   for `--apply`, and a rejected bad config.
 
 <!-- Checkboxes are the resume mechanism: a session that stops mid-stage marks
