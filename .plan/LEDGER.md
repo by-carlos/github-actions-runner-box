@@ -40,7 +40,7 @@ protocol, finish protocol).
 | S23 Live verification on a fresh test VM | done | yes | 2026-12-23 | Fresh VM passed root doctor before and after a reboot, private job ran, public job refused, three drills done; six defects fixed; silence alert not confirmed by the operator yet |
 | S24 Release v0.1.0 and teardown | done | yes | 2026-12-23 | v0.1.0 released from the verified commit, checksum equal; test VMs, test repos, App and key deleted; owner's account name accepted in history; silence alert never confirmed |
 | S25 Carry decisions out of `.plan/` | done | yes | 2026-12-23 | DECISIONS.md written from the approved map (51 entries); AGENTS.md points to it; check passes |
-| SF Plan review | todo | — | — | — |
+| SF Plan review | doing | yes | 2026-12-23 | 32 findings (3 high), none fixed: over the limit; 39 entries parked, 23 issues proposed, README updated |
 
 ## Notes
 
@@ -3069,3 +3069,6 @@ check: all 5 checks passed
 - `AGENTS.md`, line 11, has the pointer to `DECISIONS.md`.
 
 Not exercised: nothing ran on a real box or a real router in this stage, and no defect was fixed.
+
+Actuals: 2026-12-22T21:48:13.055Z → 2026-12-22T22:17:54.866Z · 30 min · tokens in=248 out=257994 cache_read=20325839 cache_write=1737952 · subagents=6
+Artifacts check: match
