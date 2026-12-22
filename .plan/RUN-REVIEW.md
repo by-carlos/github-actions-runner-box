@@ -1,7 +1,7 @@
 # Run review — plan-runner-box
 
 RUN: running
-UPDATED 2026-12-22T03:40:45Z
+UPDATED 2026-12-22T03:48:27Z
 
 ## Blockers
 
@@ -79,6 +79,18 @@ To carry on once each blocker is cleared: a fresh `/plan-run-local` (`driver run
 - **a box config with no HEARTBEAT_URL** — Heartbeat, health, status file, deprecation check (S15) took: the controller serves jobs, logs an error at start and reports `heartbeat.configured: false`
   - Alternatives: refuse to start with exit 2, as for a missing App key
   - Where to look: controller/runnerbox/daemon.py `run`
+- **how queue time and job duration are learned** — Controller metrics page and node_exporter option (S17) took: a job seen queued is looked up when it leaves the queue and again after its slot was reset; at most 5 lookups per cycle, none below 20% of the API quota
+  - Alternatives: list completed workflow runs every cycle (more requests, also counts jobs never seen queued)
+  - Where to look: `JobTimes` in `controller/runnerbox/metrics.py`, `job_run` in `controller/runnerbox/github.py`
+- **shape of the time metrics** — Controller metrics page and node_exporter option (S17) took: a sum and a count per repository and job (Prometheus summary without quantiles), at most 50 job names per repository, the rest as `other`
+  - Alternatives: histograms, with about ten times the series per job
+  - Where to look: `render` and `MAX_JOBS_PER_REPO` in `controller/runnerbox/metrics.py`
+- **what METRICS_LISTEN accepts** — Controller metrics page and node_exporter option (S17) took: one IPv4 address and a port; a wildcard address or a host name is a config error (exit 2)
+  - Alternatives: accept a wildcard and rely on the firewall alone
+  - Where to look: `parse_listen` in `controller/runnerbox/metrics.py`
+- **where node_exporter listens** — Controller metrics page and node_exporter option (S17) took: port 9100 on the METRICS_LISTEN address, or on the address of the default route when there is no metrics page; setting NODE_EXPORTER back to no removes its unit
+  - Alternatives: a config key of its own (would change the config contract)
+  - Where to look: `install/lib/node_exporter.sh`
 
 ## Side-by-side decisions
 
