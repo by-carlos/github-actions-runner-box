@@ -85,7 +85,8 @@ def test_order_drain_wait_replace_restart_slot_by_slot_undrain(box):
     assert seen == {"old files while busy": True}
     assert trace(box) == [
         "drain=on files=old systemctl try-restart runnerbox-controller.service",
-        "drain=on files=new systemctl restart runnerbox-controller.service runnerbox-nft.service",
+        "drain=on files=new systemctl restart runnerbox-controller.service runnerbox-nft.service"
+        " runnerbox-probe.timer",
         "drain=on files=new systemctl restart runnerbox-slot@1.service",
         "drain=on files=new systemctl restart runnerbox-slot@2.service",
     ]

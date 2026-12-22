@@ -5,9 +5,9 @@ as the admin user. It holds no token, key, JIT configuration or heartbeat URL.
 All times are Unix seconds.
 
 It is written atomically (temporary file, then rename) with mode 0640. Its
-group comes from the directory: ``/run/runnerbox`` must be setgid with group
-``runnerbox-admin``, so the admin user can read it and no slot user can. The
-controller cannot set the group itself: its unit filters out ``chown``.
+group is the controller's own, ``Group=runnerbox-admin`` in its unit, so the
+admin user can read it and no slot user can. The controller cannot set the
+group itself: its unit filters out ``chown``.
 """
 
 from __future__ import annotations

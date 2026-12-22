@@ -20,7 +20,7 @@ the live verification (S23) requires every negative probe to pass.
 
 ## Steps
 
-- [ ] Passive `doctor`, readable by the admin user: read the status file,
+- [x] Passive `doctor`, readable by the admin user: read the status file,
   print the kernel version and its age, compare the box clock with GitHub's
   date, fail on any global IPv6 address or route, check file modes of the
   controller's config and key (paths in the box-paths entry, D-21). Also warn
@@ -28,7 +28,7 @@ the live verification (S23) requires every negative probe to pass.
   rule; the last heartbeat ping having failed or being older than a few poll
   intervals (anchor `box-silent`); and the drain flag being set longer than
   the drain wait cap in D-22 (anchor from the D-10 table).
-- [ ] Root `doctor`: borrow a free slot by writing the hold marker (D-21) so
+- [x] Root `doctor`: borrow a free slot by writing the hold marker (D-21) so
   the probe does not race a hand-off, then run each negative probe as the slot
   user and require it to fail: the gateway's LAN address, the router's public
   address on 22, 80 and 443, another slot's published port, the controller's
@@ -37,7 +37,7 @@ the live verification (S23) requires every negative probe to pass.
   namespace and inside the rootlesskit namespace started with the network
   flags from `run-slot --print-net-flags` (S14), so the probes take the path a
   job takes. Release the hold in every exit path.
-- [ ] Root probes for the outside layer (design D8, D-27): run as root in the
+- [x] Root probes for the outside layer (design D8, D-27): run as root in the
   box's own namespace, which the slot-uid rules don't match, against the
   reject set, the router's LAN and public addresses, the listening
   trusted-side target in `PROBE_TRUSTED_TARGET` (a required key of design
@@ -45,18 +45,18 @@ the live verification (S23) requires every negative probe to pass.
   the box config example, D-27), the hypervisor reached on-link through the
   box's interface, and a private address beyond the WAN; each must fail, and
   any success fails `doctor`.
-- [ ] A root-run systemd timer repeats the root probes (a few times a day);
+- [x] A root-run systemd timer repeats the root probes (a few times a day);
   on a failure it writes the outside-layer flag (D-21), which stops hand-outs
   (S12) and sends `outside-layer-open` (S15); a later clean run removes it.
-- [ ] Print each probe's result and, for any failure, the anchor of the
+- [x] Print each probe's result and, for any failure, the anchor of the
   operations section that applies, taken from the reason-to-anchor table in
   Frozen decisions (D-10).
-- [ ] `status`: slot states, last poll, API quota, key fingerprint and file
+- [x] `status`: slot states, last poll, API quota, key fingerprint and file
   age, runner version and deprecation dates, the last heartbeat ping's result
   and time, and the drain flag with its age, read from the status file.
-- [ ] Exit codes the installer maps to its failed-doctor code; no probe may
+- [x] Exit codes the installer maps to its failed-doctor code; no probe may
   print a token or key.
-- [ ] Test with stubbed probes and a fixture status file, asserting the hold is
+- [x] Test with stubbed probes and a fixture status file, asserting the hold is
   released on every path; the real probes run on the test VM at S23.
 
 <!-- Checkboxes are the resume mechanism: a session that stops mid-stage marks

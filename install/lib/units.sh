@@ -63,7 +63,6 @@ run_doctor() {
 	"$(rb_path "$RB_COMMAND")" doctor || rc=$?
 	case $rc in
 	0) say "doctor passed" ;;
-	20) say "doctor skipped (not implemented)" ;;
 	*)
 		warn "doctor failed (exit $rc): the box is installed but not proven sound"
 		DOCTOR_FAILED=1

@@ -386,6 +386,31 @@ same commit; feedback on the brief is applied here, never to the brief.
     <sha256>`; an older release's installer keeps a newer box pin (D-9). An
     older release's config reader refuses keys added after it, so a rollback
     uses a config without them.
+- **D-33 — Doctor, its probes and the status file's group** *(Decided by S18,
+  2026-12-22)*.
+  - **Trusted target:** `PROBE_TRUSTED_TARGET` is one `<IPv4 address>:<port>`,
+    required; the installer refuses anything else with exit code 2. Root
+    `doctor` tries it through the router and again on-link through the box's
+    interface. No key names the hypervisor, so on a VM the target should be a
+    port of the hypervisor itself; the config example says so.
+  - **Commands:** `doctor` (root: root probes, slot probes, passive checks),
+    `doctor --passive` (any user) and `doctor --root-probes`, run by
+    `runnerbox-probe.timer` two minutes after boot and every six hours. Exit
+    codes: 0 sound (warnings allowed), 1 failed or not provable, 2 usage or
+    config. The installer turns every non-zero code into its exit code 4.
+  - **Outside-layer flag:** any run with root probes sets it when one gets
+    through and removes it when all of them, the GitHub control included, went
+    as expected. An inconclusive run leaves it alone.
+  - **Hold marker:** holds the process id of the `doctor` that wrote it; a
+    marker of a dead process is taken over. `doctor` probes only once the
+    controller has written its status file after the marker, and restarts the
+    slot's unit, so the slot is reset, before it removes the marker.
+  - **Too old:** a ping or a status file older than five poll intervals, at
+    least 120 s; after a rate limit the time counts from the quota's reset.
+  - **Status file group:** the controller's unit runs with
+    `Group=runnerbox-admin` and `SupplementaryGroups=runnerbox`, so its files
+    get the group of design D14. `/run/runnerbox` keeps the modes of D-29; this
+    replaces S15's default, which asked for a setgid directory.
 - **Git strategy:** branch-per-stage (fixed — the only supported model).
   `.plan/` is **tracked** on the plan branch and the plan branch has an
   **upstream** — both are load-bearing, not housekeeping (preflight step 0.0).

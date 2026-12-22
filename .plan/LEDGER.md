@@ -32,7 +32,7 @@ protocol, finish protocol).
 | S15 Heartbeat, health, status file, deprecation check | done | yes | 2026-12-22 | Heartbeat, health test, status file and daily deprecation check, wired into the daemon; 64 new tests, check passes |
 | S16 Proxmox VM provisioner | done | yes | 2026-12-22 | Proxmox provisioner: VM build, strict rp_filter gate, key streamed over SSH, installer and doctor in one session; 66 tests with mocks, not run on a real host |
 | S17 Controller metrics page and node_exporter option | doing | yes | 2026-12-22 | Metrics page and node_exporter 1.13.1 step; names checked against OpenTelemetry; 979 tests, not run on a real box |
-| S18 `doctor` and `status` | todo | — | — | — |
+| S18 `doctor` and `status` | doing | yes | 2026-12-22 | Passive and active doctor (root, slot user, slot namespace), 6-hourly root probes, status for the admin user; 164 tests with stubbed probes, not run on a real box |
 | S19 Upgrade, rollback, drain and `runner-upgrade` | done | yes | 2026-12-22 | Upgrade hooks: drain, slot-by-slot restart, surplus slots removed; `runner-upgrade` with automatic switch back; 32 new tests with stand-ins, not run on a real box |
 | S20 README, threat model, CONTRIBUTING, SECURITY | todo | — | — | — |
 | S21 Operations guide, install guide, agent runbook | todo | — | — | — |
@@ -2018,7 +2018,116 @@ The `Artifacts check:` line was written by hand from `git diff`: this session co
 Actuals: 2026-12-22T03:20:07.939Z → 2026-12-22T04:53:27.281Z · 93 min · tokens in=254 out=36018 cache_read=9196903 cache_write=186068 · subagents=1
 
 ### S18 `doctor` and `status`
-_(empty)_
+
+#### Acceptance evidence (2026-12-22)
+
+Everything ran without root, against a staged root with stubbed probes and
+commands. **No probe ran against a real network or box**; that is S23's.
+
+- **Each probe, the hold, the flags, the warnings:** `tests/test_doctor.py`
+  (147) and `tests/test_status.py` (17):
+```
+collected 164 items
+tests/test_doctor.py .................. [ 10%]
+........................................................................ [ 54%]
+.........................................................                [ 89%]
+tests/test_status.py .................  [100%]
+============================= 164 passed in 1.38s ==============================
+```
+  - `test_each_probe_that_does_not_go_as_expected_fails_doctor`: one case for
+    every probe in all three lists; doctor exits 1 and names the probe.
+  - The hold marker is gone after success, a probe that got through, an
+    exception, `SystemExit`, Ctrl-C, a real `SIGTERM` and a failing reset
+    (`test_the_hold_is_released_*`, `test_a_termination_signal_runs_the_clean_up`).
+  - `test_the_namespace_starts_with_exactly_the_flags_of_run_slot` compares with
+    the real `run-slot --print-net-flags`;
+    `test_the_slot_probes_run_in_both_places` finds the bind probe.
+  - `box-silent`, the drain flag's age and cap, and the admin sudo rule:
+    `test_a_failed_or_stale_ping_warns*`, `test_*drain_flag*`,
+    `test_an_admin_sudo_rule_fails` (as root and as the admin user).
+  - No token or key: `test_it_prints_no_secret`,
+    `test_a_real_status_file_shows_no_secret` (a file the real daemon wrote).
+- **A probe that gets through:**
+```
+FAIL root probe trusted target: reached: stub. The layer outside the box is open; see docs/operations.md#outside-layer-open
+FAIL outside-layer flag: set: the controller hands out no job; see docs/operations.md#outside-layer-open
+doctor: FAILED - 2 failed, 0 warning(s)
+```
+- **Passive `doctor` as a non-root user** on the fixture status file. The one
+  FAIL is the test's own doing: it closes the folder with mode 0 to stand for
+  another user's 0750 (`test_passive_passes_and_makes_no_probe` exits 0):
+```
+info kernel: 6.8.0-90-generic, built 2026-12-01, 45 days ago
+ok   clock: within 60 s of GitHub's
+ok   IPv6: off
+FAIL /etc/runnerbox: is 0 root:runnerbox, must be 750 root:runnerbox
+ok   /etc/runnerbox/box.env: closed to this user, as it must be
+ok   /etc/runnerbox/app-key.pem: closed to this user, as it must be
+ok   SSH users: admin
+ok   sudo for admin: no rule
+ok   controller: wrote its status 5s ago
+ok   heartbeat: last ping delivered 4s ago (success)
+ok   drain flag: not set
+ok   health: the controller reports no problem
+doctor: FAILED - 1 failed, 0 warning(s)
+```
+- **Every check of `tools/check.py`, on the result of merging S19 in**
+  (2026-12-22). Run part by part in parallel, one pytest process per file; the
+  entry point itself is what CI runs on PR #28:
+```
+shellcheck (28 files): ok
+ruff check: ok - All checks passed!
+ruff format --check: ok - 60 files already formatted
+installer dry run: ok
+pytest: 1149 passed in 26 files (test_doctor.py 147, test_status.py 17)
+```
+  `test_node_exporter.py` first failed 2 of its 11 tests there, because the
+  temp folder's name held "node", which the test searches for in the command
+  log; with another folder name all 11 passed.
+
+#### As built
+
+- Decisions are in D-33, defaults in `.plan/defaults/S18.md`; design D8 says how
+  the hypervisor is probed and that each set has a control.
+- `controller/runnerbox/probes.py` (new, outside `## Artifacts`) makes the
+  attempts. It is also a stand-alone script, so doctor can run it as the slot
+  user and inside the slot's namespace.
+- For "another slot's published port" doctor opens a port of its own on the box:
+  a target known to answer, which root reaches first as a control.
+- Behind the router, doctor looks for private addresses that answer on the way
+  to GitHub (hops 2 and 3) and probes those next to a guessed one.
+- **Fixed on the way:** the admin user could not have read `status.json`. S15
+  needed a setgid directory and S11 made a plain one. The controller's unit now
+  runs with the admin group.
+- The installer no longer accepts "doctor is not implemented" as a pass.
+
+#### Findings for later stages
+
+- **S21:** for the target, name a port of the hypervisor itself. A target that is
+  down makes its probes pass without proving anything; doctor cannot tell. A
+  failed slot probe has no anchor in the D-10 table: doctor prints what to do.
+- **S19:** doctor needs a free slot within 180 s, or it fails and the installer
+  exits 4. On a busy box an upgrade can end that way.
+- **S23, not provable here:** the real probes; `dockerd-rootless.sh` under
+  `systemd-run` next to the waiting slot unit; the on-link route; whether the
+  controller, with its new group, still reads its config and writes
+  `/run/runnerbox`; the probe unit's sandbox; and that the admin user can run
+  `runnerbox status`. Check the trusted target answers from the trusted side.
+- The session's effort could not be read (the command was refused).
+
+Actuals: 2026-12-22T04:10:20.098Z → 2026-12-22T04:26:20.564Z · 16 min · tokens in=43 out=87467 cache_read=4717860 cache_write=378326 · subagents=0
+Actuals: 2026-12-22T04:41:28.172Z → 2026-12-22T04:50:33.437Z · 9 min · tokens in=31 out=14787 cache_read=1493864 cache_write=114093 · subagents=0
+Artifacts check: outside: controller/runnerbox/config.py, controller/runnerbox/probes.py, controller/runnerbox/statusfile.py, docs/design.md, install/box.env.example, install/lib/common.sh, install/lib/config.sh, install/lib/hardening.sh, install/lib/units.sh, install/systemd/runnerbox-controller.service, install/systemd/runnerbox-probe.service, install/systemd/runnerbox-probe.timer, tests/box.env.sample, tests/test_config.py, tests/test_installer.py, tests/test_stubs.py, tests/test_upgrade.py
+
+The `Artifacts check:` line was written by hand from the stage commit: this session could not run `finish.py` inside the worktree, so it did the finish steps with `git -C` and the PR adapter.
+
+#### Re-sync with S19 (2026-12-22, a second session)
+
+The first session could not merge PR #28 (its permission mode refused it), and
+S19 landed meanwhile. This session merged the plan branch in: S18's decision is
+now D-33, since S19 took D-32; the upgrade and installer tests expect
+`runnerbox-probe.timer` in the unit restart; and `tests/test_stubs.py` checks
+that every subcommand is built, as no stub is left.
 
 ### S19 Upgrade, rollback, drain and `runner-upgrade`
 

@@ -1,7 +1,4 @@
-"""Every stub keeps its contract until the stage that owns it replaces it.
-
-CLI subcommands exit 20, "not implemented". Every installer step is built.
-"""
+"""No stub is left: every installer step and CLI subcommand is built."""
 
 from __future__ import annotations
 
@@ -31,31 +28,21 @@ def test_every_step_file_is_listed():
     assert on_disk == BUILT_STEPS
 
 
-SUBCOMMAND_STUBS = {
-    "doctor": "runnerbox.cmd_doctor",
-    "status": "runnerbox.cmd_status",
-}
+@pytest.mark.parametrize("name", cli.SUBCOMMANDS)
+def test_every_subcommand_is_built(name):
+    assert callable(importlib.import_module(cli.SUBCOMMANDS[name]).main)
 
 
-@pytest.mark.parametrize("name", SUBCOMMAND_STUBS)
-def test_subcommand_stub(name, capsys):
-    module = importlib.import_module(SUBCOMMAND_STUBS[name])
-    assert module.main([]) == 20
-    assert cli.main([name]) == 20
-    assert capsys.readouterr().err == f"{name}: not implemented\n" * 2
-
-
-@pytest.mark.parametrize("name", SUBCOMMAND_STUBS)
-def test_runnerbox_command_runs_each_subcommand(name):
+def test_runnerbox_runs_as_a_module():
     proc = subprocess.run(
-        ["python3", "-m", "runnerbox", name],
+        ["python3", "-m", "runnerbox", "--help"],
         capture_output=True,
         text=True,
         cwd=REPO / "controller",
         check=False,
     )
-    assert proc.returncode == 20
-    assert proc.stderr == f"{name}: not implemented\n"
+    assert proc.returncode == 0
+    assert proc.stdout.startswith("usage: runnerbox")
 
 
 def test_cli_usage_errors(capsys):
