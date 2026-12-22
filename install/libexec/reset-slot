@@ -220,9 +220,13 @@ verify() {
 		[[ ! -e $path && ! -L $path ]] || problems+=("$path could not be deleted")
 	done
 	# A search that hit an error proves nothing. Another slot deleting its files
-	# at the same time can cause one, so try again before giving up.
+	# at the same time can cause one, and so can a mount that goes away (an
+	# administrator's /run/user/<uid> at logout): list the mounts anew and try
+	# again before giving up.
 	for try in 1 2 3; do
 		complete=1
+		mapfile -t mounts < <(writable_mounts)
+		((${#mounts[@]})) || die "findmnt lists no writable mount"
 		mapfile -d '' -t strays < <(find_owned -print0 2>/dev/null)
 		wait "$!" || complete=0
 		((complete)) && break
