@@ -1,0 +1,28 @@
+#!/usr/bin/env python3
+"""Mock ``uci`` for the OpenWrt script's tests.
+
+Appends each call as one line to $UCI_MOCK_LOG, and after ``uci batch`` the
+batch it read on stdin. $UCI_MOCK_PENDING names a package that already has
+uncommitted changes; $UCI_MOCK_BATCH_ERROR is printed by ``uci batch``, which
+still exits 0, as the real one can; $UCI_MOCK_FAIL is a call that exits 1.
+"""
+
+import os
+import sys
+
+args = sys.argv[1:]
+call = " ".join(args)
+with open(os.environ["UCI_MOCK_LOG"], "a") as log:
+    log.write(f"uci {call}\n")
+    if args == ["batch"]:
+        log.write(sys.stdin.read())
+
+if call == os.environ.get("UCI_MOCK_FAIL"):
+    sys.exit(1)
+if args[:1] == ["changes"] and args[1:] == [os.environ.get("UCI_MOCK_PENDING")]:
+    print(f"{args[1]}.other.option='1'")
+if args == ["batch"] and os.environ.get("UCI_MOCK_BATCH_ERROR"):
+    print(os.environ["UCI_MOCK_BATCH_ERROR"], file=sys.stderr)
+if args[:1] not in (["batch"], ["changes"], ["commit"], ["revert"]):
+    print(f"mock uci: unexpected call {args}", file=sys.stderr)
+    sys.exit(3)

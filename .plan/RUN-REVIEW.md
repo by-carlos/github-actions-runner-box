@@ -1,11 +1,16 @@
 # Run review — plan-runner-box
 
-RUN: stopped:stage-limited
-UPDATED 2026-12-22T02:12:35Z
+RUN: running
+UPDATED 2026-12-22T02:59:55Z
 
 ## Blockers
 
-None.
+- **Heartbeat, health, status file, deprecation check (S15)** — stage-stopped: S15 opened its stage PR but the driver did not merge it: GitHub reads the PR BLOCKED, not mergeable: red or missing required checks, a review rule or a conflict
+  - Where to look: https://github.com/by-carlos/github-actions-runner-box/pull/20
+
+Not started because they wait on a blocker: Box hardening step (S13) (waits on S11), Slot units: reset, run, systemd hardening (S14) (waits on S11), Proxmox VM provisioner (S16) (waits on S11), Controller metrics page and node_exporter option (S17) (waits on S15), `doctor` and `status` (S18) (waits on S13, S14, S15), Upgrade, rollback, drain and `runner-upgrade` (S19) (waits on S14), README, threat model, CONTRIBUTING, SECURITY (S20) (waits on S10, S13, S14, S16, S17, S18, S19), Operations guide, install guide, agent runbook (S21) (waits on S10, S16, S17, S18, S19), Release automation (S22) (waits on S11), Live verification on a fresh test VM (S23) (waits on S16, S17, S18, S19, S20, S21, S22), Release v0.1.0 and teardown (S24) (waits on S20, S21, S23), Carry decisions out of `.plan/` (S25) (waits on S10, S11, S13, S14, S15, S16, S17, S18, S19, S20, S21, S22, S23, S24), Plan review (SF) (waits on S25).
+
+To carry on once each blocker is cleared: a fresh `/plan-run-local` (`driver run --resume`). To close only what is done, run `/plan-staged-rollout:plan-close` (a partial close).
 
 ## What was built
 
@@ -23,11 +28,10 @@ None.
 
 ## What was not verified
 
-- **OpenWrt CI-segment script (S10)** — not run (todo).
+- **OpenWrt CI-segment script (S10)** — not run (doing).
 - **Installer framework (S11)** — not run (todo).
 - **Box hardening step (S13)** — not run (waits on S11).
 - **Slot units: reset, run, systemd hardening (S14)** — not run (waits on S11).
-- **Heartbeat, health, status file, deprecation check (S15)** — not run (todo).
 - **Proxmox VM provisioner (S16)** — not run (waits on S11).
 - **Controller metrics page and node_exporter option (S17)** — not run (waits on S15).
 - **`doctor` and `status` (S18)** — not run (waits on S13, S14, S15).
