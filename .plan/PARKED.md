@@ -129,6 +129,13 @@ per entry:
 - **Why parked:** publishing is out of this plan's scope.
 - **Dated:** 2027-01-22 · check: `gh api repos/<owner>/<repo>/private-vulnerability-reporting` · pass: `enabled` is true once the repository is public · on failure: enable it in the repository's security settings
 
+### Check that the weekly runner bump and Dependabot really run once the files are on main
+- **From:** S22 · 2026-12-23
+- **What:** `.github/workflows/runner-bump.yml` (Mondays 06:23 UTC) and `.github/dependabot.yml` (weekly, 7-day cooldown) only take effect on the default branch. The bump workflow was proven once from a throwaway branch through a temporary push trigger; its schedule and its run button, and Dependabot reading its file, were never seen working. If they silently don't run, the pinned runner ages until GitHub's cut-off.
+- **Why parked:** the files reach `main` only with the plan's final merge.
+- **Dated:** the first Tuesday at least 7 days after the plan's final merge to `main` · check: `gh run list --workflow runner-bump.yml --event schedule --limit 1` and the repository's Insights › Dependency graph › Dependabot page · pass: one scheduled run with conclusion success, and a Dependabot check of github-actions without an error (both are weekly, so one full week is enough) · on failure: read the run's log, and check that the setting "Allow GitHub Actions to create and approve pull requests" is still on
+- **Went to:**
+
 ## Proposed issue set
 
 <!-- Written by SF on its clean pass and rewritten from scratch each time; empty
