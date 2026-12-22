@@ -25,7 +25,7 @@ protocol, finish protocol).
 | S8 Native runner spike §7-S3 on the test VM | done | yes | 2026-12-22 | Native runner 2.339.1 runs all sample jobs from an overlay in its own PID namespace; 2 GB/15 GB per slot holds; no mirror |
 | S9 Controller demand logic and ledger | done | yes | 2026-12-22 | Demand, round-robin, cleanup and own-prefix rule as pure functions; atomic ledger with rebuild; 76 tests |
 | S10 OpenWrt CI-segment script | done | yes | 2026-12-22 | CI-segment script: dry run by default, one batch for fw3 and fw4, re-runnable; stub-tested under dash and BusyBox ash, not run on a router |
-| S11 Installer framework | doing | no | 2026-12-22 | Built, all local checks pass; PR #21 not merged: a secret-scanner false positive in its history; to be replaced from a fresh branch |
+| S11 Installer framework | doing | yes | 2026-12-22 | Installer framework and first steps: dry run, exit codes 0-4, preflight, packages, users, runner, controller and key, units; 67 tests with stub commands, not run on a real box |
 | S12 Controller daemon | done | yes | 2026-12-22 | Daemon loop, slot state from files, atomic JIT hand-off, drain/disk/watchdog, controller unit; 62 tests |
 | S13 Box hardening step | todo | — | — | — |
 | S14 Slot units: reset, run, systemd hardening | todo | — | — | — |
@@ -1344,7 +1344,7 @@ check: all 5 checks passed
   needs.
 
 Actuals: 2026-12-22T02:45:41.242Z → 2026-12-22T03:07:30.193Z · 22 min · tokens in=61 out=107546 cache_read=8347246 cache_write=279333 · subagents=0
-Actuals: 2026-12-22T03:12:21.478Z → 2026-12-22T03:14:20.949Z · 2 min · tokens in=24 out=9683 cache_read=924029 cache_write=115902 · subagents=0
+Actuals: 2026-12-22T03:12:21.478Z → 2026-12-22T03:16:25.528Z · 4 min · tokens in=46 out=16834 cache_read=2158190 cache_write=131950 · subagents=0
 Artifacts check: outside: tests/test_stubs.py
 (Written by hand from `git show --stat`: the unattended session could not enter the
 stage worktree, which `finish.py` and `artifacts_check.py` need.)
