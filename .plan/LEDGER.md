@@ -35,7 +35,7 @@ protocol, finish protocol).
 | S18 `doctor` and `status` | done | yes | 2026-12-22 | Passive and active doctor (root, slot user, slot namespace), 6-hourly root probes, status for the admin user; 164 tests with stubbed probes, not run on a real box |
 | S19 Upgrade, rollback, drain and `runner-upgrade` | done | yes | 2026-12-22 | Upgrade hooks: drain, slot-by-slot restart, surplus slots removed; `runner-upgrade` with automatic switch back; 32 new tests with stand-ins, not run on a real box |
 | S20 README, threat model, CONTRIBUTING, SECURITY | done | yes | 2026-12-23 | README, threat model, CONTRIBUTING, SECURITY written; spikes/ removed; check passes (1149 tests) |
-| S21 Operations guide, install guide, agent runbook | todo | — | — | — |
+| S21 Operations guide, install guide, agent runbook | doing | yes | 2026-12-23 | Operations guide, install guide, AGENTS.md and changelog written; anchor test added; check passes (1158 tests) |
 | S22 Release automation | todo | — | — | — |
 | S23 Live verification on a fresh test VM | todo | — | — | — |
 | S24 Release v0.1.0 and teardown | todo | — | — | — |
@@ -2336,6 +2336,9 @@ check: all 5 checks passed
 - Operations guide, install guide, `AGENTS.md`, changelog and the anchor test. A first run (2026-12-22) staged the five files and stopped; this session reviewed, checked and finished them.
 - `README.md` now links the two guides.
 - The guides and runbook say that a provisioner-built VM has no ready root login (parked by S20); the live verification (S23) will meet it at the root-probe step.
+
+Actuals: 2026-12-22T11:13:55.186Z → 2026-12-22T11:42:20.407Z · 28 min · tokens in=62 out=15982 cache_read=2524819 cache_write=109573 · subagents=0
+Artifacts check: outside: README.md
 
 ### S22 Release automation
 _(empty)_
