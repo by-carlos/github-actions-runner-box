@@ -1,0 +1,23 @@
+#!/usr/bin/env python3
+"""Mock ``pvesh`` for the Proxmox provisioner's tests.
+
+Appends each call to $PVE_MOCK_LOG and answers the one read the provisioner
+makes. $PVE_MOCK_FAIL is a regular expression: a matching call exits 1.
+"""
+
+import os
+import re
+import sys
+
+args = sys.argv[1:]
+call = "pvesh " + " ".join(args)
+with open(os.environ["PVE_MOCK_LOG"], "a") as log:
+    log.write(call + "\n")
+
+if os.environ.get("PVE_MOCK_FAIL") and re.search(os.environ["PVE_MOCK_FAIL"], call):
+    print("VM already exists", file=sys.stderr)
+    sys.exit(1)
+if args[:3] != ["get", "/cluster/nextid", "--vmid"]:
+    print(f"mock pvesh: unexpected call {args}", file=sys.stderr)
+    sys.exit(3)
+print(args[3])
