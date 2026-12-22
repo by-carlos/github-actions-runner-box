@@ -302,7 +302,10 @@ def test_second_run_changes_no_file(box):
         "upgrade_finish skipped (not implemented)",
         "units changed",  # the units are restarted
     ]
-    assert box.log == ["systemctl restart runnerbox-controller.service runnerbox-nft.service"]
+    assert box.log == [
+        "systemctl restart runnerbox-controller.service runnerbox-nft.service",
+        "systemctl restart runnerbox-slot@1.service runnerbox-slot@2.service",
+    ]
 
 
 # --- Exit codes ---------------------------------------------------------------
@@ -339,6 +342,10 @@ def test_exit_1_names_the_failed_step(box, fails, step):
         ("SLOTS", "5"),  # above SLOTS_MAX
         ("SLOT_DISK_SHARED", "maybe"),
         ("HEARTBEAT_URL", ""),
+        ("SLOT_MEMORY_MAX", "2GB"),  # systemd would ignore it and leave no cap
+        ("SLOT_MEMORY_MAX", "infinity"),
+        ("IDLE_TIMEOUT", "5minutes"),
+        ("JOB_TIMEOUT_HOURS", "0"),
         ("ADMIN_USER", "root"),
         ("ADMIN_USER", "rbslot1"),
         ("GITHUB_APP_KEY_FILE", "app.pem"),
@@ -540,6 +547,25 @@ def test_units_follow_from_their_files(box):
     ]
     assert box.log[-1] == "systemctl start " + " ".join(enabled)
     assert box.mode("/etc/systemd/system/runnerbox-probe.service") == "644 root:root"
+
+
+def test_slot_drop_in_carries_the_cap_and_the_timeouts(box):
+    drop_in = "/etc/systemd/system/runnerbox-slot@.service.d/box.conf"
+    box.values.update(SLOT_MEMORY_MAX="3G", IDLE_TIMEOUT="10min", JOB_TIMEOUT_HOURS="2")
+    assert box.install().returncode == 0
+    assert box.mode(drop_in) == "644 root:root"
+    settings = box.read(drop_in).splitlines()[1:]
+    assert settings == [
+        "[Service]",
+        "MemoryMax=3G",
+        f"RuntimeMaxSec={86400 + 60 + 600 + 2 * 3600 + 3600}",
+        "Environment=IDLE_TIMEOUT=10min",
+        "Environment=JOB_TIMEOUT_HOURS=2",
+    ]
+    box.values["SLOT_MEMORY_MAX"] = "4G"
+    assert box.install().returncode == 0
+    assert "MemoryMax=4G" in box.read(drop_in)
+    assert "systemctl daemon-reload" in box.log
 
 
 # --- Packages -----------------------------------------------------------------

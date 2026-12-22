@@ -344,6 +344,29 @@ same commit; feedback on the brief is applied here, never to the brief.
     re-run (the table stays loaded throughout). systemd passes that restart on
     to every running unit with `Requires=` on it, so the slot units (S14)
     restart together at that point, before `step_upgrade_finish` (S19).
+- **D-31 — Slot unit settings, quarantine and log marks** *(Decided by S14,
+  2026-12-22)*.
+  - **Config to the slot:** the slot user cannot read `box.env`. The units
+    step writes `/etc/systemd/system/runnerbox-slot@.service.d/box.conf` with
+    `MemoryMax=` (`SLOT_MEMORY_MAX`, a whole number with `K`, `M`, `G` or `T`;
+    anything else is a config error, exit 2), `RuntimeMaxSec=` (from `run-slot
+    --print-runtime-max`) and `IDLE_TIMEOUT` and `JOB_TIMEOUT_HOURS` as
+    environment variables. An empty `JOB_TIMEOUT_HOURS` means 6.
+  - **Firewall gate:** `reset-slot --check-table N`, the unit's first
+    `ExecStartPre=`, removes `ready`, empties the drop directory and fails
+    when the D-21 table is not loaded. That is not a quarantine: the slot
+    reads as neither ready nor busy.
+  - **Quarantine:** it stays until root removes `state/N/quarantined` (or the
+    box reboots); the unit's next restart, within 20 s, then resets the slot.
+    `reset-slot` never rewrites the marker, so its modification time is the
+    quarantine's age (D-26).
+  - **Network flags:** `run-slot --print-net-flags` prints `KEY=VALUE` lines,
+    the environment `dockerd-rootless.sh` is started with; `doctor` (S18)
+    uses them as they are.
+  - **Untrusted log lines** in the journal start with `[untrusted job=<job
+    name> repo=<owner/name> log=<file>]`; at most 64 KiB of each of four files.
+  - **Idle renewal:** a slot that gets no `jit` file for 24 h exits and is
+    reset.
 - **Git strategy:** branch-per-stage (fixed — the only supported model).
   `.plan/` is **tracked** on the plan branch and the plan branch has an
   **upstream** — both are load-bearing, not housekeeping (preflight step 0.0).

@@ -1,7 +1,263 @@
 #!/usr/bin/env bash
-# reset-slot N: wipe and verify slot N before every use, as root (design D4, slot units and files).
-# Stub: not implemented yet; exits 20. The stage that builds the slot units
-# replaces the whole file.
+# reset-slot N: wipe and verify slot N before every use, as root (design D4,
+# "Slot units and files", step 1). Run by the slot unit's ExecStartPre=+.
+#
+#   reset-slot --check-table N   take the slot out of service, then fail unless
+#                                the box's nftables table is loaded
+#   reset-slot N                 kill, wipe, verify; then mark the slot ready
+#
+# What it may delete, and nothing else:
+#   - everything in the slot home, the slot's runtime (xdg) directory and the
+#     slot's drop directory;
+#   - on writable local mounts, files owned by the slot's own uid or by its
+#     subordinate ids (/etc/subuid); names are unlinked, links never followed;
+#   - the slot user's crontab, at jobs and keyrings.
+#
+# If a process or a file survives, it writes the slot's `quarantined` marker,
+# logs the cause at error level and fails. A quarantine stays until root looks
+# into it and removes the marker (or reboots: /run is a tmpfs); the unit's next
+# restart then resets the slot again. The marker is never rewritten, so its
+# modification time is the start of the quarantine.
+#
+# Exit codes: 0 ready, 1 not ready, 2 usage.
 set -euo pipefail
-echo "reset-slot: not implemented" >&2
-exit 20
+umask 027
+
+# A prefix for every path: empty on a box, a staged root in the tests.
+ROOT=${RB_ROOT:-}
+KILL_ROUNDS=20
+
+# journald reads the <3> prefix as the priority "error".
+log() { echo "reset-slot: slot $slot: $*"; }
+err() { echo "<3>reset-slot: slot $slot: $*" >&2; }
+die() {
+	err "$*"
+	exit 1
+}
+
+check_only=0
+if [[ ${1:-} == --check-table ]]; then
+	check_only=1
+	shift
+fi
+slot=${1:-}
+if [[ $# != 1 || ! $slot =~ ^[1-9][0-9]{0,3}$ ]]; then
+	echo "usage: reset-slot [--check-table] <slot number>" >&2
+	exit 2
+fi
+if [[ -z $ROOT && $EUID != 0 ]]; then
+	echo "reset-slot: run as root" >&2
+	exit 2
+fi
+
+# Paths: plan decision D-21.
+user=rbslot$slot
+state=$ROOT/run/runnerbox/state/$slot
+drop=$ROOT/run/runnerbox/drop/$slot
+xdg=$ROOT/run/runnerbox/xdg/$slot
+slots=$ROOT/srv/runnerbox/slots
+home=$slots/$slot
+cron=$ROOT/var/spool/cron
+
+# The drop directory is only emptied: the installer made it with its modes.
+empty_drop() { find "$drop" -ignore_readdir_race -mindepth 1 -delete; }
+
+# --- Out of service first: the controller hands nothing to an unready slot -----
+
+rm -f -- "$state/ready"
+for dir in "$state" "$drop"; do
+	[[ -d $dir && ! -L $dir ]] || die "$dir is missing (systemd-tmpfiles --create makes it)"
+done
+
+if ((check_only)); then
+	nft list table inet runnerbox >/dev/null 2>&1 && exit 0
+	# Neither ready nor busy: the controller reports the slot as unusable.
+	empty_drop || true
+	die "the nftables table inet runnerbox is not loaded; no job runs without it"
+fi
+
+if [[ -e $state/quarantined ]]; then
+	empty_drop || true
+	die "still quarantined; find the cause, then remove $state/quarantined"
+fi
+
+# --- Who the slot is -----------------------------------------------------------
+
+IFS=: read -r _ _ uid gid _ < <(awk -F: -v user="$user" '$1 == user' "$ROOT/etc/passwd") ||
+	die "no user $user"
+[[ $uid =~ ^[1-9][0-9]*$ && $gid =~ ^[1-9][0-9]*$ ]] || die "$user has uid '$uid', gid '$gid'"
+
+# owned: the find expression for "owned by the slot". lows/highs: its ranges.
+owned=('(' -uid "$uid")
+lows=() highs=()
+while IFS=: read -r _ first count; do
+	# At least six digits, so no real account's id can be in the range.
+	[[ $first =~ ^[1-9][0-9]{5,}$ && $count =~ ^[1-9][0-9]*$ ]] ||
+		die "/etc/subuid gives $user a bad range: $first:$count"
+	lows+=("$first") highs+=("$((first + count - 1))")
+	owned+=(-o '(' -uid "+$((first - 1))" -uid "-$((first + count))" ')')
+done < <(awk -F: -v user="$user" '$1 == user' "$ROOT/etc/subuid")
+((${#lows[@]})) || die "no subordinate ids for $user in /etc/subuid"
+owned+=(')')
+
+is_slot_uid() {
+	local i
+	(($1 == uid)) && return 0
+	for i in "${!lows[@]}"; do
+		(($1 >= lows[i] && $1 <= highs[i])) && return 0
+	done
+	return 1
+}
+
+# slot_pids: processes with a real, effective, saved or filesystem uid of the
+# slot. Zombies are left out: they cannot be killed, their parent reaps them.
+# Fails when it could read no process at all: that proves nothing.
+slot_pids() {
+	local status key rest process_state id seen=0
+	local -a ids
+	for status in "$ROOT"/proc/[0-9]*/status; do
+		process_state="" ids=()
+		# A process may be gone by the time its file is read.
+		while IFS=$'\t' read -r key rest; do
+			case $key in
+			State:) process_state=${rest%% *} ;;
+			Uid:)
+				read -r -a ids <<<"$rest"
+				break
+				;;
+			esac
+		done 2>/dev/null <"$status" || continue
+		seen=1
+		[[ $process_state != Z ]] || continue
+		for id in "${ids[@]}"; do
+			if is_slot_uid "$id"; then
+				status=${status%/status}
+				echo "${status##*/}"
+				break
+			fi
+		done
+	done
+	((seen))
+}
+
+# writable_mounts: where a slot id could have left a file. Kernel interfaces
+# hold no files; every other writable mount counts, whatever its type.
+writable_mounts() {
+	local target fstype options
+	findmnt -rn -o TARGET,FSTYPE,OPTIONS | while read -r target fstype options; do
+		[[ ,$options, == *,rw,* ]] || continue
+		case $fstype in
+		proc | sysfs | cgroup | cgroup2 | devpts | securityfs | debugfs | tracefs | pstore | \
+			bpf | configfs | fusectl | autofs | binfmt_misc | nsfs | rpc_pipefs | efivarfs)
+			continue
+			;;
+		esac
+		printf -v target '%b' "$target" # findmnt writes a space as \x20
+		# Under a staged root, never look outside it.
+		if [[ $target == "$ROOT"/* ]]; then printf '%s\n' "$target"; fi
+	done | sort -u
+}
+
+find_owned() { # <find action...>
+	find "${mounts[@]}" -ignore_readdir_race -xdev -mindepth 1 "${owned[@]}" "$@"
+}
+
+# --- Kill ----------------------------------------------------------------------
+
+# Repeated until none is left: a dying process can leave a child behind.
+kill_all() {
+	local round
+	local -a pids
+	for ((round = 0; round < KILL_ROUNDS; round++)); do
+		mapfile -t pids < <(slot_pids)
+		((${#pids[@]})) || return 0
+		env kill -KILL "${pids[@]}" 2>/dev/null || true
+		sleep 0.2
+	done
+}
+
+# --- Wipe ----------------------------------------------------------------------
+
+# The keyrings belong to the uid, so they are cleared as the slot user, from a
+# session of its own; the kernel may have no persistent keyrings.
+clear_keyrings() {
+	# shellcheck disable=SC2016 # expands in the inner shell
+	setpriv --reuid="$uid" --regid="$gid" --clear-groups keyctl session - /bin/sh -c '
+		ring=$(keyctl get_persistent @s 2>/dev/null) && { keyctl clear "$ring" || exit 1; }
+		keyctl clear @us && keyctl clear @u' >/dev/null 2>&1
+}
+
+wipe() {
+	rm -f -- "$cron/crontabs/$user"
+	local spool
+	for spool in "$cron/atjobs" "$cron/atspool"; do
+		[[ ! -d $spool ]] || find "$spool" -xdev -mindepth 1 "${owned[@]}" -delete
+	done
+	rm -rf --one-file-system -- "$home" "$xdg"
+	empty_drop
+	find_owned -delete
+}
+
+# --- Verify --------------------------------------------------------------------
+
+problems=()
+
+# some <item...>: the first few, quoted: a job chose these names.
+some() {
+	local text
+	printf -v text ' %q' "${@:1:5}"
+	(($# <= 5)) || text+=" ..."
+	echo "$text"
+}
+
+verify() {
+	local path try complete
+	local -a pids strays
+	mapfile -t pids < <(slot_pids)
+	wait "$!" || problems+=("the process list could not be read")
+	((${#pids[@]} == 0)) || problems+=("${#pids[@]} process(es) left:$(some "${pids[@]}")")
+	for path in "$home" "$xdg"; do
+		[[ ! -e $path && ! -L $path ]] || problems+=("$path could not be deleted")
+	done
+	# A search that hit an error proves nothing. Another slot deleting its files
+	# at the same time can cause one, so try again before giving up.
+	for try in 1 2 3; do
+		complete=1
+		mapfile -d '' -t strays < <(find_owned -print0 2>/dev/null)
+		wait "$!" || complete=0
+		((complete)) && break
+		sleep "0.$try"
+	done
+	((${#strays[@]} == 0)) || problems+=("${#strays[@]} stray file(s) left:$(some "${strays[@]}")")
+	((complete)) || problems+=("the search for stray files failed")
+}
+
+# --- Run -----------------------------------------------------------------------
+
+mapfile -t mounts < <(writable_mounts)
+((${#mounts[@]})) || die "findmnt lists no writable mount"
+
+kill_all
+# Whatever could not be deleted is found by verify.
+wipe 2>/dev/null || true
+clear_keyrings || problems+=("the keyrings could not be cleared")
+verify
+
+if ((${#problems[@]})); then
+	: >"$state/quarantined"
+	printf -v cause '%s; ' "${problems[@]}"
+	die "QUARANTINED: ${cause%; }"
+fi
+
+for dir in "$home" "$xdg"; do
+	mkdir -m 0700 -- "$dir"
+	chown "$uid:$gid" "$dir"
+done
+# The disk cap belongs to the project; the new home has to join it (plan D-29).
+read -r mount fstype options < <(findmnt -n -o TARGET,FSTYPE,OPTIONS -T "$slots") || true
+if [[ ${fstype:-} == xfs && ${options:-} == *prjquota* ]]; then
+	xfs_quota -x -c "project -s -p $home $((1000 + slot))" "$mount" >/dev/null
+fi
+
+: >"$state/ready"
+log "ready"

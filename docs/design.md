@@ -386,6 +386,9 @@ privilege owns:
 
 Each slot is `runnerbox-slot@N.service` with `User=rbslotN`, `Restart=always`:
 
+0. `ExecStartPre=+reset-slot --check-table N` (root): remove `ready` and fail
+   unless the box's nftables table is loaded, so a slot never runs without
+   layer 3 (D8). The unit also `Requires=` the unit that loads the table.
 1. `ExecStartPre=+reset-slot N` (root): remove `ready` first; kill every
    process whose real, effective or saved uid is the slot user **or in its
    subordinate id range** (scan `/proc/*/status`, repeat until none); remove
@@ -397,6 +400,8 @@ Each slot is `runnerbox-slot@N.service` with `User=rbslotN`, `Restart=always`:
    write `quarantined` and fail. Zombies (state `Z`) are skipped when
    killing and verifying: they can't be killed, and their parent reaps them
    once the parent is killed itself (§7-S1 lost its kill rounds to one).
+   A quarantine is not retried: the slot stays out until root removes the
+   marker, whose modification time is the quarantine's age (D15).
 2. `ExecStart=run-slot N` (as `rbslotN`): wait for `jit` (the controller
    writes `jit.tmp` then renames, so a half-written file is never seen); start
    rootless dockerd under rootlesskit with its own network namespace and
@@ -415,8 +420,10 @@ Each slot is `runnerbox-slot@N.service` with `User=rbslotN`, `Restart=always`:
    `ACTIONS_RUNNER_INPUT_JITCONFIG` (the runner reads and scrubs it; on the
    command line it would sit in `/proc/<pid>/cmdline` — *verified by the
    architecture reviewer in the runner's source*); enforce the job cap
-   `JOB_TIMEOUT_HOURS` from the moment the job starts (`timeout
-   --kill-after`), and `IDLE_TIMEOUT` until a job arrives.
+   `JOB_TIMEOUT_HOURS` from the moment the job starts (the runner prints
+   `Running job:`; `TERM`, then `KILL` after 30 s), and `IDLE_TIMEOUT` until a
+   job arrives. Without a `jit` file for 24 h it exits, so the slot starts
+   over and `RuntimeMaxSec=` can cover the wait.
 3. When the runner exits, the unit stops and restarts, and step 1 runs again.
    There is no separate stop-time wipe: the reset happens before every use.
 
@@ -432,7 +439,11 @@ break rootless Docker: `ProcSubset=pid` (it hides `/proc/sys`, and
 (`newuidmap`, `/dev/net/tun`, `/dev/fuse`). Restart pacing: `RestartSec=`
 with `RestartSteps=`/`RestartMaxDelaySec=`, and `StartLimitIntervalSec=0`,
 so a failing slot backs off instead of landing in systemd's start-limit
-`failed` state unseen. *Verified in a Proxmox VM by §7-S1 (2026-12-22):
+`failed` state unseen. The longest delay is short (20 s), because systemd
+counts the restart after a successful job too (*assumed; checked in live
+verification*). The slot user can't read the box config, so the installer
+writes the memory cap, the two timeouts and `RuntimeMaxSec=` into a drop-in
+for the unit. *Verified in a Proxmox VM by §7-S1 (2026-12-22):
 every setting above except restart pacing, `RuntimeMaxSec=` and the job
 timers, which a real runner tests (§7-S3). Whether `Delegate=yes` is needed
 was not tested.*
