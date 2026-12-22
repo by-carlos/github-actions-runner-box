@@ -20,15 +20,12 @@ LIB = REPO / "install" / "lib"
 INSTALL = REPO / "install" / "install.sh"
 SAMPLE = REPO / "tests" / "box.env.sample"
 
+# Built steps are tested in test_installer.py; a stage that builds one of the
+# stubs below moves its name up.
+BUILT_STEPS = {"preflight", "packages", "users", "runner", "controller", "units"}
 STEP_FUNCTIONS = {
-    "preflight": ["step_preflight"],
-    "packages": ["step_packages"],
-    "users": ["step_users"],
-    "runner": ["step_runner"],
-    "controller": ["step_controller"],
     "hardening": ["step_hardening"],
     "node_exporter": ["step_node_exporter"],
-    "units": ["step_units"],
     "upgrade": ["step_upgrade_begin", "step_upgrade_finish", "step_upgrade_abort"],
 }
 STUB_STEPS = [
@@ -40,8 +37,8 @@ STUB_STEPS = [
 
 
 def test_every_step_file_is_listed():
-    on_disk = {path.stem for path in LIB.glob("*.sh")} - {"config"}
-    assert on_disk == set(STEP_FUNCTIONS)
+    on_disk = {path.stem for path in LIB.glob("*.sh")} - {"config", "common"}
+    assert on_disk == set(STEP_FUNCTIONS) | BUILT_STEPS
 
 
 @pytest.mark.parametrize(("step", "function", "dry_run"), STUB_STEPS)
@@ -109,12 +106,12 @@ def run_install(*args: str) -> subprocess.CompletedProcess[str]:
 
 
 def test_installer_dry_run_skips_every_stub_step():
+    # On this machine as it is, which need not pass preflight.
     proc = run_install("--config", str(SAMPLE), "--dry-run")
     assert proc.returncode == 0, proc.stderr
-    logged = [line for line in proc.stdout.splitlines() if line.startswith("[step]")]
-    order = ["preflight", "packages", "users", "runner", "controller", "hardening",
-             "node_exporter", "units"]  # fmt: skip
-    assert logged == [f"[step] {step} skipped (not implemented)" for step in order]
+    skipped = [line.split()[1] for line in proc.stdout.splitlines() if "[step]" in line
+               and line.endswith("skipped (not implemented)")]  # fmt: skip
+    assert skipped == [step for step in STEP_FUNCTIONS if step != "upgrade"]
     assert proc.stdout.endswith("install.sh: done (dry run, nothing changed)\n")
 
 
