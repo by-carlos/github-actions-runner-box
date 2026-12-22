@@ -38,7 +38,7 @@ protocol, finish protocol).
 | S21 Operations guide, install guide, agent runbook | done | yes | 2026-12-23 | Operations guide, install guide, AGENTS.md and changelog written; anchor test added; check passes (1158 tests) |
 | S22 Release automation | done | yes | 2026-12-23 | Deterministic tarball builder, release and runner-bump workflows, Dependabot; bump workflow tried on GitHub, release workflow not run (needs a tag) |
 | S23 Live verification on a fresh test VM | done | yes | 2026-12-23 | Fresh VM passed root doctor before and after a reboot, private job ran, public job refused, three drills done; six defects fixed; silence alert not confirmed by the operator yet |
-| S24 Release v0.1.0 and teardown | doing | — | — | — |
+| S24 Release v0.1.0 and teardown | doing | yes | 2026-12-23 | v0.1.0 released from the verified commit, checksum equal; test VMs, test repos, App and key deleted; owner's account name accepted in history; silence alert never confirmed |
 | S25 Carry decisions out of `.plan/` | todo | — | — | — |
 | SF Plan review | todo | — | — | — |
 
@@ -2719,6 +2719,9 @@ request links in `.plan/`, one CI line in this ledger and one merge message.
   `ls` says there is no such directory.
 - Left in place: the CI segment and `rp_filter` (D-27), and the downloaded
   Ubuntu image in the provisioner's cache on the hypervisor.
+
+Actuals: 2026-12-22T20:30:21.952Z → 2026-12-22T21:21:47.511Z · 51 min · tokens in=110 out=36240 cache_read=6606705 cache_write=193319 · subagents=0
+Artifacts check: undeclared
 
 #### Parked
 
