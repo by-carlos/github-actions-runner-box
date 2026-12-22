@@ -1,4 +1,4 @@
-Generated from PLAN.md @ 79519de6b81f — do not edit
+Generated from PLAN.md @ bb6f81a28027 — do not edit
 # Runner box — plan brief
 
 > One page to check this plan against what you expect. Feedback goes in chat

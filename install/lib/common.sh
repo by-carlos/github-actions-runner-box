@@ -195,10 +195,11 @@ _config_bad() {
 
 # slot_runtime_max: the outer time limit of a slot, in seconds, from the
 # configured timeouts. run-slot reads the timeouts, so it also judges them: it
-# prints a config error and fails on a bad one.
+# prints a config error and fails on a bad one. It is found from this file, not
+# from HERE: the provisioners source this file too, from their own folders.
 slot_runtime_max() {
 	IDLE_TIMEOUT=$(config_get IDLE_TIMEOUT) JOB_TIMEOUT_HOURS=$(config_get JOB_TIMEOUT_HOURS) \
-		bash "$HERE/libexec/run-slot" --print-runtime-max
+		bash "$(dirname "${BASH_SOURCE[0]}")/../libexec/run-slot" --print-runtime-max
 }
 
 # config_check: the values the installer itself relies on. Prints every

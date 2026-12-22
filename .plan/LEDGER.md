@@ -1517,16 +1517,16 @@ run-slot: slot 1: job build___test of example-owner/example-api started
 <3>run-slot: slot 1: job build___test of example-owner/example-api reached the limit of 3 s: stopping it
 [untrusted job=build___test repo=example-owner/example-api log=runner.log] 2026-12-22 02:04:29Z: Running job: build & test
 ```
-- **Check entry point**, exit 0, after merging the plan branch in (only S17's
-  block record had landed):
+- **Check entry point** (`tools/check.py`), exit 0, after merging in S17's code:
+  all 5 checks passed, 854 tests, shellcheck 27 files, ruff 52 files.
+- **Full test suite after merging in S16** (plain pytest; the entry point with
+  shellcheck and ruff ran in CI on the pull request's head):
 ```
-== shellcheck (27 files): ok
-== ruff check: ok - All checks passed!
-== ruff format --check: ok - 49 files already formatted
-== pytest: ok - 786 passed in 98.29s (0:01:38)
-== installer dry run: ok -   preflight: 6 problem(s); a real run would stop here with exit code 3
-check: all 5 checks passed
+920 passed in 124.91s (0:02:04)
 ```
+  The first run after that merge failed 45 of S16's tests: `provision.sh`
+  sources `common.sh` too, and `config_check` looked for `run-slot` in the
+  provisioner's folder. `slot_runtime_max` now finds it from `common.sh`'s place.
 
 #### As built
 
@@ -1557,13 +1557,13 @@ check: all 5 checks passed
   longest is 20 s); `RuntimeMaxSec=`; the runner under this unit.
 - The unit file was not run through `systemd-analyze verify`: this session's
   permission mode refused it.
-- `tools/check.py --estate-patterns` over the tracked files reports 4 matches
-  that were on the plan branch before this stage: `.plan/LEDGER.md` line 674 (S5's
-  notes) and `.plan/RUN-REVIEW.md` lines 9, 11 and 29. None is in this
+- `tools/check.py --estate-patterns` over the tracked files reports 3 matches,
+  none from this stage: `.plan/LEDGER.md` line 674 (S5's notes),
+  `.plan/RUN-REVIEW.md` line 9 and `.plan/BLOCKED.md` line 11. None is in this
   stage's files. S24's scan will hit them. The commit scan's only hit on this
   branch is the author identity (S1's parked question).
 
-Actuals: 2026-12-22T03:23:33.501Z → 2026-12-22T03:40:03.595Z · 17 min · tokens in=30 out=82476 cache_read=3699194 cache_write=301334 · subagents=0
+Actuals: 2026-12-22T03:23:33.501Z → 2026-12-22T03:56:35.279Z · 33 min · tokens in=67 out=106070 cache_read=9403564 cache_write=397190 · subagents=0
 Artifacts check: outside: docs/design.md, install/lib/common.sh, install/lib/packages.sh, install/lib/units.sh, tests/test_installer.py, tests/test_stubs.py
 (Both lines by hand, the second from `git show --stat`: the unattended session could
 not enter the stage worktree, which `finish.py` and `artifacts_check.py` need.)
