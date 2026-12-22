@@ -31,7 +31,7 @@ protocol, finish protocol).
 | S14 Slot units: reset, run, systemd hardening | done | yes | 2026-12-22 | Slot reset with quarantine, run-slot, hardened unit that needs the firewall table, config drop-in; 75 new tests with stand-ins, not run on a real box |
 | S15 Heartbeat, health, status file, deprecation check | done | yes | 2026-12-22 | Heartbeat, health test, status file and daily deprecation check, wired into the daemon; 64 new tests, check passes |
 | S16 Proxmox VM provisioner | done | yes | 2026-12-22 | Proxmox provisioner: VM build, strict rp_filter gate, key streamed over SSH, installer and doctor in one session; 66 tests with mocks, not run on a real host |
-| S17 Controller metrics page and node_exporter option | doing | yes | 2026-12-22 | Metrics page and node_exporter 1.13.1 step; names checked against OpenTelemetry; 979 tests, not run on a real box |
+| S17 Controller metrics page and node_exporter option | doing | yes | 2026-12-22 | Metrics page and node_exporter 1.13.1 step; names checked against OpenTelemetry; 1149 tests, not run on a real box |
 | S18 `doctor` and `status` | doing | yes | 2026-12-22 | Passive and active doctor (root, slot user, slot namespace), 6-hourly root probes, status for the admin user; 164 tests with stubbed probes, not run on a real box |
 | S19 Upgrade, rollback, drain and `runner-upgrade` | done | yes | 2026-12-22 | Upgrade hooks: drain, slot-by-slot restart, surplus slots removed; `runner-upgrade` with automatic switch back; 32 new tests with stand-ins, not run on a real box |
 | S20 README, threat model, CONTRIBUTING, SECURITY | todo | — | — | — |
@@ -2015,7 +2015,7 @@ Artifacts check: match
 
 The `Artifacts check:` line was written by hand from `git diff`: this session could not run `finish.py` inside the worktree (`cd` and the worktree tool were refused), so it did the finish steps with `git -C` and the PR adapter.
 
-Actuals: 2026-12-22T03:20:07.939Z → 2026-12-22T04:53:27.281Z · 93 min · tokens in=254 out=36018 cache_read=9196903 cache_write=186068 · subagents=1
+Actuals: 2026-12-22T03:20:07.939Z → 2026-12-22T05:01:41.522Z · 102 min · tokens in=262 out=37734 cache_read=9784478 cache_write=192354 · subagents=1
 
 ### S18 `doctor` and `status`
 
