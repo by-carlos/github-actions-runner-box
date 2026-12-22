@@ -37,7 +37,7 @@ protocol, finish protocol).
 | S20 README, threat model, CONTRIBUTING, SECURITY | done | yes | 2026-12-23 | README, threat model, CONTRIBUTING, SECURITY written; spikes/ removed; check passes (1149 tests) |
 | S21 Operations guide, install guide, agent runbook | done | yes | 2026-12-23 | Operations guide, install guide, AGENTS.md and changelog written; anchor test added; check passes (1158 tests) |
 | S22 Release automation | done | yes | 2026-12-23 | Deterministic tarball builder, release and runner-bump workflows, Dependabot; bump workflow tried on GitHub, release workflow not run (needs a tag) |
-| S23 Live verification on a fresh test VM | todo | — | — | — |
+| S23 Live verification on a fresh test VM | doing | — | — | — |
 | S24 Release v0.1.0 and teardown | todo | — | — | — |
 | S25 Carry decisions out of `.plan/` | todo | — | — | — |
 | SF Plan review | todo | — | — | — |
@@ -2396,7 +2396,19 @@ Actuals: 2026-12-22T11:53:26.421Z → 2026-12-22T12:06:23.580Z · 13 min · toke
 Artifacts check: match
 
 ### S23 Live verification on a fresh test VM
-_(empty)_
+
+#### Handoff (first session)
+
+- Nothing on the test hypervisor, the router or GitHub has been changed yet.
+- Trial tarball from the plan branch tip `c93ca65`: sha256
+  `1109fb299a2b9ec232ac97355040be2ae3c0a805421cf01bc52720690965fe32`. Not the
+  one for S24: it is rebuilt from the final commit of this stage.
+- Found before the first run: a VM the provisioner builds has no root login, so
+  this stage's own root steps (root `doctor`, the reboot check, the drills)
+  cannot run on it. The operator picks the way in before the VM is built.
+- The hypervisor accepts no key from the workstation, so root there needs the
+  operator to type the password. The workstation's address differs from the one
+  S2 recorded as trusted: read the router's rule before filling `box.env`.
 
 ### S24 Release v0.1.0 and teardown
 _(empty)_
