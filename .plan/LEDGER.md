@@ -2368,7 +2368,7 @@ CI on that pull request read `action_required`, as the docs say.
 
 CI on the stage's PR (URL line removed; actionlint, gitleaks and the fixed-checksum test run inside it):
 ```
-✓ plan-runner-box-s22 CI by-carlos/github-actions-runner-box#33 · 51052069770
+✓ plan-runner-box-s22 CI
 Triggered via pull_request about 5 minutes ago
 
 JOBS
