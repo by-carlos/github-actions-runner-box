@@ -1587,6 +1587,7 @@ check: all 5 checks passed
 == installer dry run: ok -   preflight: 6 problem(s); a real run would stop here with exit code 3
 check: all 5 checks passed
 ```
+  Merged once more after S16 landed, with no conflict: all 5 checks, 881 tests.
 
 #### As built
 
@@ -1606,10 +1607,9 @@ check: all 5 checks passed
 
 #### Findings for later stages
 
-- **S16:** the installer runs `doctor` itself as its last step. A separate
-  `doctor` call over SSH from the provisioning account is refused after the
-  install: use the installer's exit code (4) and output, in one session. If
-  the installer fails after this step, the way back in is the console.
+- **S21, S23:** if the installer fails after this step, the provisioning
+  account cannot come back in over SSH: the way in is the console. S16's
+  provisioner already runs the installer and `doctor` in one root session.
 - **S16, S23:** if the VM's cloud-init data changes later, cloud-init may run
   again as for a new machine and bring back its user's key and sudo rule.
   `AllowUsers` still keeps that account out. From memory, not tested.
