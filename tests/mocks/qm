@@ -1,0 +1,35 @@
+#!/usr/bin/env python3
+"""Mock ``qm`` for the Proxmox provisioner's tests.
+
+Appends each call to $PVE_MOCK_LOG. ``qm start`` makes the per-VLAN bridge that
+Proxmox makes for a tagged network card, under $RB_ROOT, with the
+reverse-path filter value $PVE_MOCK_NEW_RP (default 1). $PVE_MOCK_FAIL is a
+regular expression: a matching call exits 1.
+"""
+
+import os
+import re
+import sys
+from pathlib import Path
+
+args = sys.argv[1:]
+call = "qm " + " ".join(args)
+log = Path(os.environ["PVE_MOCK_LOG"])
+with log.open("a") as handle:
+    handle.write(call + "\n")
+
+if os.environ.get("PVE_MOCK_FAIL") and re.search(os.environ["PVE_MOCK_FAIL"], call):
+    sys.exit(1)
+if args[0] == "start":
+    nic = re.search(r"bridge=(\w+),tag=(\d+)", log.read_text())
+    root = Path(os.environ["RB_ROOT"])
+    if nic:
+        own, port = f"{nic[1]}v{nic[2]}", f"eno1.{nic[2]}"
+        (root / "sys/class/net" / own / "brif" / port).mkdir(parents=True)
+        for name in (own, port):
+            conf = root / "proc/sys/net/ipv4/conf" / name
+            conf.mkdir(parents=True)
+            (conf / "rp_filter").write_text(os.environ.get("PVE_MOCK_NEW_RP", "1") + "\n")
+elif args[0] not in ("create", "disk", "stop"):
+    print(f"mock qm: unexpected call {args}", file=sys.stderr)
+    sys.exit(3)
