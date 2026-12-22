@@ -19,9 +19,10 @@ script have only been tested against stand-ins.
 **Known problems in v0.1.0**, found by a review after the release:
 
 - **If you think the box is compromised, do not follow the key rotation steps
-  in the operations guide.** They put the new App key on that same box. Delete
-  the old key on GitHub, destroy the VM, and give a newly generated key only to
-  the new box.
+  in the operations guide.** They put the new App key on that same box.
+  Generate a new key and keep it off the old box, delete the old key on GitHub,
+  destroy the VM, and give the new key only to the new box. GitHub does not
+  delete an App's only key, so the new one comes first.
 - A suspended or uninstalled GitHub App shows as a GitHub outage, and the
   heartbeat keeps reporting a healthy box that serves nothing.
 - An upgrade that waited for a running job can leave that job's slot
