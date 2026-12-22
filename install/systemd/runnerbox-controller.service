@@ -12,7 +12,11 @@ StartLimitBurst=5
 Type=notify
 NotifyAccess=main
 User=runnerbox
-Group=runnerbox
+# New files get this group, so the admin user can read the status file (design
+# D14). The ledger is behind a 0750 directory, a jit file gets its slot's group
+# from the setgid drop directory.
+Group=runnerbox-admin
+SupplementaryGroups=runnerbox
 ExecStart=/usr/local/bin/runnerbox daemon --config /etc/runnerbox/box.env
 # SIGHUP re-reads the config and the App key (key rotation).
 ExecReload=/bin/kill -HUP $MAINPID

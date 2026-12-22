@@ -1,0 +1,12 @@
+# A router reset or a debugging rule is caught within hours, not at the next
+# install (design D8).
+[Unit]
+Description=Runner box outside-layer probes, every six hours
+
+[Timer]
+OnBootSec=2min
+OnCalendar=*-*-* 00/6:00:00
+RandomizedDelaySec=15min
+
+[Install]
+WantedBy=timers.target
