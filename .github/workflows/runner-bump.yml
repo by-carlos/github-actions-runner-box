@@ -1,0 +1,118 @@
+# Runner bump (design D5): when actions/runner has a newer release than
+# install/runner.pin, open a pull request with its version and SHA-256.
+# Dependabot does not track tarballs. This workflow never merges.
+#
+# It needs the repository setting "Allow GitHub Actions to create and approve
+# pull requests". CI on a pull request opened with the workflow's own token
+# waits for someone with write access to press "Approve workflows to run".
+#
+# One pull request per runner version: closing it unmerged skips that version.
+# A run by hand proposes the change against the branch it is run on.
+name: Runner bump
+
+on:
+  schedule:
+    - cron: "23 6 * * 1" # Mondays, 06:23 UTC
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: runner-bump
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    name: bump
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write # push the bump branch
+      pull-requests: write # open the pull request
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PIN: install/runner.pin
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Compare the pin with the latest release
+        id: check
+        run: |
+          set -euo pipefail
+          pinned=$(sed -n 's/^VERSION=//p' "$PIN")
+          latest=$(gh api repos/actions/runner/releases/latest --jq .tag_name)
+          latest=${latest#v}
+          [[ $latest =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+            echo "::error::unexpected runner version: $latest"
+            exit 1
+          }
+          echo "pinned $pinned, latest $latest"
+          newest=$(printf '%s\n' "$pinned" "$latest" | sort -V | tail -n 1)
+          if [[ $newest == "$pinned" ]]; then
+            echo "The pin is current."
+            exit 0
+          fi
+          seen=$(gh pr list --repo "$GITHUB_REPOSITORY" --state all \
+            --head "runner-bump-$latest" --base "$GITHUB_REF_NAME" --json number --jq length)
+          if [[ $seen != 0 ]]; then
+            echo "A pull request for $latest already exists or was closed."
+            exit 0
+          fi
+          echo "pinned=$pinned" >>"$GITHUB_OUTPUT"
+          echo "latest=$latest" >>"$GITHUB_OUTPUT"
+
+      # The checksum is computed from the download and must equal the digest
+      # GitHub recorded when the asset was uploaded.
+      - name: Download the runner and check its digest
+        id: runner
+        if: steps.check.outputs.latest != ''
+        env:
+          LATEST: ${{ steps.check.outputs.latest }}
+        run: |
+          set -euo pipefail
+          name=actions-runner-linux-x64-$LATEST.tar.gz
+          curl -fsSL --proto '=https' --retry 3 -o "$RUNNER_TEMP/$name" \
+            "https://github.com/actions/runner/releases/download/v$LATEST/$name"
+          sha256=$(sha256sum "$RUNNER_TEMP/$name" | cut -d ' ' -f 1)
+          recorded=$(gh api "repos/actions/runner/releases/tags/v$LATEST" |
+            jq -r --arg name "$name" '.assets[] | select(.name == $name) | .digest')
+          [[ $recorded == "sha256:$sha256" ]] || {
+            echo "::error::$name has SHA-256 $sha256, GitHub recorded $recorded"
+            exit 1
+          }
+          echo "sha256=$sha256" >>"$GITHUB_OUTPUT"
+
+      # The commit goes through the API, so no git credential is ever stored.
+      - name: Open the pull request
+        if: steps.runner.outputs.sha256 != ''
+        env:
+          PINNED: ${{ steps.check.outputs.pinned }}
+          LATEST: ${{ steps.check.outputs.latest }}
+          SHA256: ${{ steps.runner.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          branch=runner-bump-$LATEST
+          title="Bump the runner to $LATEST"
+          api=repos/$GITHUB_REPOSITORY
+          # Left by a run that failed before it opened the pull request.
+          if gh api --silent "$api/git/ref/heads/$branch" 2>/dev/null; then
+            gh api --silent -X DELETE "$api/git/refs/heads/$branch"
+          fi
+          gh api --silent "$api/git/refs" -f ref="refs/heads/$branch" -f sha="$GITHUB_SHA"
+          gh api --silent -X PUT "$api/contents/$PIN" -f branch="$branch" -f message="$title" \
+            -f sha="$(git rev-parse "HEAD:$PIN")" \
+            -f content="$(printf 'VERSION=%s\nSHA256=%s\n' "$LATEST" "$SHA256" | base64 -w 0)"
+          cat >"$RUNNER_TEMP/body.md" <<EOF
+          Bumps the pinned GitHub Actions runner from $PINNED to $LATEST.
+
+          The SHA-256 was computed from the downloaded tarball and matches the digest GitHub recorded for the asset.
+
+          Release notes: https://github.com/actions/runner/releases/tag/v$LATEST
+
+          CI starts after someone with write access presses "Approve workflows to run". Closing this pull request unmerged skips $LATEST.
+          EOF
+          gh pr create --repo "$GITHUB_REPOSITORY" --base "$GITHUB_REF_NAME" --head "$branch" \
+            --title "$title" --body-file "$RUNNER_TEMP/body.md"

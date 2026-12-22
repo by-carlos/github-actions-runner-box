@@ -1,0 +1,59 @@
+# Release (design D17): a version tag builds the tarball from the tagged commit
+# and attaches it, with its SHA-256, to a GitHub release. Nothing else changes.
+#
+# The build is deterministic (tools/dist.py), so the attached file is the one
+# that was verified before the tag. The job fails if the tag's version has no
+# section in CHANGELOG.md; that section becomes the release notes.
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # create the release
+    steps:
+      - name: Check out the tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build the tarball, twice
+        run: |
+          set -euo pipefail
+          version=${GITHUB_REF_NAME#v}
+          /usr/bin/python3 tools/dist.py --version "$version" --out "$RUNNER_TEMP/dist"
+          /usr/bin/python3 tools/dist.py --version "$version" --out "$RUNNER_TEMP/again"
+          diff -r "$RUNNER_TEMP/dist" "$RUNNER_TEMP/again"
+
+      - name: Take the notes from the changelog
+        run: |
+          set -euo pipefail
+          awk -v heading="## [${GITHUB_REF_NAME#v}]" '
+            /^## / { found = (index($0, heading) == 1); next }
+            found
+          ' CHANGELOG.md >"$RUNNER_TEMP/notes.md"
+          grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md" || {
+            echo "::error::CHANGELOG.md has no section for $GITHUB_REF_NAME"
+            exit 1
+          }
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md" \
+            "$RUNNER_TEMP"/dist/*

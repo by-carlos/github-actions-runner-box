@@ -1,0 +1,817 @@
+"""The installer against a staged root, without root (plan stage S11).
+
+Every test runs the real ``install.sh`` from a copy of ``install/`` and
+``controller/`` whose runner pin names a tiny fixture tarball. ``RB_ROOT``
+points the box paths at a staged root, and ``tests/mocks/box-command`` stands
+in for the system commands. The real run is the live verification's.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import os
+import re
+import shutil
+import stat
+import subprocess
+import tarfile
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[1]
+MOCK = REPO / "tests" / "mocks" / "box-command"
+MOCKED = [
+    "apparmor_parser", "apt-get", "chown", "curl", "df", "dpkg-query", "findmnt", "gpasswd",
+    "gpg", "groupadd", "id", "nft", "sshd", "stat", "sudo", "sysctl", "systemctl",
+    "systemd-detect-virt", "systemd-tmpfiles", "uname", "useradd", "userdel", "usermod",
+    "xfs_quota",
+]  # fmt: skip
+STEPS = [
+    "preflight", "packages", "users", "runner", "controller", "hardening", "node_exporter", "units",
+]  # fmt: skip
+VERSION = "2.300.0"
+STAGED_KEY = "/run/runnerbox-staged/app.pem"
+INSTALLED_KEY = "/etc/runnerbox/app-key.pem"
+KEY_BODY = "x" * 48  # nothing a secret scanner could take for a key
+ADMIN_KEYS = "# the admin's laptop\nssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEZpeHR1cmU admin@example\n"
+
+# Test values for the example's placeholders; the example itself is never edited.
+VALUES = {
+    "GITHUB_APP_ID": "123456",
+    "GITHUB_APP_KEY_FILE": STAGED_KEY,
+    "GITHUB_OWNER": "example-owner",
+    "REPO_ALLOWLIST": "example-api",
+    "RUNNER_LABELS": "linux,x64",
+    "SLOTS": "2",
+    "SLOTS_MAX": "4",
+    "MAX_SLOTS_PER_REPO": "1",
+    "SLOT_MEMORY_MAX": "2G",
+    "SLOT_DISK_GB": "15",
+    "SLOT_DISK_SHARED": "no",
+    "SLOT_FS_MIN_FREE_PERCENT": "10",
+    "SLOT_FS_MIN_FREE_INODES_PERCENT": "10",
+    "JOB_TIMEOUT_HOURS": "6",
+    "IDLE_TIMEOUT": "5min",
+    "POLL_INTERVAL": "30",
+    "DRAIN_WAIT_MINUTES": "30",
+    "QUEUE_ALERT_MINUTES": "15",
+    "QUARANTINE_ALERT_MINUTES": "60",
+    "DNS_RESOLVER": "192.0.2.53",
+    "ROUTER_WAN_IP": "198.51.100.1",
+    "TRUSTED_SSH_CIDR": "192.0.2.0/24",
+    "PROBE_TRUSTED_TARGET": "192.0.2.20:443",
+    "ADMIN_USER": "boxadmin",
+    "ADMIN_SSH_KEYS_FILE": "/run/runnerbox-staged/admin-keys.pub",
+    "HEARTBEAT_URL": "https://hc.example.invalid/ping/test",
+    "METRICS_LISTEN": "",
+    "NODE_EXPORTER": "no",
+}
+TRACE_HOOKS = """
+step_upgrade_begin() { echo "hook begin" >>"$MOCK_STATE/log"; return 10; }
+step_upgrade_finish() { echo "hook finish" >>"$MOCK_STATE/log"; return 10; }
+step_upgrade_abort() { echo "hook abort" >>"$MOCK_STATE/log"; return 10; }
+"""
+
+
+def pem(body: str = KEY_BODY) -> str:
+    """A key-shaped file, put together here so no key block sits in the repository."""
+    dashes = "-" * 5
+    return "\n".join(
+        [f"{dashes}BEGIN RSA PRIVATE KEY{dashes}", body, f"{dashes}END RSA PRIVATE KEY{dashes}", ""]
+    )
+
+
+class Box:
+    """A staged root, the mock commands and a test-only copy of the release."""
+
+    def __init__(self, tmp: Path):
+        self.root = tmp / "root"
+        self.state = tmp / "state"
+        self.release = tmp / "release"
+        self.bin = tmp / "bin"
+        self.config = tmp / "box.env"
+        self.values = dict(VALUES)
+        self.env: dict[str, str] = {}
+
+        self.bin.mkdir()
+        for name in MOCKED:
+            shutil.copyfile(MOCK, self.bin / name)
+            (self.bin / name).chmod(0o755)
+        (self.state / "downloads").mkdir(parents=True)
+        for name in ("log", "owners", "packages", "enabled", "quota"):
+            (self.state / name).touch()
+        (self.state / "downloads" / "gpg").write_text("a key\n")
+
+        ignore = shutil.ignore_patterns("__pycache__")
+        shutil.copytree(REPO / "install", self.release / "install", ignore=ignore)
+        shutil.copytree(REPO / "controller", self.release / "controller", ignore=ignore)
+        self.pin("install/runner.pin", VERSION)
+        self.doctor(0)  # the real one is test_doctor.py's
+
+        self.write("/etc/os-release", 'NAME="Ubuntu"\nVERSION_ID="24.04"\nID=ubuntu\n')
+        self.write("/etc/passwd", "root:x:0:0:root:/root:/bin/bash\n")
+        self.write("/etc/group", "root:x:0:\nsudo:x:27:\nsystemd-journal:x:101:\n")
+        self.write("/proc/sys/user/max_user_namespaces", "31000\n")
+        for name in ("uid_map", "gid_map"):
+            self.write(f"/proc/self/{name}", "         0          0 4294967295\n")
+        self.path("/run/systemd/system").mkdir(parents=True)
+        self.write(STAGED_KEY, pem())
+        self.write(VALUES["ADMIN_SSH_KEYS_FILE"], ADMIN_KEYS)
+
+    def path(self, name: str) -> Path:
+        return self.root / name.lstrip("/")
+
+    def write(self, name: str, text: str) -> Path:
+        path = self.path(name)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        return path
+
+    def read(self, name: str) -> str:
+        return self.path(name).read_text()
+
+    def tarball(self, version: str) -> str:
+        """Make the fixture tarball of a runner version; return its SHA-256."""
+        data = io.BytesIO()
+        with tarfile.open(fileobj=data, mode="w:gz") as tar:
+            for name, mode in (("run.sh", 0o775), ("bin/Runner.Listener", 0o664)):
+                body = f"{name} {version}\n".encode()
+                info = tarfile.TarInfo(name)
+                info.size, info.mode = len(body), mode
+                tar.addfile(info, io.BytesIO(body))
+        name = f"actions-runner-linux-x64-{version}.tar.gz"
+        (self.state / "downloads" / name).write_bytes(data.getvalue())
+        return hashlib.sha256(data.getvalue()).hexdigest()
+
+    def pin(self, where: str, version: str) -> str:
+        """Write a pin: a release path, or a box path when it starts with /."""
+        text = f"VERSION={version}\nSHA256={self.tarball(version)}\n"
+        path = self.path(where) if where.startswith("/") else self.release / where
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        return text
+
+    def doctor(self, code: int) -> None:
+        module = self.release / "controller" / "runnerbox" / "cmd_doctor.py"
+        module.write_text(f"def main(argv):\n    print('doctor ran')\n    return {code}\n")
+
+    def write_config(self) -> None:
+        def fill(match: re.Match[str]) -> str:
+            return f"{match[1]}={self.values[match[1]]}"
+
+        example = (REPO / "install" / "box.env.example").read_text()
+        text = re.sub(r"^([A-Z_]+)=\[placeholder:.*\]$", fill, example, flags=re.M)
+        self.config.write_text(text)
+
+    def install(self, *args: str, **env: str) -> subprocess.CompletedProcess[str]:
+        self.write_config()
+        (self.state / "log").write_text("")
+        return subprocess.run(
+            ["bash", str(self.release / "install/install.sh"), "--config", str(self.config), *args],
+            capture_output=True,
+            text=True,
+            check=False,
+            env={
+                "PATH": f"{self.bin}:/usr/sbin:/usr/bin:/sbin:/bin",
+                "RB_ROOT": str(self.root),
+                "MOCK_STATE": str(self.state),
+                **self.env,
+                **env,
+            },
+        )
+
+    @property
+    def log(self) -> list[str]:
+        return (self.state / "log").read_text().splitlines()
+
+    def mode(self, name: str) -> str:
+        """Mode and owner as the mocks recorded them, for example "400 a:b"."""
+        path = self.path(name)
+        info = path.stat()
+        owners = dict(line.split() for line in (self.state / "owners").read_text().splitlines())
+        owner = owners.get(f"{info.st_dev}:{info.st_ino}", "root:root")
+        return f"{stat.S_IMODE(info.st_mode):o} {owner}"
+
+    def account(self, name: str) -> list[str]:
+        entries = [line.split(":") for line in self.read("/etc/passwd").splitlines()]
+        return next(entry for entry in entries if entry[0] == name)
+
+    def members(self, group: str) -> list[str]:
+        entries = [line.split(":") for line in self.read("/etc/group").splitlines()]
+        return next(entry for entry in entries if entry[0] == group)[3].split(",")
+
+    def snapshot(self) -> dict[str, tuple[int, bytes]]:
+        found = {}
+        for path in sorted(self.root.rglob("*")):
+            info = path.lstat()
+            if path.is_symlink():
+                data = os.readlink(path).encode()
+            else:
+                data = path.read_bytes() if path.is_file() else b""
+            found[str(path.relative_to(self.root))] = (info.st_mode, data)
+        return found
+
+
+@pytest.fixture
+def box(tmp_path: Path) -> Box:
+    return Box(tmp_path)
+
+
+def step_lines(proc: subprocess.CompletedProcess[str]) -> list[str]:
+    lines = (proc.stdout + proc.stderr).splitlines()
+    return [line.removeprefix("[step] ") for line in lines if line.startswith("[step]")]
+
+
+# --- Dry run, fresh install, re-run -------------------------------------------
+
+
+def test_dry_run_prints_every_step_and_changes_nothing(box):
+    before = box.snapshot()
+    proc = box.install("--dry-run")
+    print(proc.stdout, proc.stderr)
+    assert proc.returncode == 0, proc.stderr
+    assert step_lines(proc) == [
+        "preflight ok",
+        "packages planned",
+        "users planned",
+        "runner planned",
+        "controller planned",
+        "hardening planned",
+        "node_exporter ok",
+        "units planned",
+    ]
+    assert box.snapshot() == before
+    assert box.log == []
+    assert proc.stdout.endswith("install.sh: done (dry run, nothing changed)\n")
+
+
+def test_dry_run_reports_preflight_problems_and_goes_on(box):
+    proc = box.install("--dry-run", MOCK_UID="1000")
+    assert proc.returncode == 0
+    assert "a real run would stop here with exit code 3" in proc.stderr
+    assert [line.split()[0] for line in step_lines(proc)] == STEPS
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can read every file")
+def test_dry_run_without_root_passes_an_unreadable_file(box):
+    # Ubuntu's /etc/at.deny is root:daemon 0640.
+    box.write("/etc/at.deny", "daemon\n").chmod(0)
+    proc = box.install("--dry-run", MOCK_UID="1000")
+    assert proc.returncode == 0, proc.stderr
+    assert "would check /etc/at.deny for rbslot1" in proc.stdout
+
+
+def test_fresh_install_exits_0(box):
+    box.doctor(0)
+    proc = box.install()
+    assert proc.returncode == 0, proc.stderr
+    assert step_lines(proc) == [
+        "preflight ok",
+        "packages changed",
+        "users changed",
+        "runner changed",
+        "controller changed",
+        "hardening changed",
+        "node_exporter ok",
+        "units changed",
+    ]
+    assert "doctor ran" in proc.stdout
+    assert proc.stdout.endswith("install.sh: done\n")
+    assert box.mode("/etc/runnerbox") == "750 root:runnerbox"
+    assert box.mode("/etc/runnerbox/box.env") == "640 root:runnerbox"
+    assert box.mode("/var/lib/runnerbox") == "750 runnerbox:runnerbox"
+    assert box.mode("/usr/local/bin/runnerbox") == "755 root:root"
+    for script in ("reset-slot", "run-slot"):
+        assert box.mode(f"/opt/runnerbox/libexec/{script}") == "755 root:root"
+
+
+def test_second_run_changes_no_file(box):
+    assert box.install().returncode == 0
+    before = box.snapshot()
+    proc = box.install()
+    assert proc.returncode == 0, proc.stderr
+    assert box.snapshot() == before
+    assert step_lines(proc) == [
+        "preflight ok",
+        "upgrade_begin changed",
+        "packages ok",
+        "users ok",
+        "runner ok",
+        "controller ok",
+        "hardening ok",
+        "node_exporter ok",
+        "upgrade_finish changed",
+        "units changed",  # the units are restarted
+    ]
+    assert box.log == [
+        "systemctl try-restart runnerbox-controller.service",
+        "systemctl restart runnerbox-controller.service runnerbox-nft.service"
+        " runnerbox-probe.timer",
+        "systemctl restart runnerbox-slot@1.service",
+        "systemctl restart runnerbox-slot@2.service",
+    ]
+
+
+# --- Exit codes ---------------------------------------------------------------
+
+
+def test_a_doctor_that_did_not_run_is_not_a_pass(box):
+    box.doctor(20)  # the command's "not implemented"
+    proc = box.install()
+    assert proc.returncode == 4
+    assert "not proven sound" in proc.stderr
+
+
+@pytest.mark.parametrize(
+    ("fails", "step"),
+    [
+        (r"^apt-get .* install docker-ce", "packages"),
+        (r"^useradd .* rbslot1$", "users"),
+        (r"^curl .*actions-runner", "runner"),
+        (r"^systemd-tmpfiles ", "controller"),
+        (r"^systemctl start ", "units"),
+    ],
+)
+def test_exit_1_names_the_failed_step(box, fails, step):
+    # The mock fails with 10, which must not read as the contract's "changed".
+    proc = box.install(MOCK_FAIL=fails)
+    assert proc.returncode == 1
+    assert step_lines(proc)[-1] == f"{step} fail (exit 1)"
+    assert "failed: " in proc.stderr
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("SLOTS", "two"),
+        ("SLOTS", "5"),  # above SLOTS_MAX
+        ("SLOT_DISK_SHARED", "maybe"),
+        ("HEARTBEAT_URL", ""),
+        ("SLOT_MEMORY_MAX", "2GB"),  # systemd would ignore it and leave no cap
+        ("SLOT_MEMORY_MAX", "infinity"),
+        ("IDLE_TIMEOUT", "5minutes"),
+        ("JOB_TIMEOUT_HOURS", "0"),
+        ("ADMIN_USER", "root"),
+        ("ADMIN_USER", "rbslot1"),
+        ("GITHUB_APP_KEY_FILE", "app.pem"),
+        ("PROBE_TRUSTED_TARGET", ""),
+        ("PROBE_TRUSTED_TARGET", "192.0.2.20"),
+        ("PROBE_TRUSTED_TARGET", "nas.example:443"),
+        ("PROBE_TRUSTED_TARGET", "192.0.2.20:70000"),
+    ],
+)
+def test_exit_2_names_the_bad_config_key(box, key, value):
+    before = box.snapshot()
+    box.values[key] = value
+    proc = box.install()
+    assert proc.returncode == 2
+    assert f"config error: {key}: " in proc.stderr
+    assert box.snapshot() == before
+
+
+def overwrite(name: str, text: str):
+    return lambda box: box.write(name, text)
+
+
+def remove(name: str):
+    return lambda box: (
+        box.path(name).rmdir() if box.path(name).is_dir() else box.path(name).unlink()
+    )
+
+
+PREFLIGHT = {
+    "root": ({"MOCK_UID": "1000"}, None, "run the installer as root"),
+    "os": ({}, overwrite("/etc/os-release", "ID=debian\nVERSION_ID=13\n"), "use an Ubuntu 24.04"),
+    "systemd": ({}, remove("/run/systemd/system"), "booted with systemd"),
+    "userns": ({}, overwrite("/proc/sys/user/max_user_namespaces", "0\n"), "max_user_namespaces"),
+    "container": ({"MOCK_CONTAINER": "lxc"}, None, "ACCEPT_SHARED_HOST_KERNEL=yes"),
+    "ids": ({}, overwrite("/proc/self/uid_map", "0 100000 65536\n"), "widen the idmap"),
+    "disk": ({"MOCK_DISK_FREE": "100"}, None, "free at least"),
+    "slot-fs-missing": ({"MOCK_SLOT_FS": "none"}, None, "SLOT_DISK_SHARED=yes"),
+    "slot-fs-no-quota": ({"MOCK_SLOT_FS": "xfs rw"}, None, "SLOT_DISK_SHARED=yes"),
+    "ipv6": (
+        {},
+        overwrite("/proc/net/if_inet6", f"2001{'0' * 28} 02 40 00 80 eth0\n"),
+        "turn IPv6 off",
+    ),
+    "key-missing": ({}, remove(STAGED_KEY), "put the key at"),
+    "admin-keys": ({}, overwrite(VALUES["ADMIN_SSH_KEYS_FILE"], "# none\n"), "public keys there"),
+}
+
+
+@pytest.mark.parametrize("case", PREFLIGHT)
+def test_exit_3_names_the_fix_and_changes_nothing(box, case):
+    env, change, fix = PREFLIGHT[case]
+    if change:
+        change(box)
+    before = box.snapshot()
+    proc = box.install(**env)
+    assert proc.returncode == 3
+    assert re.search(rf"^  +fix: .*{re.escape(fix)}", proc.stderr, re.M), proc.stderr
+    assert step_lines(proc) == ["preflight fail (exit 3)"]
+    assert box.snapshot() == before
+    assert box.log == []
+
+
+def test_link_local_ipv6_and_loopback_pass_preflight(box):
+    zeros = "0" * 28
+    box.write("/proc/net/if_inet6", f"fe80{zeros} 02 40 20 80 eth0\n0000{zeros} 01 80 10 80 lo\n")
+    assert box.install().returncode == 0
+
+
+def test_overrides_are_accepted(box):
+    box.values["SLOT_DISK_SHARED"] = "yes"
+    proc = box.install(
+        MOCK_CONTAINER="lxc", ACCEPT_SHARED_HOST_KERNEL="yes", MOCK_SLOT_FS="ext4 rw"
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "unsupported" in proc.stderr
+    assert "slot 1 has no disk cap" in proc.stderr
+
+
+def test_exit_4_when_doctor_fails(box):
+    box.doctor(1)
+    proc = box.install()
+    assert proc.returncode == 4
+    assert "doctor failed (exit 1)" in proc.stderr
+    assert step_lines(proc)[-1] == "units fail (exit 4)"
+
+
+# --- Upgrade hooks ------------------------------------------------------------
+
+
+def trace(box: Box) -> list[str]:
+    """The upgrade hooks the last run called, in order."""
+    return [line for line in box.log if line.startswith("hook ")]
+
+
+def installed_box(box: Box) -> Box:
+    assert box.install().returncode == 0
+    (box.release / "install/lib/upgrade.sh").write_text(TRACE_HOOKS)
+    # A changed release: one unit file and one package file differ.
+    with (box.release / "install/systemd/runnerbox-controller.service").open("a") as unit:
+        unit.write("# next release\n")
+    with (box.release / "controller/runnerbox/__init__.py").open("a") as module:
+        module.write("# next release\n")
+    return box
+
+
+def test_fresh_box_calls_no_hook(box):
+    (box.release / "install/lib/upgrade.sh").write_text(TRACE_HOOKS)
+    proc = box.install()
+    assert proc.returncode == 0, proc.stderr
+    assert trace(box) == []
+    assert "upgrade" not in proc.stdout
+
+
+def test_upgrade_calls_begin_replace_finish(box):
+    installed_box(box)
+    proc = box.install()
+    print("\n".join(box.log))
+    assert proc.returncode == 0, proc.stderr
+    assert box.log[0] == "hook begin"
+    assert trace(box) == ["hook begin", "hook finish"]
+    replaced = [
+        i for i, line in enumerate(box.log) if line.startswith("chown ") and "/etc/systemd/" in line
+    ]
+    assert replaced and 0 < replaced[0] < box.log.index("hook finish")
+    assert box.log.index("systemctl daemon-reload") < box.log.index("hook finish")
+    # The package was replaced between begin and finish too.
+    names = [line.split()[0] for line in step_lines(proc)]
+    assert names.index("upgrade_begin") < names.index("controller") < names.index("upgrade_finish")
+    assert "# next release" in box.read("/opt/runnerbox/controller/runnerbox/__init__.py")
+
+
+def test_failure_midway_calls_abort(box):
+    installed_box(box)
+    proc = box.install(MOCK_FAIL="^systemctl daemon-reload")
+    print("\n".join(box.log))
+    assert proc.returncode == 1
+    assert trace(box) == ["hook begin", "hook abort"]
+    assert box.log[-1] == "hook abort"
+    assert "units fail (exit 1)" in step_lines(proc)
+    assert "upgrade_abort changed" in step_lines(proc)
+
+
+@pytest.mark.parametrize("hook", ["begin", "finish"])
+def test_failing_hook_calls_abort(box, hook):
+    installed_box(box)
+    tail = f'hook {hook}" >>"$MOCK_STATE/log"; return '
+    assert tail + "10" in TRACE_HOOKS
+    failing = TRACE_HOOKS.replace(tail + "10", tail + "1")
+    (box.release / "install/lib/upgrade.sh").write_text(failing)
+    assert box.install().returncode == 1
+    assert trace(box)[-1] == "hook abort"
+
+
+def test_signal_midway_calls_abort(box):
+    installed_box(box)
+    # The step signals the installer itself, as a service manager would.
+    with (box.release / "install/lib/hardening.sh").open("a") as step:
+        step.write('step_hardening() { kill -TERM "$$"; return 0; }\n')
+    assert box.install().returncode == 143
+    assert trace(box) == ["hook begin", "hook abort"]
+
+
+def test_doctor_failure_after_finish_does_not_abort(box):
+    installed_box(box)
+    box.doctor(1)
+    assert box.install().returncode == 4
+    assert trace(box) == ["hook begin", "hook finish"]
+
+
+def test_preflight_failure_on_an_installed_box_calls_no_hook(box):
+    installed_box(box)
+    assert box.install(MOCK_UID="1000").returncode == 3
+    assert trace(box) == []
+
+
+def test_stub_hooks_restart_the_slots_plainly_and_say_so(box):
+    (box.release / "install/systemd/runnerbox-slot@.service").write_text("[Service]\n[Install]\n")
+    stubs = "\n".join(f"step_upgrade_{hook}() {{ return 20; }}" for hook in ("begin", "finish"))
+    (box.release / "install/lib/upgrade.sh").write_text(stubs + "\n")
+    assert box.install().returncode == 0
+    proc = box.install()
+    assert proc.returncode == 0, proc.stderr
+    assert "restarting the slots plainly" in proc.stdout
+    assert (
+        box.log[-1] == "systemctl restart runnerbox-slot@1.service runnerbox-slot@2.service"
+    )  # fmt: skip
+
+
+# --- Units --------------------------------------------------------------------
+
+
+def test_units_follow_from_their_files(box):
+    units = box.release / "install" / "systemd"
+    (units / "runnerbox-slot@.service").write_text("[Service]\n[Install]\n")
+    (units / "runnerbox-probe.service").write_text("[Service]\n")
+    (units / "runnerbox-probe.timer").write_text("[Timer]\n[Install]\n")
+    assert box.install().returncode == 0
+    enabled = (box.state / "enabled").read_text().split()
+    assert enabled == [
+        "runnerbox-controller.service",
+        "runnerbox-nft.service",
+        "runnerbox-probe.timer",
+        "runnerbox-slot@1.service",
+        "runnerbox-slot@2.service",
+    ]
+    assert box.log[-1] == "systemctl start " + " ".join(enabled)
+    assert box.mode("/etc/systemd/system/runnerbox-probe.service") == "644 root:root"
+
+
+def test_slot_drop_in_carries_the_cap_and_the_timeouts(box):
+    drop_in = "/etc/systemd/system/runnerbox-slot@.service.d/box.conf"
+    box.values.update(SLOT_MEMORY_MAX="3G", IDLE_TIMEOUT="10min", JOB_TIMEOUT_HOURS="2")
+    assert box.install().returncode == 0
+    assert box.mode(drop_in) == "644 root:root"
+    settings = box.read(drop_in).splitlines()[1:]
+    assert settings == [
+        "[Service]",
+        "MemoryMax=3G",
+        f"RuntimeMaxSec={86400 + 60 + 600 + 2 * 3600 + 3600}",
+        "Environment=IDLE_TIMEOUT=10min",
+        "Environment=JOB_TIMEOUT_HOURS=2",
+    ]
+    box.values["SLOT_MEMORY_MAX"] = "4G"
+    assert box.install().returncode == 0
+    assert "MemoryMax=4G" in box.read(drop_in)
+    assert "systemctl daemon-reload" in box.log
+
+
+# --- Packages -----------------------------------------------------------------
+
+
+def test_packages_and_rootful_docker_off(box):
+    assert box.install().returncode == 0
+    packages = (box.state / "packages").read_text().split()
+    for name in ("docker-ce", "docker-ce-rootless-extras", "uidmap", "python3-jwt",
+                 "python3-cryptography", "jq", "git", "curl"):  # fmt: skip
+        assert name in packages
+    for unit in ("docker.socket", "docker.service", "containerd.service"):
+        assert f"systemctl disable --now {unit}" in box.log
+
+
+def test_wrong_docker_key_is_refused(box):
+    proc = box.install(MOCK_FINGERPRINT="0" * 40)
+    assert proc.returncode == 1
+    assert "has fingerprint" in proc.stderr
+    assert not box.path("/etc/apt/keyrings/docker.asc").exists()
+    assert "docker-ce" not in (box.state / "packages").read_text()
+
+
+# --- Users and ids ------------------------------------------------------------
+
+
+def test_admin_user_has_keys_and_group_and_no_sudo(box):
+    assert box.install().returncode == 0
+    entry = box.account("boxadmin")
+    assert entry[5:] == ["/home/boxadmin", "/bin/bash"]
+    assert box.read("/home/boxadmin/.ssh/authorized_keys") == ADMIN_KEYS
+    assert box.mode("/home/boxadmin/.ssh") == "700 boxadmin:boxadmin"
+    assert box.mode("/home/boxadmin/.ssh/authorized_keys") == "600 boxadmin:boxadmin"
+    assert "boxadmin" in box.members("runnerbox-admin")
+    assert "boxadmin" in box.members("systemd-journal")
+    assert "boxadmin" not in box.members("sudo")
+    sudoers = [box.path("/etc/sudoers"), *box.path("/etc").glob("sudoers.d/*")]
+    assert not any("boxadmin" in path.read_text() for path in sudoers if path.exists())
+
+
+def test_existing_admin_loses_root_groups_and_other_keys(box):
+    admin = "boxadmin:x:1000:1000::/home/boxadmin:/bin/bash\n"
+    box.write("/etc/passwd", box.read("/etc/passwd") + admin)
+    groups = "root:x:0:\nsudo:x:27:other,boxadmin\ndocker:x:110:boxadmin\n"
+    box.write("/etc/group", groups + "systemd-journal:x:101:\nboxadmin:x:1000:\n")
+    box.write("/home/boxadmin/.ssh/authorized_keys", "ssh-ed25519 AAAAother other@example\n")
+    assert box.install().returncode == 0
+    assert box.members("sudo") == ["other"]
+    assert box.members("docker") == [""]
+    assert box.read("/home/boxadmin/.ssh/authorized_keys") == ADMIN_KEYS
+
+
+def test_box_users_cannot_log_in_or_schedule_work(box):
+    box.write("/var/lib/systemd/linger/rbslot1", "")
+    assert box.install().returncode == 0
+    for user in ("runnerbox", "rbslot1", "rbslot2"):
+        assert box.account(user)[6] == "/usr/sbin/nologin"
+        assert user in box.read("/etc/cron.deny").split()
+        assert user in box.read("/etc/at.deny").split()
+    assert not box.path("/var/lib/systemd/linger/rbslot1").exists()
+    assert not any("rbslot3" in line for line in box.log)
+
+
+def test_clean_ranges_are_written_and_disjoint(box):
+    box.write("/etc/subuid", "someone:100000:65536\n")
+    assert box.install().returncode == 0
+    expected = "rbslot1:1000000:65536\nrbslot2:1065536:65536\n"
+    assert box.read("/etc/subuid") == "someone:100000:65536\n" + expected
+    assert box.read("/etc/subgid") == expected
+    assert box.mode("/etc/subuid") == "644 root:root"
+
+
+@pytest.mark.parametrize(
+    ("name", "text", "message"),
+    [
+        ("/etc/subuid", "someone:1000100:10\n", "ranges overlap: someone:1000100:10 and rbslot1:"),
+        ("/etc/subgid", "a:200000:65536\nb:265535:10\n", "ranges overlap: a:200000:65536 and b:"),
+        ("/etc/subuid", "rbslot1:200000:65536\n", "already gives rbslot1 another range"),
+        ("/etc/subuid", "someone:abc:10\n", "malformed subordinate range"),
+        ("/etc/passwd", "root:x:0:0::/:/bin/sh\nx:x:1065600:1::/:/bin/sh\n", "real id 1065600"),
+    ],
+    ids=["with-a-slot", "between-others", "moved-slot", "malformed", "real-uid"],
+)  # fmt: skip
+def test_overlapping_ranges_are_refused(box, name, text, message):
+    box.write(name, text)
+    before = box.snapshot()
+    proc = box.install()
+    assert proc.returncode == 1
+    assert message in proc.stderr
+    assert step_lines(proc)[-1] == "users fail (exit 1)"
+    after = box.snapshot()
+    for path in ("etc/passwd", "etc/group", "etc/subuid", "etc/subgid"):
+        assert after.get(path) == before.get(path), f"{path} changed although refused"
+
+
+def test_slot_homes_and_disk_caps(box):
+    assert box.install().returncode == 0
+    assert box.mode("/srv/runnerbox/slots") == "711 root:root"
+    assert box.mode("/srv/runnerbox/slots/1") == "700 rbslot1:rbslot1"
+    caps = [line for line in box.log if line.startswith("xfs_quota")]
+    assert len(caps) == 2
+    assert "slots/2 1002 -c limit -p bhard=15g 1002" in caps[1]
+
+
+# --- Runner pin ---------------------------------------------------------------
+
+
+def test_fresh_box_takes_the_release_pin(box):
+    assert box.install().returncode == 0
+    release_pin = (box.release / "install/runner.pin").read_text()
+    assert box.read("/etc/runnerbox/runner.pin") == release_pin
+    assert os.readlink(box.path("/opt/runnerbox/runner/current")) == VERSION
+    tree = box.path(f"/opt/runnerbox/runner/{VERSION}")
+    assert (tree / "run.sh").read_text() == f"run.sh {VERSION}\n"
+    for path in (tree, *tree.rglob("*")):
+        assert not path.stat().st_mode & 0o222, f"{path} is writable"
+
+
+def test_newer_box_pin_is_kept(box):
+    assert box.install().returncode == 0
+    # What an emergency `runnerbox runner-upgrade` leaves; its tree is gone here.
+    newer = box.pin("/etc/runnerbox/runner.pin", "2.1000.0")
+    proc = box.install()
+    assert proc.returncode == 0, proc.stderr
+    assert box.read("/etc/runnerbox/runner.pin") == newer
+    assert os.readlink(box.path("/opt/runnerbox/runner/current")) == "2.1000.0"
+    assert box.path("/opt/runnerbox/runner/2.1000.0/run.sh").exists()
+    assert "keeping runner 2.1000.0 from the box pin" in proc.stdout
+
+
+def test_newer_release_pin_replaces_the_box_pin_and_keeps_the_old_tree(box):
+    assert box.install().returncode == 0
+    newer = box.pin("install/runner.pin", "2.301.0")
+    assert box.install().returncode == 0
+    assert box.read("/etc/runnerbox/runner.pin") == newer
+    assert os.readlink(box.path("/opt/runnerbox/runner/current")) == "2.301.0"
+    assert box.path(f"/opt/runnerbox/runner/{VERSION}/run.sh").exists()
+
+
+def test_wrong_checksum_unpacks_nothing(box):
+    name = f"actions-runner-linux-x64-{VERSION}.tar.gz"
+    with (box.state / "downloads" / name).open("ab") as tarball:
+        tarball.write(b"tampered")
+    proc = box.install()
+    assert proc.returncode == 1
+    assert "does not match the pinned SHA-256" in proc.stderr
+    assert list(box.path("/opt/runnerbox/runner").iterdir()) == []
+
+
+# --- Key handling -------------------------------------------------------------
+
+
+def test_key_is_installed_and_the_staged_copy_is_gone(box):
+    proc = box.install()
+    assert proc.returncode == 0, proc.stderr
+    assert box.read(INSTALLED_KEY) == pem()
+    assert box.mode(INSTALLED_KEY) == "400 runnerbox:runnerbox"
+    assert not box.path(STAGED_KEY).exists()
+    # The controller reads the key where it now is.
+    assert f"GITHUB_APP_KEY_FILE={INSTALLED_KEY}\n" in box.read("/etc/runnerbox/box.env")
+    output = proc.stdout + proc.stderr + "\n".join(box.log)
+    assert KEY_BODY not in output
+    assert "PRIVATE KEY" not in output
+    # And no other copy is left in the staged root.
+    copies = [p for p in box.root.rglob("*") if p.is_file() and KEY_BODY in p.read_text()]
+    assert copies == [box.path(INSTALLED_KEY)]
+
+
+def test_key_never_shows_in_a_bash_trace(box):
+    proc = box.install(SHELLOPTS="xtrace")
+    assert proc.returncode == 0, proc.stderr
+    assert "+ " in proc.stderr
+    assert KEY_BODY not in proc.stdout + proc.stderr
+
+
+def test_key_staged_on_a_disk_is_refused_with_exit_3(box):
+    box.values["GITHUB_APP_KEY_FILE"] = "/home/upload/app.pem"
+    box.write("/home/upload/app.pem", pem())
+    before = box.snapshot()
+    proc = box.install()
+    assert proc.returncode == 3
+    assert "the App key is staged on ext4" in proc.stderr
+    assert "fix: stage the key on a tmpfs such as /run" in proc.stderr
+    assert KEY_BODY not in proc.stdout + proc.stderr
+    assert box.snapshot() == before
+
+
+def test_link_to_a_key_is_refused(box):
+    box.path(STAGED_KEY).unlink()
+    box.write("/home/upload/app.pem", pem())
+    box.path(STAGED_KEY).symlink_to(box.path("/home/upload/app.pem"))
+    assert box.install().returncode == 3
+
+
+def test_key_streamed_into_place_gets_its_modes(box):
+    box.values["GITHUB_APP_KEY_FILE"] = INSTALLED_KEY
+    box.write(INSTALLED_KEY, pem()).chmod(0o600)
+    assert box.install().returncode == 0
+    assert box.mode(INSTALLED_KEY) == "400 runnerbox:runnerbox"
+
+
+def test_new_staged_key_replaces_the_installed_one(box):
+    assert box.install().returncode == 0
+    box.write(STAGED_KEY, pem("cm90YXRlZA"))
+    assert box.install().returncode == 0
+    assert box.read(INSTALLED_KEY) == pem("cm90YXRlZA")
+    assert not box.path(STAGED_KEY).exists()
+
+
+# --- Runtime directories and the command --------------------------------------
+
+
+def test_runtime_directories(box):
+    assert box.install().returncode == 0
+    assert box.mode("/run/runnerbox") == "1775 root:runnerbox"
+    assert box.mode("/run/runnerbox/state/1") == "750 root:runnerbox"
+    # setgid, so the jit file the controller writes belongs to the slot's group.
+    assert box.mode("/run/runnerbox/drop/2") == "2750 runnerbox:rbslot2"
+    assert box.mode("/run/runnerbox/xdg/2") == "700 rbslot2:rbslot2"
+
+
+def test_command_ignores_the_callers_directory_and_pythonpath(box, tmp_path):
+    assert box.install().returncode == 0
+    planted = tmp_path / "planted"
+    (planted / "runnerbox").mkdir(parents=True)
+    (planted / "runnerbox" / "__init__.py").write_text("raise SystemExit('planted code ran')\n")
+    proc = subprocess.run(
+        [str(box.path("/usr/local/bin/runnerbox")), "--help"],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=planted,
+        env={"PATH": "/usr/bin:/bin", "PYTHONPATH": str(planted)},
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.startswith("usage: runnerbox")

@@ -99,7 +99,7 @@ the LAN, not the GitHub credential, not the next job, not a concurrent job.
 | Box OS for v1: Ubuntu 24.04 LTS | **Setting** | Debian 13 follows in a later release (D9). |
 | Python for the controller | **Decided** by the owner 2026-12-19 | |
 | Controller lives inside the box | **Decided** by the owner 2026-12-19 | Self-contained and portable. |
-| Dedicated CI network segment recommended, hypervisor firewall on a flat LAN the minimum | **Decided** by the owner 2026-12-18 | D8 tightens what "minimum" must block. |
+| Minimum: the box's own rules plus one outside layer — a CI network segment (recommended) or, on a flat LAN, a firewall the operator provides to the documented rules — proven by root probes | **Decided** by the owner 2026-12-18, amended 2026-12-21 | D8 says what each layer must block. |
 
 ## 4. Architecture
 
@@ -126,8 +126,8 @@ flowchart LR
   R1 -- "job traffic" --> API
   RST -. "wipe and verify slot before next job" .-> S1
   RST -.-> S2
-  ROUTER[router firewall zone<br/>WAN only + trusted → SSH] --- SEG
-  HV[hypervisor firewall<br/>reject private ranges, IPv6] --- BOX
+  ROUTER[router firewall zone<br/>WAN only, private ranges rejected<br/>trusted → SSH and metrics] --- SEG
+  HV["flat LAN only: operator's own firewall<br/>to the documented rules"] -.- BOX
 ```
 
 How one job flows:
@@ -206,8 +206,12 @@ them is theirs.
    read the key, cannot reach the LAN (D8), cannot see another slot's
    processes, files, sockets or ports, and is wiped after one job. The
    controller needs no privilege: it only writes a file into a drop directory
-   it owns (D4). *Assumed — rootless Docker, the per-slot namespace and the
-   `/proc` hiding need spike S1 on each guest type.*
+   it owns (D4). *Verified in a Proxmox VM (Ubuntu 24.04, Docker 29) by
+   spike §7-S1, 2026-12-22: rootless Docker per slot, the per-slot network
+   namespace, `/proc` hiding, the memory and disk caps and the reset all
+   held. Ubuntu 24.04 restricts unprivileged user
+   namespaces through AppArmor, so the installer adds a profile granting
+   `userns` to `/usr/bin/rootlesskit`. Option 9 is not needed.*
 2. **Controller as root (hardened systemd unit), slots as above** — fallback
    if the file-drop handshake proves fragile: one process fewer, same job
    boundary, but a bug in the controller (it parses GitHub API JSON) runs as
@@ -264,9 +268,12 @@ to run the box.** Therefore:
    permissions **Administration: write** and **Actions: read**, nothing else
    — *recommended*. Short-lived installation tokens (1 h), no human token to
    expire or leak, revocable in one place. *Permissions verified
-   (docs.github.com, 2026-12-19). That an App owned by a personal account can
-   be installed on that account's private repos and mint repo JIT configs is
-   assumed (likely) — spike S2 proves it.*
+   (docs.github.com, 2026-12-19). Verified by spike S2 (2026-12-20): an App
+   owned by a personal account, installed on one selected private repo of that
+   account, mints repo JIT configs with exactly these two permissions (GitHub
+   adds Metadata: read itself); the polling calls of D4 succeed with them.
+   The REST page names no App permission for `generate-jitconfig`, only
+   "admin access to the repository": the spike is the proof.*
 2. **Fine-grained PAT with Administration: write on selected repos** —
    fallback if S2 fails: simpler, but a long-lived human credential (max one
    year) tied to the owner's identity.
@@ -288,6 +295,11 @@ state ("credential rejected": revoked key, suspended App, or clock skew —
 heartbeat, not a crash loop. App private keys do not expire (*assumed*);
 `status` shows the key fingerprint and file age.
 
+**Token format.** Installation tokens are no longer 40 characters: the one
+spike S2 received was 383 characters (GitHub's stateless `ghs_` format, in
+staged rollout from 2026-04-27). The controller treats the token as an opaque
+string of any length, never validates its shape, and never logs it.
+
 **Backups.** Hypervisor backups of the box would carry the key. The Proxmox
 provisioner excludes the VM from backups, and the docs say
 "restore = re-provision and re-install the key", since the box holds no other
@@ -306,8 +318,8 @@ state worth keeping.
    with `If-None-Match` (a `304` does not count against the rate limit), the
    repo list cached for minutes, `Retry-After` and `X-RateLimit-*` honoured.
    A fixed `POLL_INTERVAL` (default 30 s). `status` shows the remaining quota.
-   *The 5,000 requests/hour installation limit is from memory; builder to
-   confirm.*
+   *The installation's core limit is 5,000 requests/hour — verified by spike
+   S2 from `GET /rate_limit` with an installation token (2026-12-20).*
 2. **Webhook `workflow_job` events** — rejected: needs an inbound path from
    the internet. *Verified the event exists; its documented payload does not
    list labels.*
@@ -315,9 +327,22 @@ state worth keeping.
    proves unreliable: RAM grows with the repo list and each repo gets one
    concurrent job.
 
-**Labels.** JIT registration takes custom labels; the controller always
-registers `self-hosted` plus `RUNNER_LABELS` and treats `self-hosted` as
-implied when matching (*confirm in S2*).
+**Labels.** JIT registration takes custom labels and stores exactly the ones
+given, all of type `read-only`: GitHub adds **no** label itself, not even
+`self-hosted`, and no OS or architecture label at registration (*verified by
+spike S2, 2026-12-20*). So the controller always passes `self-hosted` plus
+`RUNNER_LABELS` explicitly, and matches a job's `runs-on` against exactly that
+set. The runner adds no OS or architecture label when it connects either
+(*verified* by spike §7-S3, 2026-12-22), so `RUNNER_LABELS` carries them if
+jobs need them.
+
+**Registration call.** `POST /repos/{o}/{r}/actions/runners/generate-jitconfig`
+with `runner_group_id: 1` — a repo on a personal account uses the default
+group, id 1; `0` is refused with `404`. A runner name already registered on
+the repo is refused with `409`, so a sequence number reused after a restart
+is a distinct, recoverable error: the controller rebuilds its ledger from the
+API (below) and picks the next free number. The response carries the runner
+id, so the ledger records it without a second call. *Verified by spike S2.*
 
 **Repo list.** The App's installation list (`GET /installation/repositories`),
 filtered by the optional `REPO_ALLOWLIST`. Before **every** mint, the
@@ -341,8 +366,12 @@ API.
   (default 5 min; the job was cancelled or another slot took it) is stopped,
   its registration deleted, and the slot reset.
 - **Offline registrations** with the controller's prefix that no slot holds
-  are deleted after the idle timeout. *S2 checks whether unused JIT runners
-  expire on their own; if they do, this becomes a safety net only.*
+  are deleted after the idle timeout. An unused JIT registration is listed
+  as an `offline` runner as soon as it is minted. Until GitHub is shown to
+  remove such registrations on its own, the controller's deletion is the
+  mechanism, not a safety net. *Spike S2 kept one registration (minted
+  2026-12-20T20:44Z) to see whether GitHub removes it later; the parked check
+  records the answer here.*
 
 #### Slot units and files
 
@@ -358,7 +387,13 @@ privilege owns:
 
 Each slot is `runnerbox-slot@N.service` with `User=rbslotN`, `Restart=always`:
 
-1. `ExecStartPre=+reset-slot N` (root): remove `ready` first; kill every
+0. `ExecStartPre=+reset-slot --check-table N` (root): remove `ready` and fail
+   unless the box's nftables table is loaded, so a slot never runs without
+   layer 3 (D8). The unit also `Requires=` the unit that loads the table.
+1. `ExecStartPre=+nsenter --target 1 --mount -- reset-slot N` (root, in the
+   host's mount namespace: `+` alone still gets the unit's `ReadWritePaths=`
+   and `TemporaryFileSystem=` mounts, and a mount point can't be deleted —
+   *found by live verification*): remove `ready` first; kill every
    process whose real, effective or saved uid is the slot user **or in its
    subordinate id range** (scan `/proc/*/status`, repeat until none); remove
    the user's crontab and at jobs; delete and recreate the slot home, the XDG
@@ -366,33 +401,56 @@ Each slot is `runnerbox-slot@N.service` with `User=rbslotN`, `Restart=always`:
    files owned by the slot or its subordinate ids anywhere outside them
    (`find -xdev` on writable mounts); clear the user's keyrings. **Verify**:
    no process, no stray file. Only then write `ready`. If anything remains,
-   write `quarantined` and fail.
+   write `quarantined` and fail. Zombies (state `Z`) are skipped when
+   killing and verifying: they can't be killed, and their parent reaps them
+   once the parent is killed itself (§7-S1 lost its kill rounds to one).
+   A quarantine is not retried: the slot stays out until root removes the
+   marker, whose modification time is the quarantine's age (D15).
 2. `ExecStart=run-slot N` (as `rbslotN`): wait for `jit` (the controller
    writes `jit.tmp` then renames, so a half-written file is never seen); start
    rootless dockerd under rootlesskit with its own network namespace and
-   `--disable-host-loopback`; start the runner **inside that namespace** with
+   `--disable-host-loopback`: `dockerd-rootless.sh --exec-opt
+   native.cgroupdriver=cgroupfs` with `DOCKERD_ROOTLESS_ROOTLESSKIT_NET=slirp4netns`,
+   `…_PORT_DRIVER=none` (published ports stay inside the slot's namespace;
+   nothing listens on the box), `…_DISABLE_HOST_LOOPBACK=true` and
+   `…_DETACH_NETNS=false` (Docker 29 otherwise leaves dockerd, and
+   `--network host` containers, in the box's namespace). The `systemd`
+   cgroup driver needs a per-user systemd instance, which a slot unit
+   doesn't have; with `cgroupfs` there are no per-container limits, and the
+   unit's `MemoryMax=` binds the whole slot. Start the runner **inside that
+   namespace** (`nsenter -U --preserve-credentials -m -n -t <rootlesskit
+   child_pid>`) with
    the JIT config passed in the environment variable
    `ACTIONS_RUNNER_INPUT_JITCONFIG` (the runner reads and scrubs it; on the
    command line it would sit in `/proc/<pid>/cmdline` — *verified by the
    architecture reviewer in the runner's source*); enforce the job cap
-   `JOB_TIMEOUT_HOURS` from the moment the job starts (`timeout
-   --kill-after`), and `IDLE_TIMEOUT` until a job arrives.
+   `JOB_TIMEOUT_HOURS` from the moment the job starts (the runner prints
+   `Running job:`; `TERM`, then `KILL` after 30 s), and `IDLE_TIMEOUT` until a
+   job arrives. Without a `jit` file for 24 h it exits, so the slot starts
+   over and `RuntimeMaxSec=` can cover the wait.
 3. When the runner exits, the unit stops and restarts, and step 1 runs again.
    There is no separate stop-time wipe: the reset happens before every use.
 
-Unit settings that close the leaks between slots: `ProtectProc=invisible`
-and `ProcSubset=pid` (or box-wide `hidepid=invisible` on `/proc` with a
-`gid=` exception for root tools), `PrivateTmp=yes`, `PrivateIPC=yes`,
-`RemoveIPC=yes`, `TemporaryFileSystem=/dev/shm /run/lock`,
-`ProtectSystem=strict` with `ReadWritePaths=` for the slot's own paths,
-`UMask=0077`, `MemoryMax=` mandatory, `RuntimeMaxSec=` only as an outer
-backstop (it counts from unit start, including the idle wait). **Not** set,
-because they break rootless Docker: `NoNewPrivileges=`, `DynamicUser=`,
-`PrivateDevices=` (`newuidmap`, `/dev/net/tun`, `/dev/fuse`). Restart
-pacing: `RestartSec=` with `RestartSteps=`/`RestartMaxDelaySec=`, and
-`StartLimitIntervalSec=0`, so a failing slot backs off instead of landing in
-systemd's start-limit `failed` state unseen. *All assumed until S1 proves them
-in the guest types.*
+Unit settings that close the leaks between slots: `ProtectProc=invisible`,
+`PrivateTmp=yes`, `PrivateIPC=yes`, `RemoveIPC=yes`,
+`TemporaryFileSystem=/dev/shm /run/lock`, `ProtectSystem=strict` with
+`ReadWritePaths=` for the slot's own paths, `UMask=0077`, `Delegate=yes`,
+`MemoryMax=` mandatory, `RuntimeMaxSec=` only as an outer backstop (it
+counts from unit start, including the idle wait). **Not** set, because they
+break rootless Docker: `ProcSubset=pid` (it hides `/proc/sys`, and
+`dockerd-rootless.sh` sets `net.ipv4.ip_forward` in its namespace —
+*verified by §7-S1*), `NoNewPrivileges=`, `DynamicUser=`, `PrivateDevices=`
+(`newuidmap`, `/dev/net/tun`, `/dev/fuse`). Restart pacing: `RestartSec=`
+with `RestartSteps=`/`RestartMaxDelaySec=`, and `StartLimitIntervalSec=0`,
+so a failing slot backs off instead of landing in systemd's start-limit
+`failed` state unseen. The longest delay is short (20 s), because systemd
+counts the restart after a successful job too (*assumed; checked in live
+verification*). The slot user can't read the box config, so the installer
+writes the memory cap, the two timeouts and `RuntimeMaxSec=` into a drop-in
+for the unit. *Verified in a Proxmox VM by §7-S1 (2026-12-22):
+every setting above except restart pacing, `RuntimeMaxSec=` and the job
+timers, which a real runner tests (§7-S3). Whether `Delegate=yes` is needed
+was not tested.*
 
 The controller derives slot state from the files: `ready` without `jit` =
 free; `jit` present = busy; `quarantined`, or neither ready nor busy for more
@@ -425,10 +483,10 @@ crashes only.
    read-only under `/opt/runnerbox/runner/<version>`, run natively as
    `rbslotN`** — *recommended*. No image pull per job (Docker data is wiped
    every time), no third-party image, the runner can't be tampered with across
-   jobs. S3 first tries running straight from the read-only tree with its
-   writable state redirected into the slot home; if the runner insists on
-   writing into its own directory, it is copied into the slot home per job.
-   Container jobs reach the slot's rootless daemon through `DOCKER_HOST`.
+   jobs. Container jobs reach the slot's rootless daemon through
+   `DOCKER_HOST`. *Verified on the test VM by spike §7-S3, 2026-12-22, with
+   runner 2.339.1: a plain job, a `container:` job, a `services:` job,
+   `setup-python` and `docker build` all pass. Option 2 is not needed.*
 2. **Official image `ghcr.io/actions/actions-runner` pinned by digest, run on
    the slot's rootless daemon** — fallback if S3 fails: Dependabot can bump the
    digest, but the image must be loaded into a freshly wiped daemon every job,
@@ -437,18 +495,62 @@ crashes only.
    an access token in the job's own container (anti-goal), and it adds a
    third-party image to the supply chain.
 
-**Updates.** The runner runs with `--disableupdate`, so it can't replace
-itself. GitHub stops serving outdated runners some time after each release
-(*assumed 30 days, from memory*); the REST endpoint
+**How the runner starts** (§7-S3; `run-slot` does this, on top of D4 step 2):
+
+- **An overlay over the read-only tree.** The runner writes into its own
+  directory (`run-helper.sh`, `_diag`, the credentials, `_work`) and won't
+  start from a read-only one. `run-slot` mounts an overlay inside the slot's
+  namespaces: the installed tree is the lower layer, the upper and work
+  directories are in the slot home (`userxattr`; no privilege needed). It
+  takes 0.01 s and no disk. Copying the tree per job also works but costs
+  2.3 s and 417 MiB of slot disk each time, so it is only the fallback.
+- **Mounted at `/run/runner`**, which exists only in the slot's namespace.
+  The runner refuses a directory whose parents it can't list, and the parent
+  of the slot homes stays 0711.
+- **Its own PID namespace** (`unshare --pid --fork --kill-child
+  --mount-proc`, inside the slot's namespaces). Before a `container:` or
+  `services:` job the runner reads `/proc/1/cgroup`, which
+  `ProtectProc=invisible` (D4) hides; without this both kinds of job fail.
+  `ProtectProc=invisible` stays. When the runner exits, everything the job
+  left in that namespace is killed.
+- **`/run/docker.sock` linked to the slot's socket**, in the slot's namespace
+  only. The runner always mounts `/var/run/docker.sock` into job containers;
+  without the link they get a dead socket.
+- **`RUNNER_ALLOW_RUNASROOT=1` and umask 022** for the runner. The slot user
+  is uid 0 in its own user namespace, so a job sees `id` 0 without having
+  root on the box. The unit's 0077 umask would hide the workspace from job
+  containers with a non-root user; the slot home itself stays 0700.
+- **The JIT configuration** was on no process's command line during any job.
+  It stays readable in the environment of the runner's wrapper processes, for
+  the same slot user, so a job can read its own: it is single-use and already
+  spent by then.
+
+**Updates.** A JIT configuration carries `DisableUpdate: True` and
+`Ephemeral: True` itself (*verified by §7-S3*), so the runner can't replace
+itself and no `--disableupdate` flag is needed. The REST endpoint
 `GET /repos/{o}/{r}/actions/runners/deprecations/{version}` returns
-`registration_deprecates_at` and `runtime_deprecates_at` (*verified on
-docs.github.com 2026-12-19*). So:
+`runner_version`, `registration_deprecates_at` and `runtime_deprecates_at`,
+each date ISO 8601 or `null`; it answers with Administration: write
+(*verified by spike S4, 2026-12-20, over the last twelve releases*). What it
+showed:
+
+- a version has **no dates while it is current**; once a newer release
+  ships, `runtime_deprecates_at` appears, set **63 to 80 days after the
+  newer release** (not the 30 days assumed earlier). The date is not there on
+  release day: 2.338.2 still had none 11 days after 2.339.0 shipped;
+- `registration_deprecates_at` is `null` for every recent version (only a
+  very old version had one), so **the runtime cut-off is the one that binds**;
+  a `null` date means "no cut-off announced", never "already passed".
+
+So:
 
 - a scheduled workflow in this repo opens a pull request bumping version +
   checksum when `actions/runner` releases (Dependabot does not track
   tarballs);
-- the controller checks the deprecation dates daily: the heartbeat warns 14
-  days before the cut-off and fails 3 days before;
+- the controller checks the deprecation dates daily, using the earlier of
+  the two non-null dates: the heartbeat warns 14 days before the cut-off and
+  fails 3 days before. With a cut-off 9 to 11 weeks after the next release,
+  the bump workflow's pull request leaves weeks of margin before the warning;
 - `runnerbox runner-upgrade <version> <sha256>` installs a new runner without
   a full release (drain, unpack, switch, keep the previous tree for rollback);
 - the regular path is a new release of this repo plus re-running the
@@ -471,8 +573,17 @@ controller, the journal and the ledger, so a job that fills its disk can't
 break the controller, the heartbeat or the reset. The provisioner supplies
 that volume (Proxmox: a second disk sized `SLOTS ×
 SLOT_DISK_GB`); on a bring-your-own box the installer requires it (preflight
-exit 3) unless `SLOT_DISK_SHARED=yes` is set deliberately. A hard per-slot cap
-(a volume per slot, or project quotas) is chosen in S1 for each guest type.
+exit 3) unless `SLOT_DISK_SHARED=yes` is set deliberately. The hard per-slot
+cap is an **XFS project quota**: the slot filesystem is XFS mounted with
+`prjquota`, each slot home gets project ID `1000 + N` with inheritance
+(`xfs_quota -x -c 'project -s …'`) and a hard block limit of
+`SLOT_DISK_GB`. ext4's project quota needs `quota_v2` from
+`linux-modules-extra`, which the Ubuntu cloud image leaves out; XFS has it
+built in. Docker's overlay data inherits the project, and a write past the
+cap fails with ENOSPC ("No space left on device"), which is how XFS reports
+a full project. *Verified in a Proxmox VM by §7-S1, 2026-12-22.* With
+`SLOT_DISK_SHARED=yes` there is no per-slot cap unless the shared filesystem
+is XFS with `prjquota`.
 The controller refuses to hand out a slot when free space or inodes on the
 slot filesystem fall below a threshold, and reports it.
 
@@ -482,7 +593,13 @@ Image caching:
    A wiped daemon can't be poisoned. The mirror gets built when S3 or real use
    shows more than ~50 Docker Hub pulls per 6 h (half the anonymous limit of
    100 per IPv4, which the whole LAN behind one NAT shares). Meanwhile D16
-   tells consumers to prefer `ghcr.io` images pinned by digest.
+   tells consumers to prefer `ghcr.io` images pinned by digest. *Measured by
+   §7-S3, 2026-12-22, from Docker Hub's own remaining count: 0 pulls for a
+   job without images, 2 to 3 for a job using one or two Hub images. About 17
+   to 25 such jobs in 6 h reach the threshold. Sample jobs say nothing about
+   how many a real estate runs, so v1 stays without a mirror and the count is
+   repeated with real jobs. Docker's own pull events undercount: images that
+   `docker build` pulls don't appear there.*
 2. **Keep each slot's image store across jobs** — rejected: a job can retag a
    local image (`node:22` → its own) and the next job in that slot, maybe
    another repo, runs it.
@@ -493,31 +610,99 @@ Image caching:
 - `SLOTS` in the box config (default **2**); one job per slot at a time;
   `MAX_SLOTS_PER_REPO` caps one repo's share (D4).
 - `MemoryMax=` per slot is mandatory; `CPUQuota=` optional.
-- Numbers (RAM, CPU and disk per slot) are **not set by this design**: S1 and
-  S3 measure them with the real consumer jobs, and the guide publishes them.
-  Starting guess for the spikes: 2 GB RAM, 1 vCPU and 15 GB disk per slot,
-  plus 1 GB RAM and 10 GB for the box.
+- **Default size: 2 GB RAM, 1 vCPU and 15 GB disk per slot**, plus 1 GB RAM
+  and 10 GB for the box. The spikes' sample jobs fit in it; it is revisited
+  with real consumer jobs, and the guide publishes the numbers.
+
+Measured by §7-S3 on 2026-12-22 (2 vCPU and 3 GiB VM, `MemoryMax=2G`, 15 GiB
+quota, one job at a time, the highest of the runs). "Process memory" is the highest anonymous memory
+seen, sampled every second or so; "peak" also counts file cache, which the
+kernel gives back under pressure. Disk is the slot's highest use, images and
+workspace included.
+
+| Sample job | Job time | Process memory | Peak | CPU time | Disk |
+|---|---|---|---|---|---|
+| idle slot (§7-S1) | – | – | 62 MiB (current) | 0.7 s | – |
+| plain (checkout, shell) | 15 s | 160 MiB | 213 MiB | 8 s | 2 MiB |
+| `container:` (`node:22-bookworm`) | 38 s | 324 MiB | 1877 MiB | 36 s | 1620 MiB |
+| `services:` (PostgreSQL, Redis) | 25 s | 211 MiB | 1142 MiB | 22 s | 837 MiB |
+| `setup-python` and `pip install` pandas | 43 s | 251 MiB | 1034 MiB | 33 s | 987 MiB |
+| `docker build` (Go, multi-stage) | 51 s | 376 MiB | 1817 MiB | 60 s | 1363 MiB |
+
+No job was OOM-killed. With `docker build` and `setup-python` in two slots at
+once, both passed, the build took 64 s instead of 51 s, and the VM never had
+less than 1.7 GiB of memory available.
 
 ### D8. Network hardening
 
-Three independent layers. The first two are outside the box, so a job can't
-see them; the third holds because jobs are not root on the box.
+The box needs **layer 3 (inside the box) plus exactly one layer outside the
+guest**: layer 1 where the network can segment, layer 2 where it can't.
+The project builds layer 1 (the router script, D13) and layer 3; layer 2 is
+documented, not built. The
+outside layer is what still holds when a job gets root in the VM through a
+kernel exploit; layer 3 is what holds when the outside layer is
+misconfigured. A root probe set (below) proves the outside layer, whichever
+it is. *Amended 2026-12-21 by the owner: the hypervisor firewall is no longer
+the minimum. On a segment it only repeated the router's rules, and switching
+on Proxmox's datacenter firewall puts every guest and the host's own services
+at risk for no extra stop.*
 
-1. **Router**: a dedicated CI VLAN and firewall zone — forward to WAN only,
-   input limited to DHCP and DNS, plus one rule trusted → CI on TCP 22.
-   *Decided 2026-12-18.*
-2. **Hypervisor firewall** on the guest NIC: drop all IPv6; drop outbound
-   IPv4 to the reject set below except the gateway's DNS; IP and MAC filter
-   on; inbound only SSH, and the metrics ports (D15) when enabled, from the
-   trusted CIDR. Set by the provisioner.
+1. **Router segment** (recommended): a dedicated CI VLAN and firewall zone.
+   - Forward to WAN only, **with a CI → WAN reject for the reject set**:
+     "WAN only" alone still reaches private addresses beyond the router (the
+     ONT or modem admin page, an upstream router, CGNAT neighbours).
+   - Input: DHCP only. DHCP hands out a public resolver, so a job gets no map
+     of the LAN's names and can't register a hostname in the router's DNS.
+   - IPv6 off on the CI device, and the zone's family is `any`, so the
+     router's link-local address is covered too.
+   - Trusted → CI on TCP 22 and, when enabled, the metrics ports (D15).
+
+   Tag the VLAN only on the hypervisor's switch port. Never turn on VLAN
+   filtering for the whole LAN bridge to get it: that touches every wired and
+   Wi-Fi client. On Proxmox, a `tag` on the VM's NIC, on a bridge that is not
+   VLAN-aware, makes Proxmox create a per-VLAN bridge and leaves the main
+   bridge alone (*verified*: admin guide, network chapter; `PVE/Network.pm`).
+   That per-VLAN bridge gives the hypervisor an interface on the CI VLAN that
+   still accepts IPv4, so the hypervisor needs **strict reverse-path
+   filtering**. Otherwise a rooted guest can put packets straight into the
+   host, one hop away, with no router in the path. The kernel uses the higher
+   of `all` and the interface's own value, and on Debian and Proxmox every
+   interface defaults to loose (`2`: `50-default.conf` sets `*`,
+   `pve-firewall.conf` sets `all`; systemd re-applies `*` to each new
+   interface, the per-VLAN bridge included). So one drop-in that sorts after
+   `pve-firewall.conf` sets `all`, `default` and `*` to `1`
+   (`/etc/sysctl.d/zz-runnerbox-rp-filter.conf`); `all=1` alone stays loose
+   (*verified* on the test hypervisor, 2026-12-21). *Decided 2026-12-18;
+   amended 2026-12-21.*
+2. **Operator's own firewall** (flat LAN only), anywhere between the box and
+   the LAN: at the hypervisor (its NIC firewall) or on a separate device.
+   What it must do: drop all IPv6; drop outbound IPv4 to the reject set below;
+   block address and MAC spoofing; inbound only SSH, and the metrics ports
+   (D15) when enabled, from the trusted CIDR. **Documented, not built or
+   maintained** (amended 2026-12-21): the install guide states these rules
+   and gives a Proxmox example marked untested, and the agent runbook can
+   walk an operator through it, but no code writes it and no test covers it.
+   The root probes are the gate: a box behind a missing or wrong layer 2
+   fails `doctor` and stops handing out jobs. The guide's Proxmox example
+   carries two warnings: the guest rules are inert until the datacenter
+   firewall is on, and switching that on drops every host service except
+   management unless the host's own rules are turned off first
+   (`host.fw` `enable: 0`); it also turns on bridge filtering for every guest
+   that already has `firewall=1`.
 3. **nftables inside the box, matched on the slot users' uids** (`meta
    skuid`) — slot traffic to the reject set is refused, and so is slot traffic
    to the box's own addresses and `127.0.0.0/8` except the DNS stub. The
    rootless network helper (pasta or slirp4netns) runs as the slot user, so
    container traffic is covered. The box's input policy allows only SSH and
    the metrics ports from the trusted CIDR; because slot traffic to the box's
-   own addresses is refused, jobs can't read the metrics either. *Assumed —
-   part of S1.*
+   own addresses is refused, jobs can't read the metrics either. *Verified
+   by §7-S1, 2026-12-22, with slirp4netns: the set holds each slot's uid and
+   its subordinate id range; probes to the reject set and the box's own
+   address failed from a slot's namespace and from a job container, and the
+   rules' counters matched them; DNS and HTTPS to GitHub worked with the DNS
+   stub exception in place (not tested without it). Host loopback through slirp4netns
+   is already stopped by `--disable-host-loopback`, so the `127.0.0.0/8` rule
+   is a second stop.*
 
 **Reject set**: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`,
 `100.64.0.0/10` (CGNAT), `169.254.0.0/16` (link-local and cloud metadata),
@@ -526,18 +711,47 @@ see them; the third holds because jobs are not root on the box.
 known (`ROUTER_WAN_IP`, so a job can't reach the router's admin interface via
 its WAN side on a flat LAN).
 
-**IPv6 is off** in v1 at the NIC (layer 2) and in the box (sysctl), and
-`doctor` fails on any global IPv6 address or route: the private-range rules
-don't cover a LAN's IPv6 prefix.
+**IPv6 is off** in v1 in the box (sysctl) and in the outside layer (on the
+CI device for layer 1, in the operator's firewall for layer 2). `doctor`
+fails on any global IPv6 address or route: the private-range rules don't
+cover a LAN's IPv6 prefix.
 
 The handoff once rejected a firewall inside the guest because jobs had root
 via Docker; with rootless slots that reason no longer holds, so layer 3 is
-back — but **never the only layer**: the minimum deployment is a hypervisor
-firewall with the full reject set.
+back — but **never the only layer**: the minimum deployment is layer 3 plus
+layer 1 or layer 2, proven by the root probes.
 
-`doctor`'s negative probes, run from a slot: the gateway's LAN address, the
-router's public address on 22/80/443, another slot's published port, the
-controller's files, any global IPv6 route — each must fail.
+**Negative probes.** `doctor` runs them twice:
+
+- **as a slot user**, which proves layer 3;
+- **as root on the box**, which layer 3's uid rules don't match, so only the
+  outside layer can stop them.
+
+Each probe must fail:
+
+- the gateway's LAN address;
+- the router's public address on 22/80/443;
+- **a trusted-side `host:port` known to be listening**
+  (`PROBE_TRUSTED_TARGET`, required): a probe to an address where nothing
+  listens fails whatever the firewall does, so only a listening target
+  proves the forward path is closed;
+- the hypervisor's address, reached on-link through the box's own
+  interface: `doctor` tries `PROBE_TRUSTED_TARGET` that way too, so on a VM
+  the target should be a port of the hypervisor itself (`doctor` cannot tell
+  whether it is);
+- a private address beyond the WAN;
+- another slot's published port;
+- the controller's files;
+- any global IPv6 route.
+
+Each set also has a control that must reach GitHub, because with a dead
+network every probe looks blocked.
+
+A failed root probe fails `doctor`, and the provisioner exits non-zero on it
+(D12). A root-run timer repeats the root probes, and a failure stops
+hand-outs and sends the heartbeat's `outside-layer-open` fail ping (D15). A
+router reset, a firmware upgrade or a debugging rule is then caught within
+hours, not at the next install.
 
 ### D9. Box operating system
 
@@ -613,7 +827,8 @@ Box config keys: `GITHUB_APP_ID`, `GITHUB_APP_KEY_FILE`, `GITHUB_OWNER`,
 `REPO_ALLOWLIST`, `RUNNER_LABELS`, `SLOTS`, `SLOTS_MAX`,
 `MAX_SLOTS_PER_REPO`, `SLOT_MEMORY_MAX`, `SLOT_DISK_GB`, `SLOT_DISK_SHARED`,
 `JOB_TIMEOUT_HOURS`, `IDLE_TIMEOUT`, `POLL_INTERVAL`, `DNS_RESOLVER`,
-`ROUTER_WAN_IP`, `TRUSTED_SSH_CIDR`, `ADMIN_USER`, `ADMIN_SSH_KEYS_FILE`,
+`ROUTER_WAN_IP`, `TRUSTED_SSH_CIDR`, `PROBE_TRUSTED_TARGET` (required, D8),
+`ADMIN_USER`, `ADMIN_SSH_KEYS_FILE`,
 `HEARTBEAT_URL` (required), `METRICS_LISTEN`, `NODE_EXPORTER`.
 
 Estate values live in the consumer's own repository, never here.
@@ -621,7 +836,7 @@ Estate values live in the consumer's own repository, never here.
 ### D12. Proxmox provisioner (`proxmox-vm`)
 
 1. **Bash using `qm` and `pvesh`, run as root on the Proxmox host** —
-   *recommended*. Root on the host is needed anyway (firewall files, backup
+   *recommended*. Root on the host is needed anyway (VM creation, backup
    exclusion); mirrors the installer's tooling; easy for an agent to dry-run
    and explain.
 2. **OpenTofu with the `bpg/proxmox` provider** — rejected for v1:
@@ -631,10 +846,18 @@ Estate values live in the consumer's own repository, never here.
    for one step.
 
 **`proxmox-vm`**: Ubuntu 24.04 cloud image → `qm create` with a cloud-init
-drive (user, SSH key, static address), NIC on `bridge`/`tag` with
-`firewall=1`, a second disk for the slot filesystem → firewall file (D8 layer
-2) → boot → copy the release, box config and key over SSH → run the installer
-→ print `doctor`.
+drive (user, SSH key, static address), NIC on `bridge`/`tag`, a second disk
+for the slot filesystem → boot → copy the release, box config and key over SSH → run the installer
+→ run `doctor`, and exit non-zero if any root probe gets through (D8).
+
+**Outside layer: not the provisioner's job** (amended 2026-12-21). The
+provisioner writes no firewall file and never touches the hypervisor's
+firewall; the outside layer is the router segment (D13) or the operator's
+own firewall (D8 layer 2, documented only). The root probes decide whether
+the install passes. The preflight
+refuses when the NIC has a `tag` and reverse-path filtering is not strict:
+`all` and `default` must read `1`, and after boot so must the per-VLAN
+bridge and its VLAN device (D8 layer 1).
 
 **No LXC provisioner** (D2): an LXC would need host-side idmap changes and
 would put the hypervisor's kernel one bug away from every job.
@@ -643,25 +866,50 @@ The provisioner excludes the VM from backups (it holds no state worth
 restoring: restore = re-provision and re-install the key) and shreds its
 staged copy of the key.
 
-The **VLAN-aware bridge change** on the host is not done by any provisioner:
-it can cut every guest off the network, so it is a documented, separately
-confirmed step with a rollback.
+The provisioner never changes the host's bridges. A VLAN tag on the VM's NIC
+needs no bridge change (D8 layer 1). If a host does need a **VLAN-aware
+bridge** for its own reasons, that can cut every guest off the network, so
+it is a documented, separately confirmed step with a rollback. So is the
+`rp_filter` setting.
 
 ### D13. OpenWrt CI segment (`network/openwrt/`)
 
 1. **A UCI script that prints a `uci batch` (dry-run by default) and applies
-   it with `--apply`**: interface, DHCP pool, firewall zone (input REJECT
-   except DHCP/DNS, forward to WAN only), trusted → CI rules for SSH and,
+   it with `--apply`**: interface (IPv6 off on the device), DHCP pool
+   handing out a public resolver (`CI_DNS`), firewall zone of family `any`
+   (input REJECT except DHCP, forward to WAN only, plus a CI → WAN reject
+   for the D8 reject set), trusted → CI rules for SSH and,
    optionally, the metrics ports (`METRICS_PORTS`); BusyBox ash
-   compatible — *recommended*. UCI firewall syntax is the same on fw3
-   (iptables) and fw4 (nftables) (*assumed — spike S5*). Both matter: the
-   first deployment's router runs fw3; current OpenWrt ships fw4.
+   compatible — *recommended*. **One code path for fw3 and fw4**: the same
+   batch gives the same zone on fw3 (iptables) and fw4 (nftables) (*verified*
+   by §7-S5, 2026-12-22: applied unchanged to OpenWrt 21.02.7 and 25.12.7,
+   every command exited 0, and the loaded rulesets match rule for rule in
+   what they accept and reject; only the rule text differs, as fw4 uses sets
+   and one `inet` table. The rulesets were compared, no packets were
+   sent). Both matter: the first deployment's router
+   runs fw3; current OpenWrt ships fw4.
 2. **Documentation only** — rejected: an agent must be able to carry it out.
 3. **fw4 only** — rejected: would not serve the first deployment's fw3 router.
 
 Switch-port and VLAN mapping differ by hardware (DSA `bridge-vlan` vs
 `swconfig`), so the VLAN device is an **input**, with a documented step per
-family, never guessed.
+family, never guessed. On DSA the documented first choice is a VLAN device
+on the one port the hypervisor uses (for example `lanN.<id>`), which leaves
+the LAN bridge's VLAN filtering off. Whether a given switch driver passes
+tagged frames that way is checked live, with a rollback over another path to
+the router (*verified* on the first deployment's router, DSA on kernel 5.4
+with fw3, 2026-12-21; other drivers stay *assumed* until tried). The VLAN
+device input per hardware family:
+
+- **DSA** (most current targets): an 8021q device on the hypervisor's port,
+  `type 8021q`, `ifname <port>` (for example `lan4`), `vid <id>`, name
+  `<port>.<id>`. The `ifname` option is accepted on both 21.02 and 25.12
+  (§7-S5).
+- **`swconfig`** (older targets): a `switch_vlan` with the CPU port and the
+  hypervisor's port tagged, and the interface on `<cpu-device>.<id>`
+  (*assumed*, not tried).
+- **x86 or a plain NIC**: an 8021q device on the NIC, as for DSA (used by
+  §7-S5 on virtio NICs; says nothing about switch drivers).
 
 ### D14. Access to the box
 
@@ -673,6 +921,12 @@ family, never guessed.
    cloud servers have a provider console for root work.
 3. **Tailscale or any tunnel on the box** — rejected: a path from an
    untrusted box into the trusted network that jobs could use.
+
+SSH to the box is made **without agent forwarding** (`ForwardAgent no`; some
+editors' remote-SSH modes forward the agent by default, *assumed*). A job
+that gets root in the VM could otherwise sign with the admin's keys while a
+session is open, and push to the admin's repositories. No network layer can
+stop that. The docs say so, and the threat model lists it.
 
 So the admin needs nothing privileged, the controller writes a secret-free
 `/run/runnerbox/status.json` (slot states, last poll, quota, key fingerprint,
@@ -694,7 +948,8 @@ younger than `QUEUE_ALERT_MINUTES` (default 15).
 - **Heartbeat (required)**: `HEARTBEAT_URL`, a dead-man's-switch service
   pinged over the internet egress the box already has. Healthy → success ping.
   Unhealthy → fail ping with a reason: `credential-rejected`, `rate-limited`,
-  `no-usable-slots`, `queue-stuck`, `runner-cutoff-soon`, `disk-low`. GitHub
+  `no-usable-slots`, `queue-stuck`, `runner-cutoff-soon`, `disk-low`,
+  `outside-layer-open` (a scheduled root probe got through, D8). GitHub
   outage → `degraded` (no fail). The fail ping carries the link to the
   matching section of `docs/operations.md`. Silence (box dead) is what the
   service alerts on.
@@ -772,7 +1027,10 @@ timeout-minutes: 30
   start); `AGENTS.md` as the single agent file (working on the repo + the
   deploy/operate runbook), no `CLAUDE.md`; `docs/threat-model.md`;
   `docs/operations.md`; one `docs/guide/install.md` covering provisioners,
-  router and consumers. Per-topic guides follow as they grow.
+  router, the outside layer's required rules at router and at hypervisor
+  level (D8), and consumers. `AGENTS.md` follows the same rules, so an agent
+  can help an operator check or build either outside layer; the project
+  builds only the router one. Per-topic guides follow as they grow.
 - **CI on GitHub-hosted runners**: ShellCheck, `bats`, ruff and pytest,
   actionlint, gitleaks (allowlisting `*.example` and the placeholder pattern),
   `install.sh --dry-run`. A real install on a hosted VM comes in a later
@@ -788,7 +1046,9 @@ Full version in `docs/threat-model.md`.
 | Threat | Actor → path | Stopped by | Residual |
 |---|---|---|---|
 | Read the App key | malicious job → file system | key `runnerbox` 0400 in a 0750 dir; job runs as `rbslotN` | kernel or setuid exploit |
-| Reach the LAN, the router, the hypervisor's management | malicious job → network | router zone, hypervisor firewall, box nftables; IPv6 off | the router zone **and** the hypervisor firewall both misconfigured |
+| Reach the LAN, the router, the hypervisor's management | malicious job → network | one outside layer (router zone, or the operator's own firewall on a flat LAN), box nftables, strict reverse-path filtering on the hypervisor; IPv6 off; root probes on a timer | the outside layer misconfigured **and** the job root in the VM, until the next probe run |
+| Use the admin's SSH keys | job with root in the VM → a forwarded SSH agent | agent forwarding off for SSH to the box (D14) | an admin who turns it on |
+| Reach services that trust the home's public address | malicious job → internet | — (egress allowlist is a non-goal) | any outside service that allowlists the network's public IP trusts jobs too |
 | Persist into the next job and take its JIT config | malicious job → cron, at, SSH to localhost, processes under subordinate ids | slot users denied cron/at/SSH; reset kills by uid and subordinate range, verifies, quarantines on failure | kernel exploit |
 | Read or tamper with a concurrent job | malicious job → `/proc`, loopback ports, abstract sockets, IPC, files | per-slot user, netns, `/proc` hiding, private IPC/tmp, 0700 homes | kernel exploit |
 | Poison an image another job uses | malicious job → local image store | Docker data wiped per job; no shared cache in v1 | upstream registry compromise |
@@ -804,8 +1064,8 @@ Full version in `docs/threat-model.md`.
 ## 7. Spikes (before the build)
 
 Each is small and throwaway, and its outcome changes the design. **No spike
-runs a job until the box sits behind layer 2 or 3 of D8 with the reject set
-in place.** Steps that need root on the hypervisor, the router or a browser
+runs a job until the box sits behind an outside layer of D8 (layer 1 or
+layer 2) with the reject set in place.** Steps that need root on the hypervisor, the router or a browser
 (App creation) are agent-guided with the owner's explicit yes each time.
 
 | Spike | Question | If it fails |
@@ -821,8 +1081,8 @@ in place.** Steps that need root on the hypervisor, the router or a browser
 More than ten sessions, so it runs as a **staged rollout** on one integration
 branch `feat/<slug>` off `main`. Order, so protection never trails exposure:
 
-1. Spikes S2, S4 (no box needed), then a test box behind the hypervisor
-   firewall (D8 layer 2), then S1, S3, S5.
+1. Spikes S2, S4 (no box needed), then a test box behind an outside layer
+   (D8 layer 1 or 2), then S1, S3, S5.
 2. Installer core with the nftables layer and `doctor`'s negative probes.
 3. Controller, first increment already including the private/fork refusal,
    the ledger and the heartbeat.

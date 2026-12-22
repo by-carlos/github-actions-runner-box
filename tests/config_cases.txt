@@ -1,0 +1,70 @@
+# Shared config cases: both config readers must agree on every line here.
+# Fields are separated by one TAB. In the line field, \t, \r, \\ and \xHH are escapes.
+#   accept<TAB>line<TAB>key<TAB>value   the line parses to key=value
+#   ignore<TAB>line                     the line is skipped (comment or empty)
+#   reject<TAB>line<TAB>kind            the reader fails on line 1 with that kind
+# Each case is written as a one-line file. File-level rules (duplicates, NUL
+# bytes, a missing final newline, lists) are tested in tests/test_config.py.
+
+accept	SLOTS=4	SLOTS	4
+accept	REPO_ALLOWLIST=api,web,docs	REPO_ALLOWLIST	api,web,docs
+accept	METRICS_LISTEN=	METRICS_LISTEN	
+accept	HEARTBEAT_URL=https://hc.example.invalid/ping/abc-123?x=1&y=2	HEARTBEAT_URL	https://hc.example.invalid/ping/abc-123?x=1&y=2
+accept	HEARTBEAT_URL=https://example.invalid/p%20q#frag	HEARTBEAT_URL	https://example.invalid/p%20q#frag
+accept	TRUSTED_SSH_CIDR=192.0.2.0/24,198.51.100.7/32	TRUSTED_SSH_CIDR	192.0.2.0/24,198.51.100.7/32
+accept	RUNNER_LABELS=self-hosted,linux,x64,runnerbox	RUNNER_LABELS	self-hosted,linux,x64,runnerbox
+accept	SLOT_MEMORY_MAX=4G	SLOT_MEMORY_MAX	4G
+accept	GITHUB_APP_KEY_FILE=/etc/runnerbox/app-key.pem	GITHUB_APP_KEY_FILE	/etc/runnerbox/app-key.pem
+accept	ADMIN_USER=ops_admin	ADMIN_USER	ops_admin
+accept	ADMIN_SSH_KEYS_FILE=~admin/.ssh/keys	ADMIN_SSH_KEYS_FILE	~admin/.ssh/keys
+accept	GITHUB_OWNER=a=b	GITHUB_OWNER	a=b
+accept	METRICS_LISTEN=192.0.2.10:9101	METRICS_LISTEN	192.0.2.10:9101
+accept	NODE_EXPORTER=no+yes@1	NODE_EXPORTER	no+yes@1
+accept	QUARANTINE_ALERT_MINUTES=60	QUARANTINE_ALERT_MINUTES	60
+
+ignore	
+ignore	# a comment
+ignore	#SLOTS=4
+ignore	#
+ignore	# comment with "quotes", $(subshells) and \xc3\xa9
+
+reject	  SLOTS=4	syntax
+reject	\tSLOTS=4	syntax
+reject	 # indented comment	syntax
+reject	   	syntax
+reject	SLOTS = 4	syntax
+reject	SLOTS =4	syntax
+reject	export SLOTS=4	syntax
+reject	slots=4	syntax
+reject	1SLOTS=4	syntax
+reject	_SLOTS=4	syntax
+reject	SLOTS	syntax
+reject	=4	syntax
+reject	SLOTS:4	syntax
+reject	SLO TS=4	syntax
+reject	SLOTS\r=4	syntax
+reject	SLOTS=[placeholder: how many slots]	placeholder
+reject	SLOTS=[placeholder:]	placeholder
+reject	HEARTBEAT_URL=[placeholder: ping URL; required]	placeholder
+reject	SLOTS=[placeholder: x] extra	value
+reject	SLOTS=4 	value
+reject	SLOTS= 4	value
+reject	SLOTS=4\r	value
+reject	SLOTS="4"	value
+reject	SLOTS='4'	value
+reject	SLOTS=$(reboot)	value
+reject	SLOTS=${HOME}	value
+reject	SLOTS=`id`	value
+reject	SLOTS=4;reboot	value
+reject	SLOTS=4|sh	value
+reject	SLOTS=4 # comment	value
+reject	SLOTS=a\tb	value
+reject	SLOTS=a\\b	value
+reject	SLOTS=[4]	value
+reject	SLOTS=*	value
+reject	SLOTS=<4>	value
+reject	ADMIN_USER=\xc3\xa9	value
+reject	ADMIN_USER=a!b	value
+reject	SLOT=4	unknown-key
+reject	GITHUB_TOKEN=abc	unknown-key
+reject	SLOTS_MAXIMUM=4	unknown-key

@@ -1,0 +1,60 @@
+# The runner box controller (design D4). Polls GitHub, hands single-use JIT
+# configurations to ready slots. Paths: plan decision D-21.
+[Unit]
+Description=Runner box controller
+After=network-online.target runnerbox-nft.service
+Wants=network-online.target
+# Restart=on-failure is for real crashes only; five in ten minutes stops it.
+StartLimitIntervalSec=10min
+StartLimitBurst=5
+
+[Service]
+Type=notify
+NotifyAccess=main
+User=runnerbox
+# New files get this group, so the admin user can read the status file (design
+# D14). The ledger is behind a 0750 directory, a jit file gets its slot's group
+# from the setgid drop directory.
+Group=runnerbox-admin
+SupplementaryGroups=runnerbox
+ExecStart=/usr/local/bin/runnerbox daemon --config /etc/runnerbox/box.env
+# SIGHUP re-reads the config and the App key (key rotation).
+ExecReload=/bin/kill -HUP $MAINPID
+# The loop pings each cycle and while it waits; a hung controller is restarted.
+WatchdogSec=5min
+Restart=on-failure
+RestartSec=10s
+# Exit 2 is a bad config or an unreadable key: restarting cannot fix it.
+RestartPreventExitStatus=2
+TimeoutStopSec=90s
+Environment=PYTHONDONTWRITEBYTECODE=1
+UMask=0027
+
+# Sandboxing: the controller needs the network, its ledger and the drop dirs.
+ProtectSystem=strict
+ReadWritePaths=/var/lib/runnerbox /run/runnerbox
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+
+[Install]
+WantedBy=multi-user.target

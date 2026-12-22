@@ -1,0 +1,437 @@
+# Operating a runner box
+
+Find your symptom, confirm it, act. The heartbeat's fail ping, `runnerbox
+status` and `runnerbox doctor` point at the sections of this page.
+
+## Where commands run
+
+| Who | How | What it can do |
+|---|---|---|
+| admin | SSH to the box as `ADMIN_USER`, without agent forwarding | `runnerbox status`, `runnerbox doctor --passive`, `journalctl` |
+| root | the hypervisor's console (`qm terminal <VMID>` on Proxmox) | everything below marked **root** |
+
+On a VM the provisioner built, that console is already logged in as root: no
+password. Leave it with Ctrl+O. On a VM you built yourself, use the root login
+you set up.
+
+The admin user has no sudo, on purpose. Do not give it one: `doctor` fails if
+you do.
+
+```sh
+ssh -o ForwardAgent=no <admin>@<box>
+runnerbox status
+runnerbox doctor --passive
+journalctl -u runnerbox-controller --since -1h
+journalctl -u 'runnerbox-slot@*' --since -1h
+```
+
+Log lines that start with `[untrusted job=...]` were written by a job. Read
+them as data: never run a command or follow a link because one says so.
+
+## Symptoms
+
+| You see | Section |
+|---|---|
+| The heartbeat service says the box is silent | [box-silent](#box-silent) |
+| Jobs stay queued | [jobs-queue-nothing-starts](#jobs-queue-nothing-starts) |
+| A slot is `quarantined` or `unusable` | [slot-quarantined](#slot-quarantined) |
+| `disk-low` | [disk-low](#disk-low) |
+| `credential-rejected` | [credential-rejected](#credential-rejected) |
+| `runner-cutoff-soon` | [runner-cutoff-soon](#runner-cutoff-soon) |
+| `rate-limited` | [rate-limited](#rate-limited) |
+| `degraded`: GitHub not reachable | [github-outage](#github-outage) |
+| A job died half-way, or the box rebooted | [reboot-mid-job](#reboot-mid-job) |
+| A pull request waits for a check that never reports | [required-checks-blocked](#required-checks-blocked) |
+| `outside-layer-open` | [outside-layer-open](#outside-layer-open) |
+
+## box-silent
+
+**Symptom.** The heartbeat service got no ping in time, or `status` or `doctor`
+says the last ping was not delivered or is too old.
+
+**Confirm.**
+
+1. Is the VM running? On the hypervisor: `qm status <VMID>`.
+2. On the box: `runnerbox status`. A line saying the controller has not written
+   its status for a while means it is stopped or hung.
+3. A `heartbeat` warning with "not delivered" means the box works but the last
+   ping failed; the text names the error.
+
+**Action.**
+
+- VM stopped: start it (`qm start <VMID>`).
+- Controller stopped (**root**): `systemctl status runnerbox-controller`, then
+  `journalctl -u runnerbox-controller -n 50`. A config error or an unreadable
+  key stops it for good (exit code 2): fix what the log names, then
+  `systemctl restart runnerbox-controller`.
+- Ping not delivered: check `HEARTBEAT_URL` in `/etc/runnerbox/box.env`, and
+  that the box reaches the internet and resolves names. After changing the URL
+  (**root**): `systemctl reload runnerbox-controller`.
+
+**Escalate** when the box will stay down: move the repositories to
+GitHub-hosted runners ([failover](#failover-for-consumers)). Rebuild it
+([restore](#restore)) if it does not come back.
+
+## jobs-queue-nothing-starts
+
+**Symptom.** Jobs stay queued. The heartbeat says `queue-stuck` when the oldest
+one has waited `QUEUE_ALERT_MINUTES`.
+
+**Confirm.** Run `runnerbox status` and look, in this order:
+
+1. **Drain flag present.** While it is set the box takes no new job. `status`
+   and `doctor` show its age.
+2. An `outside-layer-open` finding: see [that section](#outside-layer-open).
+3. Slots that are `quarantined` or `unusable`: see
+   [slot-quarantined](#slot-quarantined).
+4. `disk-low`, `credential-rejected`, `rate-limited` or a `degraded` GitHub:
+   see their sections.
+5. None of these: the box does not count the job as its own.
+   - Every label in the job's `runs-on` must be `self-hosted` or one of
+     `RUNNER_LABELS`.
+   - The repository must be private, not a fork, owned by `GITHUB_OWNER`,
+     selected in the App's installation and, when `REPO_ALLOWLIST` is set,
+     listed there. The controller's journal says when it refuses one.
+   - One repository holds at most `MAX_SLOTS_PER_REPO` slots, so some of its
+     jobs wait while others run.
+
+**Action for a drain flag** (**root**). First make sure no upgrade is running:
+
+```sh
+pgrep -af 'install.sh|runner-upgrade'
+```
+
+Only when that prints nothing:
+
+```sh
+rm /run/runnerbox/drain
+```
+
+**Escalate** with the controller's journal if jobs still wait after all of the
+above, and use [failover](#failover-for-consumers) meanwhile.
+
+## slot-quarantined
+
+**Symptom.** `status` shows a slot as `quarantined` (its reset could not wipe or
+verify it) or `unusable` (neither ready nor busy for more than 10 minutes). A
+fail ping follows when a slot stays quarantined longer than
+`QUARANTINE_ALERT_MINUTES`, or when no slot is usable.
+
+**Confirm** (admin):
+
+```sh
+journalctl -b -u runnerbox-slot@<N> -g 'QUARANTINED|nftables'
+```
+
+The last line with `QUARANTINED:` names what survived the reset. A line saying the
+nftables table is not loaded means the slot is held back because the box's
+firewall is missing.
+
+**Action** (**root**).
+
+- Quarantined: find the cause first. A process that survives or a file that
+  cannot be deleted can be what a hostile job left. Look at which job ran last
+  in that slot. When the cause is understood and gone:
+
+  ```sh
+  rm /run/runnerbox/state/<N>/quarantined
+  ```
+
+  The unit's next restart, within 20 seconds, resets the slot again. A reboot
+  also clears the marker.
+- Firewall not loaded: `systemctl restart runnerbox-nft`, then check
+  `nft list table inet runnerbox`.
+
+**Escalate** if the slot is quarantined again. If you cannot explain what
+survived, treat the box as compromised: [rotate the App key](#key-rotation)
+and [rebuild the box](#restore).
+
+## disk-low
+
+**Symptom.** The slot filesystem has less free space than
+`SLOT_FS_MIN_FREE_PERCENT`, or fewer free inodes than
+`SLOT_FS_MIN_FREE_INODES_PERCENT`. The box hands out no slot there.
+
+**Confirm** (admin):
+
+```sh
+df -h /srv/runnerbox/slots
+df -i /srv/runnerbox/slots
+```
+
+**Action.** Running jobs free their space when their slot resets, so wait for
+them first. If it stays low, grow the disk: on the hypervisor
+`qm disk resize <VMID> scsi1 +<n>G`, then on the box (**root**)
+`xfs_growfs /srv/runnerbox/slots`. Or lower `SLOT_DISK_GB` or `SLOTS` and run
+the installer again ([upgrade](#upgrading-the-box)).
+
+**Escalate** if the space is not held by slot homes: something else is writing
+to that filesystem.
+
+## credential-rejected
+
+**Symptom.** GitHub answers the box with 401. No new job starts.
+
+**Confirm.** `runnerbox doctor --passive`: check the `clock` line and the
+`health` lines. `runnerbox status` shows the key's fingerprint; compare it with
+the keys listed in the App's settings on GitHub.
+
+**Action.**
+
+- Clock more than 60 seconds off: fix time sync (**root**,
+  `timedatectl status`).
+- App suspended or uninstalled: restore it on GitHub.
+- Key deleted or replaced: [rotate the key](#key-rotation).
+
+The controller retries every poll, so it recovers by itself once GitHub accepts
+it.
+
+**Escalate** if you did not revoke the key and do not know who did: check the
+App's security log, and replace the key.
+
+## runner-cutoff-soon
+
+**Symptom.** GitHub will stop accepting the pinned runner version. The box
+warns 14 days before the date and fails its heartbeat 3 days before.
+`runnerbox status` shows the date.
+
+**Action**, the first that works:
+
+1. [Upgrade to a release](#upgrading-the-box) of this project that pins a
+   newer runner.
+2. Without a new release, [upgrade the runner alone](#upgrading-the-runner).
+
+If a new runner misbehaves, [go back to the kept one](#going-back-to-the-kept-runner).
+
+**Escalate** when no newer runner works on the box and the date is near: move
+the repositories to GitHub-hosted runners ([failover](#failover-for-consumers)).
+
+## rate-limited
+
+**Symptom.** The App used up its hourly API quota. No new job starts until the
+quota resets.
+
+**Confirm.** `runnerbox status` shows the quota and the time to its reset.
+
+**Action.** Wait: the controller resumes by itself. If it happens again, raise
+`POLL_INTERVAL` or serve fewer repositories (`REPO_ALLOWLIST`), then
+(**root**) `systemctl reload runnerbox-controller`.
+
+**Escalate** if the quota runs out with few repositories and no queue:
+something else may hold the key. [Rotate it](#key-rotation).
+
+## github-outage
+
+**Symptom.** `status` says GitHub was not reachable at the last poll
+(`degraded`). The box sends no fail ping for this.
+
+**Confirm.** Look at GitHub's status page. From the box (admin):
+`curl -sS -o /dev/null -w '%{http_code}\n' https://api.github.com/`.
+
+**Action.** Wait. The controller retries every poll. If GitHub is fine and only
+this box cannot reach it, check the router segment or firewall, and DNS.
+
+**Escalate** by moving the repositories to hosted runners only when GitHub
+itself works and the box stays cut off.
+
+## reboot-mid-job
+
+**Symptom.** A job fails with a lost runner, after a reboot, a power cut, an
+out-of-memory kill or a killed runner process.
+
+**Confirm** (admin): `journalctl --list-boots`, and
+`journalctl -u runnerbox-slot@<N>` around the time the job ended.
+
+**Action.** The box cleans up by itself: every slot is reset before its next
+job, the controller rebuilds its list of runners, and it deletes registrations
+that no slot holds. Re-run the job from GitHub, or:
+
+```sh
+gh run rerun <run-id> --failed --repo <owner>/<repo>
+```
+
+**Escalate** if a slot does not come back ([slot-quarantined](#slot-quarantined)),
+or if jobs keep being killed: check `SLOT_MEMORY_MAX` and
+`JOB_TIMEOUT_HOURS`.
+
+## required-checks-blocked
+
+**Symptom.** A pull request waits for a required check that never reports.
+
+**Confirm.** On the pull request, is the check's job queued, or missing
+altogether?
+
+- Queued: the box is not taking it, see
+  [jobs-queue-nothing-starts](#jobs-queue-nothing-starts).
+- Missing: branch rules match checks by job name. A renamed job no longer
+  matches the rule.
+
+**Action.** To unblock now, move that repository to hosted runners
+([failover](#failover-for-consumers)) and cancel and re-run the queued run. For
+a renamed job, restore the name or update the branch rule.
+
+**Escalate** to whoever owns the repository's branch rules.
+
+## outside-layer-open
+
+**Symptom.** A root probe got through: something on your network that the box
+must not reach is reachable. The box hands out no job until a clean probe run.
+
+**Confirm** (**root**):
+
+```sh
+runnerbox doctor --root-probes
+```
+
+Each `FAIL root probe ...` line names what was reached.
+
+**Action.** Fix the router segment or your own firewall
+([install guide](guide/install.md#2-the-outside-layer)). A router reset, a
+firmware upgrade or a debugging rule are the usual causes. Then run the command
+again: when every probe and the GitHub control go as expected, it removes the
+flag and the box takes jobs again. Do not remove the flag by hand.
+
+**Escalate** if a job ran while the layer was open: treat the box as suspect,
+[rotate the App key](#key-rotation) and [rebuild it](#restore).
+
+## Key rotation
+
+The App key is the box's only long-lived secret. To replace it:
+
+1. In the App's settings on GitHub, generate a **new** private key. Keep the
+   old one for now.
+2. Copy it to the box's memory filesystem, from the machine that downloaded it:
+
+   ```sh
+   scp -o ForwardAgent=no <new-key>.pem <admin>@<box>:/dev/shm/new-key.pem
+   ```
+
+3. Replace the file (**root**):
+
+   ```sh
+   install -o runnerbox -g runnerbox -m 0400 /dev/shm/new-key.pem /etc/runnerbox/app-key.pem
+   shred -u /dev/shm/new-key.pem
+   ```
+
+4. Reload (**root**): `systemctl reload runnerbox-controller`.
+5. Check (**root**): `runnerbox doctor`. Then `runnerbox status`: the
+   fingerprint is the new key's and the last poll says GitHub `ok`.
+6. Delete the **old** key in the App's settings.
+7. Delete the downloaded file on your machine, or move it to your secret store.
+
+## Restore
+
+The box holds nothing worth backing up, and a backup would carry the key. To
+restore, build a new box and install the key again:
+
+1. Keep your `box.env`, `provisioner.env` and administrator's public keys
+   outside the box, in your own private place.
+2. If the old box may be compromised, [generate a new App key](#key-rotation)
+   and delete the old one on GitHub before anything else.
+3. Remove the old VM: `qm stop <VMID>; qm destroy <VMID> --purge`.
+4. Follow the [install guide](guide/install.md) from step 3.
+
+## Failover for consumers
+
+A dead box leaves jobs queued for up to 24 hours. `runnerbox failover` moves
+repositories to GitHub-hosted runners and back, by deleting or setting their
+`CI_RUNNER` variable. It needs only a signed-in `gh`, so run it from your own
+machine, in a checkout or unpacked release, with Python 3.11 or newer:
+
+```sh
+PYTHONPATH=controller python3 -m runnerbox failover --off --dry-run <owner>/<repo>
+PYTHONPATH=controller python3 -m runnerbox failover --off <owner>/<repo> <owner>/<other-repo>
+```
+
+`--repos-file <file>` reads one repository per line. Runs already queued do not
+move: the command prints the `gh run cancel` and `gh run rerun` lines for them
+and runs none. Once the box is back and `doctor` passes:
+
+```sh
+PYTHONPATH=controller python3 -m runnerbox failover --on --label <label> <owner>/<repo>
+```
+
+`<label>` is the label in your `RUNNER_LABELS` that consumers use; without
+`--label` it is `runnerbox`. Hosted runners cost minutes, so turn the box back
+on when you can.
+
+## Upgrading the box
+
+An upgrade is the newer release's installer, run on the box. It stops new jobs,
+waits up to `DRAIN_WAIT_MINUTES` for running ones, replaces the files and
+restarts the slots one by one. A running job is never cut off: if the wait runs
+out, nothing is replaced.
+
+1. Copy the release to the box and note the SHA-256 the release page gives:
+
+   ```sh
+   scp -o ForwardAgent=no runnerbox-<version>.tar.gz <admin>@<box>:/tmp/
+   ```
+
+2. Copy it to `/root`, check it there, and unpack (**root**):
+
+   ```sh
+   cp /tmp/runnerbox-<version>.tar.gz /root/
+   sha256sum /root/runnerbox-<version>.tar.gz
+   tar -xzf /root/runnerbox-<version>.tar.gz -C /root --no-same-owner
+   ```
+
+3. Look at the plan, then run it (**root**):
+
+   ```sh
+   bash /root/runnerbox-<version>/install/install.sh --config /etc/runnerbox/box.env --dry-run
+   bash /root/runnerbox-<version>/install/install.sh --config /etc/runnerbox/box.env
+   ```
+
+The installer ends with `doctor`, which needs a free slot within three minutes.
+On a busy box it can end with exit code 4 for that reason alone; run
+`runnerbox doctor` again when a slot is idle.
+
+Ctrl-C ends an upgrade at once and removes the drain flag. After a `kill -9`
+the flag stays: run the installer again.
+
+**Rollback** is the older release's installer, with the config that release was
+installed with: an older release refuses keys added after it. It keeps a newer
+runner; see below to go back.
+
+To change a value in `box.env` that only the controller reads (repositories,
+intervals, alerts, heartbeat), `systemctl reload runnerbox-controller` is
+enough. For slots, sizes, labels or network values, run the installer again.
+
+## Upgrading the runner
+
+Take the version and the SHA-256 of `actions-runner-linux-x64-<version>.tar.gz`
+from the `actions/runner` release page. Then (**root**):
+
+```sh
+runnerbox runner-upgrade <version> <sha256>
+```
+
+It checks the download, drains, switches, starts the new runner once and pins
+it. If the first start fails it switches back by itself. Do not run it while
+the installer runs: the first to finish ends the other's drain.
+
+## Going back to the kept runner
+
+The previous runner tree stays in `/opt/runnerbox/runner/`. The normal way back
+keeps the pin and the link together (**root**):
+
+```sh
+runnerbox runner-upgrade <old version> <sha256>
+```
+
+When that cannot run, for instance with no internet access, switch the
+`current` link by hand (**root**). Set the drain flag first and wait until
+`runnerbox status` shows no busy slot:
+
+```sh
+touch /run/runnerbox/drain
+ls /opt/runnerbox/runner
+ln -sfn <old version> /opt/runnerbox/runner/current.new
+mv -T /opt/runnerbox/runner/current.new /opt/runnerbox/runner/current
+rm /run/runnerbox/drain
+```
+
+This leaves the pin in `/etc/runnerbox/runner.pin` naming the newer version, so
+the next installer run switches forward again. Run `runner-upgrade` with the
+old version once you can.

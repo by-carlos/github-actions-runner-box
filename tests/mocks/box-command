@@ -1,0 +1,196 @@
+#!/usr/bin/env bash
+# One stand-in for every system command the installer runs. The tests copy it
+# into a directory on PATH under each command's name; nothing here needs root
+# or touches anything outside the staged root ($RB_ROOT) and $MOCK_STATE.
+#
+# Every call is appended to $MOCK_STATE/log as "<command> <args>".
+#   MOCK_FAIL        extended regex: a matching log line fails with exit 10,
+#                    a code the step contract would otherwise read as "changed"
+#   MOCK_UID         what `id -u` prints (default 0)
+#   MOCK_CONTAINER   the container type; empty means not a container
+#   MOCK_SLOT_FS     "<fstype> <options>" of the slot filesystem; "none" means
+#                    it is not a mount point
+#   MOCK_DISK_FREE   MiB free (default 50000)
+#   MOCK_FINGERPRINT the fingerprint gpg shows for Docker's key
+# Downloads come from $MOCK_STATE/downloads/<file name>.
+set -euo pipefail
+
+name=$(basename "$0")
+real() { exec "/usr/bin/$name" "$@"; }
+state=$MOCK_STATE
+etc=$RB_ROOT/etc
+
+# Reads are not logged: the log is the list of changes the installer made.
+case $name in
+id)
+	[[ $* == -u ]] || real "$@"
+	echo "${MOCK_UID:-0}"
+	exit 0
+	;;
+uname) echo x86_64; exit 0 ;;
+stat)
+	[[ $1 == -c && $2 == '%a %U:%G' ]] || real "$@"
+	key=$(/usr/bin/stat -c '%d:%i' -- "${@: -1}")
+	owner=$(awk -v key="$key" '$1 == key { owner = $2 } END { print owner }' "$state/owners")
+	echo "$(/usr/bin/stat -c '%a' -- "${@: -1}") ${owner:-root:root}"
+	exit 0
+	;;
+df) printf 'Avail\n%s\n' "${MOCK_DISK_FREE:-50000}"; exit 0 ;;
+systemd-detect-virt)
+	echo "${MOCK_CONTAINER:-none}"
+	[[ -n ${MOCK_CONTAINER:-} ]]
+	exit
+	;;
+findmnt)
+	slot_fs=${MOCK_SLOT_FS:-xfs rw,nosuid,nodev,prjquota}
+	case "$*" in
+	*--mountpoint*) [[ $slot_fs != none ]] && echo "$slot_fs" ;;
+	*TARGET*) echo "$RB_ROOT/srv/runnerbox/slots $slot_fs" ;;
+	*" $RB_ROOT/run/"*) echo tmpfs ;;
+	*) echo ext4 ;;
+	esac
+	exit
+	;;
+dpkg-query)
+	grep -qxF -- "${@: -1}" "$state/packages" || exit 1
+	printf installed
+	exit 0
+	;;
+gpg)
+	echo "fpr:::::::::${MOCK_FINGERPRINT:-9DC858229FC7DD38854AE2D88D81803C0EBFCD88}:"
+	exit 0
+	;;
+nft)
+	case "$*" in
+	"list table "*) [[ -f $state/table ]] || exit 1; exit 0 ;;
+	"list tables" | "-c "*) exit 0 ;;
+	esac
+	;;
+sshd) # -T: the first value of a setting wins, AllowUsers adds up
+	cat "$etc"/ssh/sshd_config.d/*.conf | awk 'NF && $1 !~ /^#/ {
+		key = tolower($1); $1 = key
+		if (key == "allowusers") for (i = 2; i <= NF; i++) print key, $i
+		else if (!seen[key]++) print
+	}'
+	exit 0
+	;;
+sudo) # -l -U <user>: only rules that name the user
+	if { cat "$etc/sudoers" "$etc"/sudoers.d/* 2>/dev/null || true; } | grep "^${*: -1}[[:space:]]"; then
+		echo "User ${*: -1} may run the commands above on box"
+	else
+		echo "User ${*: -1} is not allowed to run sudo on box."
+	fi
+	exit 0
+	;;
+esac
+if [[ $name == systemctl && $1 == is-enabled ]]; then
+	grep -qxF -- "${@: -1}" "$state/enabled"
+	exit
+fi
+if [[ $name == xfs_quota && $* == *report* ]]; then
+	cat "$state/quota"
+	exit 0
+fi
+
+line="$name $*"
+echo "$line" >>"$state/log"
+if [[ -n ${MOCK_FAIL:-} && $line =~ $MOCK_FAIL ]]; then
+	echo "mock $name: failing as asked" >&2
+	exit 10
+fi
+
+next_id() { # <first> <step>
+	local id=$1
+	while cut -d: -f3 "$etc/passwd" "$etc/group" | grep -qx "$id"; do id=$((id + $2)); done
+	echo "$id"
+}
+
+add_member() { # <group> <user>
+	awk -F: -v OFS=: -v group="$1" -v user="$2" \
+		'$1 == group { $4 = ($4 == "" ? user : $4 "," user) } { print }' "$etc/group" >"$state/group"
+	cat "$state/group" >"$etc/group"
+}
+
+case $name in
+apparmor_parser | sysctl) ;;
+nft) cp -- "${*: -1}" "$state/table" ;; # -f <file>: the kernel's table
+chown)
+	echo "$(/usr/bin/stat -c '%d:%i' -- "$2") $1" >>"$state/owners"
+	;;
+useradd)
+	user=${*: -1} home="" shell="" system=0 create=0
+	while [[ $# -gt 1 ]]; do
+		case $1 in
+		--home-dir) home=$2; shift ;;
+		--shell) shell=$2; shift ;;
+		--password) shift ;;
+		--system) system=1 ;;
+		--create-home) create=1 ;;
+		esac
+		shift
+	done
+	if [[ $system == 1 ]]; then id=$(next_id 999 -1); else id=$(next_id 1000 1); fi
+	home=${home:-/home/$user}
+	echo "$user:x:$id:$id::$home:$shell" >>"$etc/passwd"
+	echo "$user:x:$id:" >>"$etc/group"
+	[[ $create == 0 ]] || mkdir -p "$RB_ROOT$home"
+	;;
+groupadd) echo "${*: -1}:x:$(next_id 999 -1):" >>"$etc/group" ;;
+userdel) # with the user's own group, as Ubuntu's login.defs has it
+	for file in passwd group; do
+		awk -F: -v user="$1" '$1 != user' "$etc/$file" >"$state/$file"
+		cat "$state/$file" >"$etc/$file"
+	done
+	;;
+usermod)
+	[[ $1 != --append ]] || add_member "$3" "$4"
+	;;
+gpasswd) # --delete <user> <group>
+	awk -F: -v OFS=: -v group="$3" -v user="$2" '$1 == group {
+		n = split($4, m, ","); $4 = ""
+		for (i = 1; i <= n; i++) if (m[i] != user) $4 = $4 ($4 == "" ? "" : ",") m[i]
+	} { print }' "$etc/group" >"$state/group"
+	cat "$state/group" >"$etc/group"
+	;;
+apt-get)
+	[[ $* == *" install "* ]] || exit 0
+	packages=${*#* install }
+	tr ' ' '\n' <<<"$packages" >>"$state/packages"
+	if [[ $packages == *docker-ce* ]]; then
+		printf '%s\n' docker.socket docker.service containerd.service >>"$state/enabled"
+	fi
+	;;
+curl)
+	while [[ $# -gt 1 ]]; do
+		[[ $1 != -o ]] || out=$2
+		shift
+	done
+	cp "$state/downloads/$(basename "$1")" "$out"
+	;;
+systemctl)
+	case $1 in
+	enable) echo "$2" >>"$state/enabled" ;;
+	disable)
+		grep -vxF -- "${@: -1}" "$state/enabled" >"$state/enabled.new" || true
+		mv "$state/enabled.new" "$state/enabled"
+		;;
+	esac
+	;;
+systemd-tmpfiles)
+	while read -r type path mode user group; do
+		[[ $type == d ]] || continue
+		mkdir -p "$RB_ROOT$path"
+		echo "$(/usr/bin/stat -c '%d:%i' "$RB_ROOT$path") $user:$group" >>"$state/owners"
+		chmod "$mode" "$RB_ROOT$path"
+	done <"$RB_ROOT${*: -1}"
+	;;
+xfs_quota)
+	if [[ $* =~ bhard=([0-9]+)g\ ([0-9]+) ]]; then
+		echo "#${BASH_REMATCH[2]} 0 0 $((BASH_REMATCH[1] * 1024 * 1024)) 00 [------]" >>"$state/quota"
+	fi
+	;;
+*)
+	echo "mock: unexpected command $line" >&2
+	exit 99
+	;;
+esac

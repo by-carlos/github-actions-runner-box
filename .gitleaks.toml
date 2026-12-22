@@ -1,0 +1,20 @@
+# gitleaks configuration: the default rules, plus one allowlist entry.
+#
+# Templates (`*.example`) write every value as `[placeholder: what goes here]`
+# (design D18). Only a line whose whole value is that placeholder is
+# allowlisted — never whole `*.example` files — so a real value pasted into a
+# template is still reported, even with a placeholder left beside it.
+#
+# The target is the line, not the rule's match: no default rule's match can
+# contain `[placeholder: ...]` (it has spaces and brackets), so a match-target
+# entry would never fire, while a placeholder that quotes a token-shaped
+# example does trip rules such as github-pat.
+title = "runner box"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Template placeholders: a whole KEY=[placeholder: what goes here] line"
+regexTarget = "line"
+regexes = ['''^\+?\s*[A-Za-z_][A-Za-z0-9_]*=\[placeholder: [^\]]*\]\s*$''']
