@@ -108,6 +108,12 @@ def test_a_silent_controller_fails(status):
     assert (finding.level, finding.section) == ("FAIL", SILENT)
 
 
+def test_a_silent_controller_leaves_the_boxs_state_unknown(status):
+    """Its last status still says "ok": that is no news about the box now."""
+    first = cmd_status.lines(status, status["written_at"] + 420, "box1")[0]
+    assert first == "box box1: unknown, the controller is silent (last known: ok)"
+
+
 def test_the_drain_flag_shows_its_age_and_warns_past_the_cap(status):
     status["drain"].update(set=True, age_seconds=295)
     finding = cmd_status.drain_finding(status, NOW)
