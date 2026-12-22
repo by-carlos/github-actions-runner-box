@@ -236,7 +236,7 @@ def test_dry_run_prints_every_step_and_changes_nothing(box):
         "runner planned",
         "controller planned",
         "hardening planned",
-        "node_exporter skipped (not implemented)",
+        "node_exporter ok",
         "units planned",
     ]
     assert box.snapshot() == before
@@ -271,7 +271,7 @@ def test_fresh_install_exits_0(box):
         "runner changed",
         "controller changed",
         "hardening changed",
-        "node_exporter skipped (not implemented)",
+        "node_exporter ok",
         "units changed",
     ]
     assert "doctor ran" in proc.stdout
@@ -298,7 +298,7 @@ def test_second_run_changes_no_file(box):
         "runner ok",
         "controller ok",
         "hardening ok",
-        "node_exporter skipped (not implemented)",
+        "node_exporter ok",
         "upgrade_finish skipped (not implemented)",
         "units changed",  # the units are restarted
     ]

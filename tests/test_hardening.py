@@ -125,12 +125,10 @@ def test_slot_rejects_come_before_any_established_accept(box):
     ],
 )
 def test_input_admits_ssh_and_metrics_from_the_trusted_range_only(box, listen, exporter, ports):
-    install(
-        box,
-        METRICS_LISTEN=listen,
-        NODE_EXPORTER=exporter,
-        TRUSTED_SSH_CIDR="192.0.2.0/24,203.0.113.7",
-    )
+    trusted = "192.0.2.0/24,203.0.113.7"
+    box.values.update(METRICS_LISTEN=listen, NODE_EXPORTER=exporter, TRUSTED_SSH_CIDR=trusted)
+    # The node_exporter step comes later and has its own reasons to refuse.
+    assert "hardening changed" in step_lines(box.install())
     text = box.read(NFT_FILE)
     expected = [
         "type filter hook input priority filter; policy drop;",
