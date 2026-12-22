@@ -29,7 +29,7 @@ protocol, finish protocol).
 | S12 Controller daemon | done | yes | 2026-12-22 | Daemon loop, slot state from files, atomic JIT hand-off, drain/disk/watchdog, controller unit; 62 tests |
 | S13 Box hardening step | todo | — | — | — |
 | S14 Slot units: reset, run, systemd hardening | todo | — | — | — |
-| S15 Heartbeat, health, status file, deprecation check | todo | — | — | — |
+| S15 Heartbeat, health, status file, deprecation check | doing | yes | 2026-12-22 | Heartbeat, health test, status file and daily deprecation check, wired into the daemon; 64 new tests, check passes |
 | S16 Proxmox VM provisioner | todo | — | — | — |
 | S17 Controller metrics page and node_exporter option | todo | — | — | — |
 | S18 `doctor` and `status` | todo | — | — | — |
@@ -1398,16 +1398,19 @@ Deprecation table (days to the cut-off → level and ping):
 | 3 | fail | fail | `[3-days-fail] PASSED` |
 | past | fail | fail | `[past-fail] PASSED` |
 
-Check entry point, `python3 tools/check.py`, exit 0:
+Check entry point, `python3 tools/check.py`, exit 0, re-run after merging `origin/plan-runner-box` (S10) into the stage branch; the 64 tests above passed again on the merged result (`64 passed in 7.28s`):
 
 ```
-== shellcheck (24 files): ok
+== shellcheck (25 files): ok
 == ruff check: ok - All checks passed!
-== ruff format --check: ok - 43 files already formatted
-== pytest: ok - 441 passed in 17.43s
+== ruff format --check: ok - 45 files already formatted
+== pytest: ok - 657 passed in 19.49s
 == installer dry run: ok - install.sh: done (dry run, nothing changed)
 check: all 5 checks passed
 ```
+
+Actuals: 2026-12-22T02:46:43.084Z → 2026-12-22T02:54:51.331Z · 8 min · tokens in=47 out=70375 cache_read=4180672 cache_write=251255 · subagents=0
+Artifacts check: outside: controller/runnerbox/github.py (by hand, from `git log --name-only origin/plan-runner-box..HEAD`: this session's permission mode refused `cd` into the worktree, so `finish.py` and `artifacts_check.py`, which read the current directory, could not run; the client needed a public method for the deprecation endpoint)
 
 #### Parked
 
