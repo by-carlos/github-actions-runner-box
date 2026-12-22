@@ -36,7 +36,7 @@ protocol, finish protocol).
 | S19 Upgrade, rollback, drain and `runner-upgrade` | done | yes | 2026-12-22 | Upgrade hooks: drain, slot-by-slot restart, surplus slots removed; `runner-upgrade` with automatic switch back; 32 new tests with stand-ins, not run on a real box |
 | S20 README, threat model, CONTRIBUTING, SECURITY | done | yes | 2026-12-23 | README, threat model, CONTRIBUTING, SECURITY written; spikes/ removed; check passes (1149 tests) |
 | S21 Operations guide, install guide, agent runbook | done | yes | 2026-12-23 | Operations guide, install guide, AGENTS.md and changelog written; anchor test added; check passes (1158 tests) |
-| S22 Release automation | doing | yes | 2026-12-23 | Deterministic tarball builder, release and runner-bump workflows, Dependabot; 15 new tests, release workflow not run (needs a tag) |
+| S22 Release automation | doing | yes | 2026-12-23 | Deterministic tarball builder, release and runner-bump workflows, Dependabot; bump workflow tried on GitHub, release workflow not run (needs a tag) |
 | S23 Live verification on a fresh test VM | todo | — | — | — |
 | S24 Release v0.1.0 and teardown | todo | — | — | — |
 | S25 Carry decisions out of `.plan/` | todo | — | — | — |
@@ -2358,14 +2358,41 @@ Local actionlint 1.7.12 on the three workflows: no findings. Full pytest run: 11
 
 Rehearsal of the bump workflow's own shell steps on the workstation, with GitHub writes stubbed: with the current pin it stops ("The pin is current."); with the pin set back to 2.339.0 it finds 2.339.1, downloads it, matches GitHub's recorded digest and writes a pin file identical to the repository's.
 
+Bump workflow on GitHub (with the operator's yes, on a throwaway branch whose pin was set back to 2.339.0 and whose copy of the workflow had an extra `push` trigger, since the run button needs the file on `main`): run green in 12 s; it opened a pull request changing only the pin file. That pull request is closed and both branches are deleted.
+```
+✓ bump in 12s
+ install/runner.pin | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+```
+CI on that pull request read `action_required`, as the docs say.
+
+CI on the stage's PR (URL line removed; actionlint, gitleaks and the fixed-checksum test run inside it):
+```
+✓ plan-runner-box-s22 CI by-carlos/github-actions-runner-box#33 · 51052069770
+Triggered via pull_request about 5 minutes ago
+
+JOBS
+✓ check in 4m47s (ID 157626431859)
+
+For more information about the job, try: gh run view --job=157626431859
+Python 3.12.3
+== shellcheck (19 files): ok
+== ruff check: ok - All checks passed!
+== ruff format --check: ok - 62 files already formatted
+== pytest: ok - 1171 passed, 2 skipped in 260.70s (0:04:20)
+== installer dry run: ok -   preflight: 5 problem(s); a real run would stop here with exit code 3
+check: all 5 checks passed
+12:05PM INF no leaks found
+```
+
 #### As built
 
 - **Build from a commit.** `tools/dist.py` reads a commit (`--ref`, default `HEAD`), never the working tree, and uses the commit's time for every entry. So S23 must build from the commit that S24 will tag: another commit gives other bytes even with the same files.
 - **Same bytes on two machines.** S24 compares a file built by CI with one built on the workstation. `test_same_bytes_on_every_machine` holds a fixed checksum and passes only where Python and zlib give the same bytes; it runs in CI too.
 - **Release workflow:** tags `v<x>.<y>.<z>` only. The release notes are that version's `CHANGELOG.md` section; without one the job fails.
-- **Bump workflow:** needs the repository setting "Allow GitHub Actions to create and approve pull requests" (off when this stage started). CI on its pull requests waits for "Approve workflows to run". The schedule and the run button work only once the file is on `main`. Closing its pull request unmerged skips that runner version.
+- **Bump workflow:** needs the repository setting "Allow GitHub Actions to create and approve pull requests" (turned on by this stage on 2026-12-23, with the operator's yes). CI on its pull requests waits for "Approve workflows to run". The schedule and the run button work only once the file is on `main`. Closing its pull request unmerged skips that runner version.
 
-Actuals: 2026-12-22T11:53:26.421Z → 2026-12-22T12:00:41.905Z · 7 min · tokens in=36 out=27805 cache_read=1416818 cache_write=202614 · subagents=1
+Actuals: 2026-12-22T11:53:26.421Z → 2026-12-22T12:06:23.580Z · 13 min · tokens in=66 out=34857 cache_read=3474388 cache_write=215739 · subagents=1
 Artifacts check: match
 
 ### S23 Live verification on a fresh test VM
