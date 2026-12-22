@@ -191,8 +191,29 @@ To run one part: `python3 -m pytest tests/test_daemon.py`.
 | `network/openwrt/` | The router's CI segment |
 | `tools/` | `check.py` (every check) and `dist.py` (the release tarball) |
 
-A release is a tag `v<x>.<y>.<z>` with a section in `CHANGELOG.md`: the release
-workflow builds the tarball and publishes it with its SHA-256.
+## Cut a release
+
+1. Merge a `## [<x.y.z>]` section into `CHANGELOG.md` on `main`; it becomes the
+   release notes, and the release fails without it. The commit you release is
+   that one or a later one on `main`. Run `python3 tools/check.py` on it: the
+   release workflow does not run the checks.
+2. Build the tarball from that commit, and install that file on a fresh VM with
+   the [install guide](docs/guide/install.md):
+
+   ```sh
+   python3 tools/dist.py --version <x.y.z> --ref <commit> --out <folder>
+   ```
+
+   It passes when `runnerbox doctor` as root exits 0 and a job from a private
+   repository runs. If the installer changed, also
+   [upgrade a box](docs/operations.md#upgrading-the-box) from the last release.
+3. Tag that same commit `v<x.y.z>` (`git tag v<x.y.z> <commit>`) and push the
+   tag. The release workflow builds the tarball and publishes it with its
+   SHA-256.
+4. Compare the published SHA-256 with your own file's. The same commit and
+   version always give the same bytes; another commit gives other bytes, even
+   with the same files. If they differ, the published file is not the one you
+   tried: delete the release and find out why before anyone installs it.
 
 ## Documents
 
