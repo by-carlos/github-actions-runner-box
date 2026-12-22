@@ -1,12 +1,14 @@
 # Run review — plan-runner-box
 
 RUN: running
-UPDATED 2026-12-22T11:00:29Z
+UPDATED 2026-12-22T11:02:36Z
 
 ## Blockers
 
 - **README, threat model, CONTRIBUTING, SECURITY (S20)** — stage-dead: S20 ended with its row still `todo`; nothing was written on its behalf; its session's last words: "**The README, threat model, CONTRIBUTING and SECURITY stage (S20) is not finished, and I did no work on it.** The preflight check stopped it: an earlier attempt already has a worktree at `/home/carlos/GitHub/github-actions-runner-box-s20`, while the plan still lists the stage as `todo`. Running unattended, I can't choose between resuming and discarding that work, so I left it as it was. I didn't mark the stage blocked or commit anything. **What the earlier attempt left** (staged, never committe"
   - Where to look: `.plan/LEDGER.md` › notes of S20, and `.plan/BLOCKED.md` › S20 if present
+- **Operations guide, install guide, agent runbook (S21)** — stage-dead: S21 ended with its row still `todo`; nothing was written on its behalf; its session's last words: "**The operations guide, install guide and agent runbook stage (S21) did not start.** Preflight stopped because an earlier attempt's work is still in its worktree, and I changed nothing. > STOP: drift: this session's stage S21 reads `todo` but already has worktree /home/carlos/GitHub/github-actions-runner-box-s21 **What's in that worktree** (branch `plan-runner-box-s21`): - It has no commits beyond the plan branch. - Five files are staged but not committed, matching the stage's list of delivera"
+  - Where to look: `.plan/LEDGER.md` › notes of S21, and `.plan/BLOCKED.md` › S21 if present
 
 Not started because they wait on a blocker: Live verification on a fresh test VM (S23) (waits on S20, S21, S22), Release v0.1.0 and teardown (S24) (waits on S20, S21, S23), Carry decisions out of `.plan/` (S25) (waits on S20, S21, S22, S23, S24), Plan review (SF) (waits on S25).
 
@@ -37,7 +39,6 @@ To carry on once each blocker is cleared: a fresh `/plan-run-local` (`driver run
 
 ## What was not verified
 
-- **Operations guide, install guide, agent runbook (S21)** — not run (todo).
 - **Release automation (S22)** — not run (todo; gate human, which a driver never starts).
 - **Live verification on a fresh test VM (S23)** — not run (waits on S20, S21, S22; gate live, which a driver never starts).
 - **Release v0.1.0 and teardown (S24)** — not run (waits on S20, S21, S23; gate human, which a driver never starts).
