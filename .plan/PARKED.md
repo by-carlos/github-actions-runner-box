@@ -142,6 +142,12 @@ per entry:
 - **Why parked:** changing a file in the tarball changes its checksum, and v0.1.0 has to be the tarball that was verified.
 - **Went to:**
 
+### Report every matching commit in the estate-pattern history scan
+- **From:** S24 · 2026-12-23
+- **What:** `python3 tools/check.py --estate-patterns <file> --commits -- <revs>` prints `commit ?` and one match per pattern, however many commits match. `scan_commits` marks each commit with `\x1e`, and `str.splitlines()` splits on that character, so the commit id is never read. The exit code is still right. Split on `\n` instead, and add a test with two matching commits that expects both ids.
+- **Why parked:** the fix changes the verified tarball, so it waits for the next release.
+- **Went to:**
+
 ## Proposed issue set
 
 <!-- Written by SF on its clean pass and rewritten from scratch each time; empty
