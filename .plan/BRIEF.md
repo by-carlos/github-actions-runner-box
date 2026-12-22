@@ -1,4 +1,4 @@
-Generated from PLAN.md @ 2d73fefae625 — do not edit
+Generated from PLAN.md @ b492a7f18caf — do not edit
 # Runner box — plan brief
 
 > One page to check this plan against what you expect. Feedback goes in chat
@@ -74,6 +74,7 @@ flowchart LR
 | D-29 | Slot N's subordinate ids start at 1,000,000 + (N − 1) × 65,536; runtime directories are made at boot with fixed modes; the installer sets each slot's disk cap, takes the App key from its final path or a tmpfs copy, and treats a box with the controller unit as an upgrade | Decided | set by the installer framework stage; the hardening, slot unit, provisioner and upgrade stages build on it |
 | D-30 | The rendered firewall table is `/etc/runnerbox/runnerbox.nft` and covers every slot user's ids; the trusted range is required; metrics ports are the `METRICS_LISTEN` port and 9100 for node_exporter; the journal is capped at 1 GB; after the hardening step only the admin user can open an SSH session | Decided | set by the box hardening stage; the metrics, provisioner, slot unit and upgrade stages build on it |
 | D-31 | The installer passes each slot its memory cap and timeouts in a drop-in for the slot unit; a slot does not start without the firewall table; a quarantine stays until root clears it; job-written log lines in the journal carry a fixed untrusted mark | Decided | set by the slot units stage; `doctor`, the upgrade path and the operations guide build on it |
+| D-32 | `doctor` probes one trusted `<IPv4>:<port>` through the router and on-link, so on a VM it should be a port of the hypervisor; a timer repeats the root probes every six hours and owns the outside-layer flag; a borrowed slot is reset before it is given back; the controller runs in the admin group so the admin user can read the status file | Decided | set by the `doctor` and `status` stage; the operations guide and live verification build on it |
 
 **Plan review lenses:** Simplicity — always on; Architect — installer, controller, provisioner and router script, and their interfaces (config file, CLI, state.json, status.json); Security — the GitHub App key, job network isolation, firewall rules; Operator — the controller, slot reset and heartbeat run unattended. Reviewed 2026-12-20: 30 findings changed the plan (28 directly, 3 after the operator's answers, one finding split in two), 4 accepted with a reason.
 

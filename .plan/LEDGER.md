@@ -32,7 +32,7 @@ protocol, finish protocol).
 | S15 Heartbeat, health, status file, deprecation check | done | yes | 2026-12-22 | Heartbeat, health test, status file and daily deprecation check, wired into the daemon; 64 new tests, check passes |
 | S16 Proxmox VM provisioner | done | yes | 2026-12-22 | Proxmox provisioner: VM build, strict rp_filter gate, key streamed over SSH, installer and doctor in one session; 66 tests with mocks, not run on a real host |
 | S17 Controller metrics page and node_exporter option | blocked | no | 2026-12-22 | Metrics page and node_exporter step built and tested; waiting for the node_exporter pin and the OpenTelemetry name check (no web access) |
-| S18 `doctor` and `status` | todo | — | — | — |
+| S18 `doctor` and `status` | doing | yes | 2026-12-22 | Passive and active doctor (root, slot user, slot namespace), 6-hourly root probes, status for the admin user; 164 tests with stubbed probes, not run on a real box |
 | S19 Upgrade, rollback, drain and `runner-upgrade` | todo | — | — | — |
 | S20 README, threat model, CONTRIBUTING, SECURITY | todo | — | — | — |
 | S21 Operations guide, install guide, agent runbook | todo | — | — | — |
@@ -2008,7 +2008,103 @@ Artifacts check: outside: controller/runnerbox/github.py, tests/test_installer.p
 The `Artifacts check:` line was written by hand from `git diff`: this session could not run `finish.py` inside the worktree (`cd` and the worktree tool were refused), so it did the finish steps with `git -C` and the PR adapter.
 
 ### S18 `doctor` and `status`
-_(empty)_
+
+#### Acceptance evidence (2026-12-22)
+
+Everything ran without root, against a staged root with stubbed probes and
+commands. **No probe ran against a real network or box**; that is S23's.
+
+- **Each probe, the hold, the flags, the warnings:** `tests/test_doctor.py`
+  (147) and `tests/test_status.py` (17):
+```
+collected 164 items
+tests/test_doctor.py .................. [ 10%]
+........................................................................ [ 54%]
+.........................................................                [ 89%]
+tests/test_status.py .................  [100%]
+============================= 164 passed in 1.38s ==============================
+```
+  - `test_each_probe_that_does_not_go_as_expected_fails_doctor`: one case for
+    every probe in all three lists; doctor exits 1 and names the probe.
+  - The hold marker is gone after success, a probe that got through, an
+    exception, `SystemExit`, Ctrl-C, a real `SIGTERM` and a failing reset
+    (`test_the_hold_is_released_*`, `test_a_termination_signal_runs_the_clean_up`).
+  - `test_the_namespace_starts_with_exactly_the_flags_of_run_slot` compares with
+    the real `run-slot --print-net-flags`;
+    `test_the_slot_probes_run_in_both_places` finds the bind probe.
+  - `box-silent`, the drain flag's age and cap, and the admin sudo rule:
+    `test_a_failed_or_stale_ping_warns*`, `test_*drain_flag*`,
+    `test_an_admin_sudo_rule_fails` (as root and as the admin user).
+  - No token or key: `test_it_prints_no_secret`,
+    `test_a_real_status_file_shows_no_secret` (a file the real daemon wrote).
+- **A probe that gets through:**
+```
+FAIL root probe trusted target: reached: stub. The layer outside the box is open; see docs/operations.md#outside-layer-open
+FAIL outside-layer flag: set: the controller hands out no job; see docs/operations.md#outside-layer-open
+doctor: FAILED - 2 failed, 0 warning(s)
+```
+- **Passive `doctor` as a non-root user** on the fixture status file. The one
+  FAIL is the test's own doing: it closes the folder with mode 0 to stand for
+  another user's 0750 (`test_passive_passes_and_makes_no_probe` exits 0):
+```
+info kernel: 6.8.0-90-generic, built 2026-12-01, 45 days ago
+ok   clock: within 60 s of GitHub's
+ok   IPv6: off
+FAIL /etc/runnerbox: is 0 root:runnerbox, must be 750 root:runnerbox
+ok   /etc/runnerbox/box.env: closed to this user, as it must be
+ok   /etc/runnerbox/app-key.pem: closed to this user, as it must be
+ok   SSH users: admin
+ok   sudo for admin: no rule
+ok   controller: wrote its status 5s ago
+ok   heartbeat: last ping delivered 4s ago (success)
+ok   drain flag: not set
+ok   health: the controller reports no problem
+doctor: FAILED - 1 failed, 0 warning(s)
+```
+- **Check entry point**, exit 0:
+```
+== shellcheck (28 files): ok
+== ruff check: ok - All checks passed!
+== ruff format --check: ok - 58 files already formatted
+== pytest: ok - 1119 passed in 170.02s (0:02:50)
+== installer dry run: ok -   preflight: 6 problem(s); a real run would stop here with exit code 3
+check: all 5 checks passed
+```
+
+#### As built
+
+- Decisions are in D-32, defaults in `.plan/defaults/S18.md`; design D8 says how
+  the hypervisor is probed and that each set has a control.
+- `controller/runnerbox/probes.py` (new, outside `## Artifacts`) makes the
+  attempts. It is also a stand-alone script, so doctor can run it as the slot
+  user and inside the slot's namespace.
+- For "another slot's published port" doctor opens a port of its own on the box:
+  a target known to answer, which root reaches first as a control.
+- Behind the router, doctor looks for private addresses that answer on the way
+  to GitHub (hops 2 and 3) and probes those next to a guessed one.
+- **Fixed on the way:** the admin user could not have read `status.json`. S15
+  needed a setgid directory and S11 made a plain one. The controller's unit now
+  runs with the admin group.
+- The installer no longer accepts "doctor is not implemented" as a pass.
+
+#### Findings for later stages
+
+- **S21:** for the target, name a port of the hypervisor itself. A target that is
+  down makes its probes pass without proving anything; doctor cannot tell. A
+  failed slot probe has no anchor in the D-10 table: doctor prints what to do.
+- **S19:** doctor needs a free slot within 180 s, or it fails and the installer
+  exits 4. On a busy box an upgrade can end that way.
+- **S23, not provable here:** the real probes; `dockerd-rootless.sh` under
+  `systemd-run` next to the waiting slot unit; the on-link route; whether the
+  controller, with its new group, still reads its config and writes
+  `/run/runnerbox`; the probe unit's sandbox; and that the admin user can run
+  `runnerbox status`. Check the trusted target answers from the trusted side.
+- The session's effort could not be read (the command was refused).
+
+Actuals: 2026-12-22T04:10:20.098Z → 2026-12-22T04:26:20.564Z · 16 min · tokens in=43 out=87467 cache_read=4717860 cache_write=378326 · subagents=0
+Artifacts check: outside: controller/runnerbox/config.py, controller/runnerbox/probes.py, controller/runnerbox/statusfile.py, docs/design.md, install/box.env.example, install/lib/common.sh, install/lib/config.sh, install/lib/hardening.sh, install/lib/units.sh, install/systemd/runnerbox-controller.service, install/systemd/runnerbox-probe.service, install/systemd/runnerbox-probe.timer, tests/box.env.sample, tests/test_config.py, tests/test_installer.py, tests/test_stubs.py
+
+The `Artifacts check:` line was written by hand from the stage commit: this session could not run `finish.py` inside the worktree, so it did the finish steps with `git -C` and the PR adapter.
 
 ### S19 Upgrade, rollback, drain and `runner-upgrade`
 _(empty)_
