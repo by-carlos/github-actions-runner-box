@@ -31,7 +31,7 @@ protocol, finish protocol).
 | S14 Slot units: reset, run, systemd hardening | done | yes | 2026-12-22 | Slot reset with quarantine, run-slot, hardened unit that needs the firewall table, config drop-in; 75 new tests with stand-ins, not run on a real box |
 | S15 Heartbeat, health, status file, deprecation check | done | yes | 2026-12-22 | Heartbeat, health test, status file and daily deprecation check, wired into the daemon; 64 new tests, check passes |
 | S16 Proxmox VM provisioner | done | yes | 2026-12-22 | Proxmox provisioner: VM build, strict rp_filter gate, key streamed over SSH, installer and doctor in one session; 66 tests with mocks, not run on a real host |
-| S17 Controller metrics page and node_exporter option | blocked | no | 2026-12-22 | Metrics page and node_exporter step built and tested; waiting for the node_exporter pin and the OpenTelemetry name check (no web access) |
+| S17 Controller metrics page and node_exporter option | doing | no | 2026-12-22 | Metrics page and node_exporter step built and tested; waiting for the node_exporter pin and the OpenTelemetry name check (no web access) |
 | S18 `doctor` and `status` | todo | — | — | — |
 | S19 Upgrade, rollback, drain and `runner-upgrade` | doing | yes | 2026-12-22 | Upgrade hooks: drain, slot-by-slot restart, surplus slots removed; `runner-upgrade` with automatic switch back; 32 new tests with stand-ins, not run on a real box |
 | S20 README, threat model, CONTRIBUTING, SECURITY | todo | — | — | — |
@@ -1931,6 +1931,14 @@ the unattended session could not enter the stage worktree, which `finish.py` and
 
 ### S17 Controller metrics page and node_exporter option
 
+#### Unblocked: both lookups done (2026-12-22, attended)
+
+- node_exporter 1.13.1, linux-amd64 SHA-256 `5c00c5234f1ee45900b25539a5a0ab82146a098c15c16a4ec3bc855b597a6477`, read from the release's `sha256sums.txt` and matched against the asset digest of `gh api repos/prometheus/node_exporter/releases/tags/v1.13.1`.
+- OpenTelemetry `docs/cicd/cicd-metrics.md` and the cicd and vcs registries: `cicd_worker_count`, `cicd_worker_state` (`available`, `busy`, `offline`) and `cicd_pipeline_task_name` match. `vcs.repository.name` is the name only, so the owner moved to a new `vcs_owner_name` label. No task or job duration or queue time metric exists (only the per-pipeline `cicd.pipeline.run.duration`), so both `runnerbox_job_*_seconds` names stay.
+- `python3 tools/check.py`, exit 0: all 5 checks passed, pytest 979 passed.
+
+The text below is the block as recorded before this.
+
 #### Blocked: two lookups on the web (2026-12-22)
 
 Everything else is built and tested. This unattended session was refused every web tool (WebFetch, WebSearch, `gh api`), so it could not get the node_exporter checksum or check the metric names, and it did not guess either. While the pin is empty, `NODE_EXPORTER=yes` fails with a message and installs nothing; `no` works.
@@ -1955,7 +1963,7 @@ To let an unattended session do this, allow `WebFetch(domain:opentelemetry.io)`,
 
 - **S13 (hardening):** the trusted CIDR may reach the port in `METRICS_LISTEN` and, with `NODE_EXPORTER=yes`, TCP 9100.
 - **S14 (slot units):** a `Slice=` in the slot unit moves its cgroup; then `BoxPaths.slot_cgroups` or `slot_usage` must follow.
-- **S21 (guides):** per repository at most 51 job labels with 4 series each; labels per sample at most 2; job labels at most 64 characters. Give `sample_limit` and `label_limit` from that.
+- **S21 (guides):** per repository at most 51 job labels with 4 series each; labels per sample at most 3; job labels at most 64 characters. Give `sample_limit` and `label_limit` from that.
 - **S23 (live):** scrape the page during a job and compare the slot's CPU and memory.
 
 #### Acceptance evidence (2026-12-22, from the stage worktree)

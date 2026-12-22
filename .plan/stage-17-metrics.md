@@ -21,7 +21,7 @@ scraper limits.
 
 ## Steps
 
-- [ ] The metrics page: Prometheus text format on the configured listen
+- [x] The metrics page: Prometheus text format on the configured listen
   address, with queue time and job duration per repo and job, slot states,
   per-slot CPU and memory from the slot units' cgroups, API quota, heartbeat
   state and runner deprecation dates. Check the metric names against the
@@ -34,7 +34,7 @@ scraper limits.
 - [x] Start the metrics listener from the daemon when the listen address is
   set (wiring only in `daemon.py`), and stop it with the daemon; test that the
   daemon serves the page and serves nothing when the address is unset.
-- [ ] The node_exporter option: install a pinned version with its own user
+- [x] The node_exporter option: install a pinned version with its own user
   when enabled, listening on the box address only, in the installer's
   node_exporter step.
 - [x] Test with hostile names (newlines, quotes, very long strings, label

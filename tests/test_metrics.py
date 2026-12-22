@@ -146,7 +146,7 @@ def job_answer(b, number: int, *, runner=RUNNER, started=None, completed=None) -
 
 
 def job_labels(job: str) -> dict:
-    return {metrics.REPO_LABEL: REPO, metrics.JOB_LABEL: job}
+    return {**metrics.repo_labels(REPO), metrics.JOB_LABEL: job}
 
 
 # --- what the page shows --------------------------------------------------
@@ -170,7 +170,7 @@ def test_the_page_shows_the_box(page, tmp_path):
     assert value(s, "runnerbox_slot_state", slot="2", state="free") == 0
     assert value(s, metrics.WORKER_COUNT, **{metrics.WORKER_STATE: "available"}) == 1
     assert value(s, metrics.WORKER_COUNT, **{metrics.WORKER_STATE: "offline"}) == 1
-    assert value(s, "runnerbox_jobs_queued", **{metrics.REPO_LABEL: REPO}) == 0
+    assert value(s, "runnerbox_jobs_queued", **metrics.repo_labels(REPO)) == 0
     assert value(s, "runnerbox_slot_cpu_seconds_total", slot="1") == 2.5
     assert value(s, "runnerbox_slot_memory_bytes", slot="1") == 1048576
     assert ("runnerbox_slot_memory_bytes", (("slot", "2"),)) not in s
@@ -363,7 +363,7 @@ def test_only_a_served_well_formed_repository_becomes_a_label(repo):
     text = render(times, [REPO], {repo: 3})
     assert parse(text)
     assert [k for k in parse(text) if k[0] == "runnerbox_jobs_queued"] == [
-        ("runnerbox_jobs_queued", ((metrics.REPO_LABEL, REPO),))
+        ("runnerbox_jobs_queued", tuple(metrics.repo_labels(REPO).items()))
     ]
 
 
