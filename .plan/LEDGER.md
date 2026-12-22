@@ -2106,7 +2106,8 @@ pytest: 1149 passed in 26 files (test_doctor.py 147, test_status.py 17)
 - The session's effort could not be read (the command was refused).
 
 Actuals: 2026-12-22T04:10:20.098Z → 2026-12-22T04:26:20.564Z · 16 min · tokens in=43 out=87467 cache_read=4717860 cache_write=378326 · subagents=0
-Artifacts check: outside: controller/runnerbox/config.py, controller/runnerbox/probes.py, controller/runnerbox/statusfile.py, docs/design.md, install/box.env.example, install/lib/common.sh, install/lib/config.sh, install/lib/hardening.sh, install/lib/units.sh, install/systemd/runnerbox-controller.service, install/systemd/runnerbox-probe.service, install/systemd/runnerbox-probe.timer, tests/box.env.sample, tests/test_config.py, tests/test_installer.py, tests/test_stubs.py
+Actuals: 2026-12-22T04:41:28.172Z → 2026-12-22T04:50:33.437Z · 9 min · tokens in=31 out=14787 cache_read=1493864 cache_write=114093 · subagents=0
+Artifacts check: outside: controller/runnerbox/config.py, controller/runnerbox/probes.py, controller/runnerbox/statusfile.py, docs/design.md, install/box.env.example, install/lib/common.sh, install/lib/config.sh, install/lib/hardening.sh, install/lib/units.sh, install/systemd/runnerbox-controller.service, install/systemd/runnerbox-probe.service, install/systemd/runnerbox-probe.timer, tests/box.env.sample, tests/test_config.py, tests/test_installer.py, tests/test_stubs.py, tests/test_upgrade.py
 
 The `Artifacts check:` line was written by hand from the stage commit: this session could not run `finish.py` inside the worktree, so it did the finish steps with `git -C` and the PR adapter.
 
