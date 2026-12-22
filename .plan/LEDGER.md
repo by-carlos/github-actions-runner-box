@@ -24,7 +24,7 @@ protocol, finish protocol).
 | S7 Failover command | done | yes | 2026-12-21 | Failover command: --off/--on over a repo list, queued-run commands printed, dry run; 9 tests with mock gh |
 | S8 Native runner spike §7-S3 on the test VM | done | yes | 2026-12-22 | Native runner 2.339.1 runs all sample jobs from an overlay in its own PID namespace; 2 GB/15 GB per slot holds; no mirror |
 | S9 Controller demand logic and ledger | done | yes | 2026-12-22 | Demand, round-robin, cleanup and own-prefix rule as pure functions; atomic ledger with rebuild; 76 tests |
-| S10 OpenWrt CI-segment script | todo | — | — | — |
+| S10 OpenWrt CI-segment script | doing | yes | 2026-12-22 | CI-segment script: dry run by default, one batch for fw3 and fw4, re-runnable; stub-tested under dash and BusyBox ash, not run on a router |
 | S11 Installer framework | todo | — | — | — |
 | S12 Controller daemon | done | yes | 2026-12-22 | Daemon loop, slot state from files, atomic JIT hand-off, drain/disk/watchdog, controller unit; 62 tests |
 | S13 Box hardening step | todo | — | — | — |
@@ -1061,7 +1061,144 @@ Actuals: 2026-12-21T10:59:34.659Z → 2026-12-21T11:04:20.947Z · 5 min · token
 Artifacts check: match (by hand: this session's permission mode refused `cd` into the worktree, so `finish.py` and `artifacts_check.py`, which read the current directory, could not run; the stage commit touches exactly the four `## Artifacts` paths besides `.plan/`)
 
 ### S10 OpenWrt CI-segment script
-_(empty)_
+
+#### Acceptance evidence (2026-12-22)
+
+Script run with documentation addresses, under dash and BusyBox ash, against the stub `uci`:
+```
+[dash] dry run: exit=0
+  equals golden: True
+  stderr: ci-segment: dry run: nothing changed; run again with --apply to apply this batch
+  stub uci log: []
+[dash] --apply: exit=0; ci-segment: applied: lan4.20, zone ci; now check it (README.md, Check it)
+  batch in log equals golden: True
+[busybox] dry run: exit=0
+  equals golden: True
+  stderr: ci-segment: dry run: nothing changed; run again with --apply to apply this batch
+  stub uci log: []
+[busybox] --apply: exit=0; ci-segment: applied: lan4.20, zone ci; now check it (README.md, Check it)
+  batch in log equals golden: True
+```
+The stub's log for `--apply`. The lines between `uci batch` and `uci commit network` are the golden file, `tests/golden/openwrt-dry-run.txt`, and so also the dry-run output:
+```
+uci changes network
+uci changes dhcp
+uci changes firewall
+uci batch
+set network.ci_dev=device
+delete network.ci_dev
+set network.ci_dev=device
+set network.ci_dev.type='8021q'
+set network.ci_dev.ifname='lan4'
+set network.ci_dev.vid='20'
+set network.ci_dev.name='lan4.20'
+set network.ci_dev.ipv6='0'
+set network.ci=interface
+delete network.ci
+set network.ci=interface
+set network.ci.proto='static'
+set network.ci.device='lan4.20'
+set network.ci.ipaddr='192.0.2.1'
+set network.ci.netmask='255.255.255.0'
+set network.ci.delegate='0'
+set dhcp.ci=dhcp
+delete dhcp.ci
+set dhcp.ci=dhcp
+set dhcp.ci.interface='ci'
+set dhcp.ci.start='100'
+set dhcp.ci.limit='20'
+set dhcp.ci.leasetime='12h'
+set dhcp.ci.ra='disabled'
+set dhcp.ci.dhcpv6='disabled'
+set dhcp.ci.ndp='disabled'
+add_list dhcp.ci.dhcp_option='6,9.9.9.9,1.1.1.1'
+set firewall.ci=zone
+delete firewall.ci
+set firewall.ci=zone
+set firewall.ci.name='ci'
+set firewall.ci.network='ci'
+set firewall.ci.family='any'
+set firewall.ci.input='REJECT'
+set firewall.ci.output='ACCEPT'
+set firewall.ci.forward='REJECT'
+set firewall.ci_dhcp=rule
+delete firewall.ci_dhcp
+set firewall.ci_dhcp=rule
+set firewall.ci_dhcp.name='CI-DHCP'
+set firewall.ci_dhcp.src='ci'
+set firewall.ci_dhcp.proto='udp'
+set firewall.ci_dhcp.src_port='68'
+set firewall.ci_dhcp.dest_port='67'
+set firewall.ci_dhcp.family='ipv4'
+set firewall.ci_dhcp.target='ACCEPT'
+set firewall.ci_reject=rule
+delete firewall.ci_reject
+set firewall.ci_reject=rule
+set firewall.ci_reject.name='CI-reject-set'
+set firewall.ci_reject.src='ci'
+set firewall.ci_reject.dest='wan'
+set firewall.ci_reject.proto='all'
+set firewall.ci_reject.family='ipv4'
+add_list firewall.ci_reject.dest_ip='10.0.0.0/8'
+add_list firewall.ci_reject.dest_ip='172.16.0.0/12'
+add_list firewall.ci_reject.dest_ip='192.168.0.0/16'
+add_list firewall.ci_reject.dest_ip='100.64.0.0/10'
+add_list firewall.ci_reject.dest_ip='169.254.0.0/16'
+add_list firewall.ci_reject.dest_ip='192.0.0.0/24'
+add_list firewall.ci_reject.dest_ip='198.18.0.0/15'
+add_list firewall.ci_reject.dest_ip='224.0.0.0/4'
+add_list firewall.ci_reject.dest_ip='255.255.255.255/32'
+add_list firewall.ci_reject.dest_ip='203.0.113.7'
+set firewall.ci_reject.target='REJECT'
+set firewall.ci_wan=forwarding
+delete firewall.ci_wan
+set firewall.ci_wan=forwarding
+set firewall.ci_wan.src='ci'
+set firewall.ci_wan.dest='wan'
+set firewall.ci_trusted=rule
+delete firewall.ci_trusted
+set firewall.ci_trusted=rule
+set firewall.ci_trusted.name='Trusted-to-CI'
+set firewall.ci_trusted.src='lan'
+set firewall.ci_trusted.dest='ci'
+set firewall.ci_trusted.proto='tcp'
+set firewall.ci_trusted.family='ipv4'
+add_list firewall.ci_trusted.src_ip='198.51.100.8'
+add_list firewall.ci_trusted.src_ip='198.51.100.16/28'
+set firewall.ci_trusted.dest_port='22 9100 9101'
+set firewall.ci_trusted.target='ACCEPT'
+uci commit network
+uci commit dhcp
+uci commit firewall
+network reload
+dnsmasq reload
+firewall reload
+```
+ShellCheck and the check entry point. The script carries `# shellcheck shell=dash`, the ash-compatible dialect that ShellCheck 0.9 (CI) also knows; `shell=busybox` needs 0.10. ShellCheck ran through `tools/check.py`; it prints nothing on a pass:
+```
+== shellcheck (25 files): ok
+== ruff check: ok - All checks passed!
+== ruff format --check: ok - 37 files already formatted
+== pytest: ok - 593 passed in 10.97s
+== installer dry run: ok - install.sh: done (dry run, nothing changed)
+check: all 5 checks passed
+```
+
+#### As built
+
+- `network.env` keys (this stage chose the names the design leaves open): `CI_VLAN_PARENT`, `CI_VLAN_ID`, `CI_ROUTER_IP`, `CI_NETMASK`, `CI_DHCP_START`, `CI_DHCP_LIMIT`, `CI_DNS`, `TRUSTED_SSH_CIDR` (required); `ROUTER_WAN_IP`, `METRICS_PORTS` (may be empty). The device is always an 8021q device `<parent>.<id>`; hardware families differ only in the parent and one README step.
+- **Differs from the batch S4 ran:** each section is set, deleted and set again, so a second run replaces it instead of doubling the `add_list` entries, with no read of the router in the dry run. This opening was tested only against the stub, never on OpenWrt. The test VM's DHCP reservation (`dhcp.ci_vm`) is not in the script.
+- `--apply` refuses when `network`, `dhcp` or `firewall` has uncommitted changes; it treats any output of `uci batch` as a failure and reverts before commit. A failed reload exits 1 and names the service: some vendor builds do that on a good reload.
+- Invocation for S20 and S21: `sh ci-segment.sh --config <file> [--apply]`. The script is not executable in git (this session's permission mode refused `chmod`), and nothing relies on the bit. Exit codes 0, 1, 2.
+- `python3 tools/check.py --estate-patterns` finds one match in the tracked files, already there before this stage: line 674 of this file (pattern line 4), in S5's evidence. This stage's files have none.
+
+#### Parked
+
+- Check whether a host on the CI segment can register its DHCP hostname in the router's DNS.
+- Reword the estate-pattern match in S5's ledger evidence before the release scan.
+
+Actuals: 2026-12-22T02:44:39.391Z → 2026-12-22T02:50:22.691Z · 6 min · tokens in=19 out=39231 cache_read=1504229 cache_write=164909 · subagents=0
+Artifacts check: match (by hand: this session's permission mode refused `EnterWorktree`, so `finish.py` and `artifacts_check.py`, which read the current directory, could not run; the stage commit touches exactly the six `## Artifacts` paths besides `.plan/`)
 
 ### S11 Installer framework
 _(empty)_
