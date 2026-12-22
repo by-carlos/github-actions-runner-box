@@ -127,6 +127,16 @@ class Job:
 
 
 @dataclass(frozen=True)
+class JobRun:
+    """When a job ran and on which runner; never its branch or commit."""
+
+    runner_name: str  # empty until a runner took it
+    created_at: float
+    started_at: float | None
+    completed_at: float | None
+
+
+@dataclass(frozen=True)
 class Runner:
     id: int
     name: str
@@ -515,6 +525,16 @@ class GitHubClient:
                     continue
                 jobs.append(Job(repo, run_id, job["id"], job.get("name", ""), job_labels))
         return jobs
+
+    def job_run(self, repo: str, job_id: int) -> JobRun:
+        """One job's runner and times, for the metrics page (design D15)."""
+        data = self._request("GET", f"/repos/{repo}/actions/jobs/{int(job_id)}")
+        times = [data.get(key) for key in ("started_at", "completed_at")]
+        return JobRun(
+            data.get("runner_name") or "",
+            _parse_iso(data["created_at"]),
+            *(None if value is None else _parse_iso(value) for value in times),
+        )
 
     # --- runners ----------------------------------------------------------
 

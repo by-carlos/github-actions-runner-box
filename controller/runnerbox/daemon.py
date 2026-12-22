@@ -21,7 +21,8 @@ to do and hands single-use JIT configurations to free slots:
 
 After each cycle the service loop reports the box's health (design D15): it
 sends the heartbeat (``heartbeat``), checks the runner's deprecation dates
-once a day (``deprecation``) and writes the status file (``statusfile``).
+once a day (``deprecation``), writes the status file (``statusfile``) and, when
+``METRICS_LISTEN`` is set, renews the metrics page (``metrics``).
 
 GitHub trouble never crashes the loop: a 401 is the ``credential-rejected``
 state, a 5xx or timeout ``degraded``, a spent quota ``rate-limited`` (the next
@@ -48,7 +49,7 @@ from enum import StrEnum
 from pathlib import Path
 
 from runnerbox import config as config_mod
-from runnerbox import statusfile
+from runnerbox import metrics, statusfile
 from runnerbox.config import ConfigError, get_list
 from runnerbox.demand import (
     allocate,
@@ -157,6 +158,7 @@ class Settings:
     quarantine_alert: float = DEFAULT_QUARANTINE_ALERT_MINUTES * 60.0
     drain_wait: float = DEFAULT_DRAIN_WAIT_MINUTES * 60.0
     key_file: Path | None = None
+    metrics_listen: tuple[str, int] | None = None  # None: no metrics page
 
     @property
     def cap(self) -> int:
@@ -174,6 +176,10 @@ class Settings:
         max_per_repo = values.get("MAX_SLOTS_PER_REPO", "")
         idle = values.get("IDLE_TIMEOUT", "")
         min_free = int(DEFAULT_FS_MIN_FREE)
+        try:
+            metrics_listen = metrics.parse_listen(values.get("METRICS_LISTEN", ""))
+        except ValueError as exc:
+            raise ConfigError("<config>", 0, "value", f"METRICS_LISTEN {exc}") from None
         return cls(
             box=box if box is not None else box_name(),
             labels=tuple(get_list(values, "RUNNER_LABELS")),
@@ -189,6 +195,7 @@ class Settings:
             * _int(values, "QUARANTINE_ALERT_MINUTES", 0, DEFAULT_QUARANTINE_ALERT_MINUTES),
             drain_wait=60.0 * _int(values, "DRAIN_WAIT_MINUTES", 0, DEFAULT_DRAIN_WAIT_MINUTES),
             key_file=Path(values["GITHUB_APP_KEY_FILE"]),
+            metrics_listen=metrics_listen,
         )
 
 
@@ -204,6 +211,7 @@ class BoxPaths:
     status: Path = Path("/run/runnerbox/status.json")
     runner_current: Path = Path("/opt/runnerbox/runner/current")
     runner_pin: Path = Path("/etc/runnerbox/runner.pin")
+    slot_cgroups: Path = Path("/sys/fs/cgroup/system.slice")
 
 
 # --- systemd notify -------------------------------------------------------
@@ -277,6 +285,7 @@ class CycleReport:
     flags: dict[str, float] = field(default_factory=dict)  # flag name -> age in seconds
     disk_low: list[int] = field(default_factory=list)
     queued: dict[str, int] = field(default_factory=dict)
+    repos: list[str] = field(default_factory=list)  # served now; empty when GitHub failed
     jobs: list[Job] | None = None  # the queued matching jobs; None when not asked for
     handed: list[Entry] = field(default_factory=list)
     deleted: list[str] = field(default_factory=list)
@@ -329,6 +338,8 @@ class Daemon:
         self.heartbeat = Heartbeat()
         self.deprecation = DeprecationCheck()
         self.queue_ages = QueueAges()
+        self.job_times = metrics.JobTimes()
+        self.metrics = metrics.MetricsServer(self.paths.slot_cgroups)
         self._needs_rebuild = True
         self._first_seen: dict[tuple[str, int], float] = {}
         self._last_repo: str | None = None
@@ -483,6 +494,7 @@ class Daemon:
     def _github(self, report: CycleReport, now: float) -> None:
         s = self.settings
         repos = [r.full_name for r in self.client.servable_repositories()]
+        report.repos = repos
         registrations = {repo: self.client.runners(repo) for repo in repos}
         if self._needs_rebuild:
             held = held_slots(self.paths.slots.drop, s.slot_numbers)
@@ -634,6 +646,31 @@ class Daemon:
             log.error("status file %s not written: %s", self.paths.status, exc)
         return health
 
+    def report_metrics(self, report: CycleReport, health: Health) -> None:
+        """Renew the metrics page; without a listen address there is none."""
+        s = self.settings
+        self.metrics.apply(s.metrics_listen)
+        if s.metrics_listen is None:
+            return
+        if report.github is GitHubState.OK:
+            names = self.ledger.names()
+            self.job_times.observe(self.client, report.jobs, report.repos, names, s.box)
+        text = metrics.render(
+            polled_at=report.at,
+            github=report.github.value,
+            github_states=[state.value for state in GitHubState],
+            slots=report.slots,
+            queued=None if report.jobs is None else report.queued,
+            served=report.repos,
+            times=self.job_times,
+            rate=self.client.rate_limit,
+            health=health,
+            ping=self.heartbeat.last,
+            version=installed_version(self.paths.runner_current, self.paths.runner_pin),
+            dates=self.deprecation.dates,
+        )
+        self.metrics.publish(text, s.slot_numbers)
+
     def _slot_filesystem_low(self) -> bool:
         """The slot filesystem as a whole, which counts when every slot is busy too."""
         homes = self.paths.slots.homes
@@ -686,12 +723,13 @@ class Daemon:
                 self.reload()
             report = self.cycle()
             try:
-                self.report_health(report)
+                self.report_metrics(report, self.report_health(report))
             except Exception:  # a reporting bug must not stop the box serving jobs
                 log.exception("health report failed")
             self.notifier.watchdog(report.summary())
             self.wait(self.next_delay(self.clock()))
         self.notifier.stopping()
+        self.metrics.stop()
         log.info("controller stopped")
         return 0
 
