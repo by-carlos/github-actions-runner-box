@@ -22,7 +22,7 @@ protocol, finish protocol).
 | S5 CI workflow and required-check ruleset | done | yes | 2026-12-22 | CI job check on hosted runners (check entry point, actionlint, gitleaks); ruleset requires it on the plan branch |
 | S6 Controller GitHub client | done | yes | 2026-12-21 | GitHub client: App auth, owner guard before every mint, discovery, JIT mint/delete; 35 tests |
 | S7 Failover command | done | yes | 2026-12-21 | Failover command: --off/--on over a repo list, queued-run commands printed, dry run; 9 tests with mock gh |
-| S8 Native runner spike §7-S3 on the test VM | todo | — | — | — |
+| S8 Native runner spike §7-S3 on the test VM | doing | yes | 2026-12-22 | Native runner 2.339.1 runs all sample jobs from an overlay in its own PID namespace; 2 GB/15 GB per slot holds; no mirror |
 | S9 Controller demand logic and ledger | done | yes | 2026-12-22 | Demand, round-robin, cleanup and own-prefix rule as pure functions; atomic ledger with rebuild; 76 tests |
 | S10 OpenWrt CI-segment script | todo | — | — | — |
 | S11 Installer framework | todo | — | — | — |
@@ -895,7 +895,73 @@ Actuals: 2026-12-20T22:14:11.025Z → 2026-12-20T22:16:39.428Z · 2 min · token
 Artifacts check: outside: tests/test_stubs.py
 
 ### S8 Native runner spike §7-S3 on the test VM
-_(empty)_
+
+#### Acceptance evidence (2026-12-22)
+
+Before any job: the test-VM root probes passed again, 30 of 30, and the box's
+layer-3 rules were loaded (`run-job.sh` refuses to run without them).
+
+- **A job runs to success.** Runner output, then the job's own last lines:
+```
+Current runner version: '2.339.1'
+2026-12-22 02:04:29Z: Running job: plain
+2026-12-22 02:04:44Z: Job plain completed with result: Succeeded
+Runner listener exit with 0 return code, stop the service, no retry needed.
+--- job log (first run, 01:55Z)
+hello from the runner box
+uid=0(root) gid=0(root) groups=0(root)
+RUNNER_OS=Linux RUNNER_ARCH=X64
+docker 29.10.2
+a private address: blocked
+the installed runner tree: read-only
+Cleaning up orphan processes
+```
+- **The other sample jobs** (`mint.py --mode overlay`, final setup; GitHub's run conclusion was `success` for each):
+
+| Job | Result | Proof in its log |
+|---|---|---|
+| `container:` (`node:22-bookworm`) | Succeeded | `Debian GNU/Linux 12 (bookworm)`, `v22.24.0`, Docker API answers on the mounted socket |
+| `services:` (PostgreSQL, Redis) | Succeeded | `select 1` returns 1, `redis over localhost: b'+PONG\r\n'`, PostgreSQL port open |
+| `setup-python` | Succeeded | `Python 3.13.18`, `pandas 3.1.2` |
+| `docker build` | Succeeded | `built 200`; a container with user 1000 reads the workspace |
+
+- **No JIT configuration in the process list** (`scan.py`, as root, during every job; the environment line is the positive control):
+```
+JIT scan while the job runs: 63 processes
+  on a command line: 0 []
+  in an environment (control): 6 ['Runner.Listener', 'run-helper.sh', 'run.sh', 'tee', 'timeout', 'unshare']
+```
+- **Pin and checksum** (fresh download compared after all jobs):
+```
+actions-runner-linux-x64-2.339.1.tar.gz: OK
+pin    54f810059f43463d2caf9d57fec2fc04fab8f57fd207c6d77be57ff7f07ba11f
+actual 54f810059f43463d2caf9d57fec2fc04fab8f57fd207c6d77be57ff7f07ba11f
+installed tree identical to the tarball after all jobs
+```
+- **Docker Hub pulls per job:** 0 for plain and `setup-python`; 2 for `container:`; 3 for `services:`; 2 to 3 for `docker build` (Hub's own remaining count; other machines behind the same address could add to it).
+- **Per slot** (`MemoryMax=2G`; process memory / peak with file cache / CPU / disk): plain 160 MiB / 213 MiB / 8 s / 2 MiB; `container:` 324 / 1877 / 36 s / 1620; `services:` 211 / 1142 / 22 s / 837; `setup-python` 251 / 1034 / 33 s / 987; `docker build` 376 / 1817 / 60 s / 1363. No OOM kill. Two slots busy at once: both passed, lowest available memory on the VM 1763 MiB.
+- **Design:** hunks only in D5, D6 and D7. Repository checks: 377 tests, shellcheck, ruff, format and the installer dry run pass (run side by side; CI runs `tools/check.py` whole).
+
+#### As built
+
+- `install/runner.pin`: 2.339.1, the current release. `spikes/runner/`: scripts, workflow text, `RESULTS.md`.
+- The overlay is used, not the per-job copy; design D5, *How the runner starts*, has the reasons and the exact steps.
+- Left on the test VM: the runner tree in `/opt/runnerbox/runner/2.339.1` with the `current` symlink, both slots wiped and `ready`, slot quotas now 15 GiB, `/run/rbspike-runner` (scripts only). No JIT configuration is left. The test repo keeps the sample workflow for S23; no runner is registered on it.
+
+#### Findings for later stages
+
+- **Slot units (S14):** follow design D5, *How the runner starts*, on top of D4 step 2: overlay at `/run/runner`, own PID namespace, Docker socket link, umask 022 for the runner. The runner's `_diag` is in the overlay's upper directory in the slot home. The runner's `tee`/`timeout` wrappers hold the JIT configuration in their environment, so start it with as few wrappers as possible.
+- **Installer (S11):** unpack with `--no-same-owner`, root-owned, not writable by others; 418 MiB per version. The host packages `git` and `libicu` were already on the cloud image; list them as dependencies.
+- **Consumer docs (S21):** a job runs as uid 0 of its own namespace, not root on the box. `sudo` and `apt-get install` in a job are expected not to work and were not tested; a `container:` job is the way to install system packages.
+- **Labels (S1's open question):** the runner adds no OS or architecture label when it connects; it keeps exactly the labels minted.
+- **Not tested:** the idle timeout and job cap, restart pacing, `docker://` actions, real consumer jobs (D-20).
+
+Actuals: 2026-12-22T01:42:59.935Z → 2026-12-22T02:08:11.095Z · 25 min · tokens in=84 out=60720 cache_read=6291601 cache_write=235706 · subagents=0
+Artifacts check: match
+
+#### Parked
+
+- Record in design D4 that GitHub removed the kept unused JIT registration on its own, about 29 hours after minting (answers S1's parked check).
 
 ### S9 Controller demand logic and ledger
 
