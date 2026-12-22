@@ -468,10 +468,11 @@ crashes only.
    read-only under `/opt/runnerbox/runner/<version>`, run natively as
    `rbslotN`** — *recommended*. No image pull per job (Docker data is wiped
    every time), no third-party image, the runner can't be tampered with across
-   jobs. S3 first tries running straight from the read-only tree with its
-   writable state redirected into the slot home; if the runner insists on
-   writing into its own directory, it is copied into the slot home per job.
-   Container jobs reach the slot's rootless daemon through `DOCKER_HOST`.
+   jobs. Container jobs reach the slot's rootless daemon through
+   `DOCKER_HOST`. *Verified on the test VM by spike §7-S3, 2026-12-22, with
+   runner 2.339.1: a plain job, a `container:` job, a `services:` job,
+   `setup-python` and `docker build` all pass (`spikes/runner/`). Option 2 is
+   not needed.*
 2. **Official image `ghcr.io/actions/actions-runner` pinned by digest, run on
    the slot's rootless daemon** — fallback if S3 fails: Dependabot can bump the
    digest, but the image must be loaded into a freshly wiped daemon every job,
@@ -480,8 +481,39 @@ crashes only.
    an access token in the job's own container (anti-goal), and it adds a
    third-party image to the supply chain.
 
-**Updates.** The runner runs with `--disableupdate`, so it can't replace
-itself. The REST endpoint
+**How the runner starts** (§7-S3; `run-slot` does this, on top of D4 step 2):
+
+- **An overlay over the read-only tree.** The runner writes into its own
+  directory (`run-helper.sh`, `_diag`, the credentials, `_work`) and won't
+  start from a read-only one. `run-slot` mounts an overlay inside the slot's
+  namespaces: the installed tree is the lower layer, the upper and work
+  directories are in the slot home (`userxattr`; no privilege needed). It
+  takes 0.01 s and no disk. Copying the tree per job also works but costs
+  2.3 s and 417 MiB of slot disk each time, so it is only the fallback.
+- **Mounted at `/run/runner`**, which exists only in the slot's namespace.
+  The runner refuses a directory whose parents it can't list, and the parent
+  of the slot homes stays 0711.
+- **Its own PID namespace** (`unshare --pid --fork --kill-child
+  --mount-proc`, inside the slot's namespaces). Before a `container:` or
+  `services:` job the runner reads `/proc/1/cgroup`, which
+  `ProtectProc=invisible` (D4) hides; without this both kinds of job fail.
+  `ProtectProc=invisible` stays. When the runner exits, everything the job
+  left in that namespace is killed.
+- **`/run/docker.sock` linked to the slot's socket**, in the slot's namespace
+  only. The runner always mounts `/var/run/docker.sock` into job containers;
+  without the link they get a dead socket.
+- **`RUNNER_ALLOW_RUNASROOT=1` and umask 022** for the runner. The slot user
+  is uid 0 in its own user namespace, so a job sees `id` 0 without having
+  root on the box. The unit's 0077 umask would hide the workspace from job
+  containers with a non-root user; the slot home itself stays 0700.
+- **The JIT configuration** was on no process's command line during any job.
+  It stays readable in the environment of the runner's wrapper processes, for
+  the same slot user, so a job can read its own: it is single-use and already
+  spent by then.
+
+**Updates.** A JIT configuration carries `DisableUpdate: True` and
+`Ephemeral: True` itself (*verified by §7-S3*), so the runner can't replace
+itself and no `--disableupdate` flag is needed. The REST endpoint
 `GET /repos/{o}/{r}/actions/runners/deprecations/{version}` returns
 `runner_version`, `registration_deprecates_at` and `runtime_deprecates_at`,
 each date ISO 8601 or `null`; it answers with Administration: write
@@ -547,7 +579,13 @@ Image caching:
    A wiped daemon can't be poisoned. The mirror gets built when S3 or real use
    shows more than ~50 Docker Hub pulls per 6 h (half the anonymous limit of
    100 per IPv4, which the whole LAN behind one NAT shares). Meanwhile D16
-   tells consumers to prefer `ghcr.io` images pinned by digest.
+   tells consumers to prefer `ghcr.io` images pinned by digest. *Measured by
+   §7-S3, 2026-12-22, from Docker Hub's own remaining count: 0 pulls for a
+   job without images, 2 to 3 for a job using one or two Hub images. About 17
+   to 25 such jobs in 6 h reach the threshold. Sample jobs say nothing about
+   how many a real estate runs, so v1 stays without a mirror and the count is
+   repeated with real jobs. Docker's own pull events undercount: images that
+   `docker build` pulls don't appear there.*
 2. **Keep each slot's image store across jobs** — rejected: a job can retag a
    local image (`node:22` → its own) and the next job in that slot, maybe
    another repo, runs it.
@@ -558,10 +596,28 @@ Image caching:
 - `SLOTS` in the box config (default **2**); one job per slot at a time;
   `MAX_SLOTS_PER_REPO` caps one repo's share (D4).
 - `MemoryMax=` per slot is mandatory; `CPUQuota=` optional.
-- Numbers (RAM, CPU and disk per slot) are **not set by this design**: S1 and
-  S3 measure them with the real consumer jobs, and the guide publishes them.
-  Starting guess for the spikes: 2 GB RAM, 1 vCPU and 15 GB disk per slot,
-  plus 1 GB RAM and 10 GB for the box.
+- **Default size: 2 GB RAM, 1 vCPU and 15 GB disk per slot**, plus 1 GB RAM
+  and 10 GB for the box. The spikes' sample jobs fit in it; it is revisited
+  with real consumer jobs, and the guide publishes the numbers.
+
+Measured by §7-S3 on 2026-12-22 (2 vCPU and 3 GiB VM, `MemoryMax=2G`, 15 GiB
+quota, one job at a time, the highest of the runs). "Process memory" is the highest anonymous memory
+seen, sampled every second or so; "peak" also counts file cache, which the
+kernel gives back under pressure. Disk is the slot's highest use, images and
+workspace included.
+
+| Sample job | Job time | Process memory | Peak | CPU time | Disk |
+|---|---|---|---|---|---|
+| idle slot (§7-S1) | – | – | 62 MiB (current) | 0.7 s | – |
+| plain (checkout, shell) | 15 s | 160 MiB | 213 MiB | 8 s | 2 MiB |
+| `container:` (`node:22-bookworm`) | 38 s | 324 MiB | 1877 MiB | 36 s | 1620 MiB |
+| `services:` (PostgreSQL, Redis) | 25 s | 211 MiB | 1142 MiB | 22 s | 837 MiB |
+| `setup-python` and `pip install` pandas | 43 s | 251 MiB | 1034 MiB | 33 s | 987 MiB |
+| `docker build` (Go, multi-stage) | 51 s | 376 MiB | 1817 MiB | 60 s | 1363 MiB |
+
+No job was OOM-killed. With `docker build` and `setup-python` in two slots at
+once, both passed, the build took 64 s instead of 51 s, and the VM never had
+less than 1.7 GiB of memory available.
 
 ### D8. Network hardening
 

@@ -4,9 +4,12 @@
 #   run-slot.sh <N> <mode>
 # mode, how the runner gets a writable directory:
 #   ro       none: run straight from the read-only tree
-#   overlay  the read-only tree is the lower layer of an overlay mounted in the
-#            slot's own namespaces; writes land in the slot home
+#   overlay  the read-only tree is the lower layer of an overlay; writes land in
+#            the slot home
 #   copy     the whole tree is copied into the slot home
+# Both appear at /run/runner, mounted only in the slot's own namespaces: the
+# runner refuses a directory whose parents it cannot list, and the parent of
+# the slot homes is 0711 on purpose.
 # Env: DOCKER_SOCK_LINK=1 links /run/docker.sock (in the slot's namespace only)
 # to the slot's rootless socket, which container jobs bind-mount.
 set -u
@@ -34,13 +37,14 @@ docker events --filter type=image --filter event=pull --format '{{.Actor.ID}}' >
 # The unit's umask is 0077; a job container with a non-root user must still be
 # able to read the workspace. The slot home itself stays 0700.
 umask 022
-dir=$HOME/runner; t=$(now)
+dir=/run/runner; t=$(now)
+[ "$mode" = ro ] || ns mkdir -m 0755 $dir || exit 1
 case $mode in
   ro) dir=$tree ;;
   overlay)
-    mkdir -p "$dir" "$HOME/runner-upper" "$HOME/runner-work"
+    mkdir -p "$HOME/runner-upper" "$HOME/runner-work"
     ns mount -t overlay overlay -o "lowerdir=$tree,upperdir=$HOME/runner-upper,workdir=$HOME/runner-work,userxattr" "$dir" || exit 1 ;;
-  copy) cp -r "$tree" "$dir" ;;
+  copy) cp -r "$tree" "$HOME/runner" && ns mount --bind "$HOME/runner" "$dir" || exit 1 ;;
   *) echo "unknown mode $mode"; exit 2 ;;
 esac
 echo "runner_dir_s=$(since "$t")" >> "$stats"
@@ -54,7 +58,11 @@ if [ "$mode" = ro ]; then
   ns timeout 60 "$dir/bin/Runner.Listener" run 2>&1 | grep -v '^ *at ' | tail -6
   exit 0
 fi
-ns timeout --kill-after=30 1200 "$dir/run.sh" 2>&1 | tee "$HOME/runner.log"
+# Its own PID namespace: before a container or services job the runner reads
+# /proc/1/cgroup, which ProtectProc=invisible hides. Here process 1 is run.sh,
+# and everything the job left running dies with it.
+ns timeout --kill-after=30 1200 unshare --pid --fork --kill-child --mount-proc \
+  "$dir/run.sh" 2>&1 | tee "$HOME/runner.log"
 unset ACTIONS_RUNNER_INPUT_JITCONFIG
 
 cg=/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)

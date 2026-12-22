@@ -24,28 +24,28 @@ file the installer (S11) reads.
 
 ## Steps
 
-- [ ] Confirm S3 passed and the test VM is still on the CI segment (S2, D-27);
+- [x] Confirm S3 passed and the test VM is still on the CI segment (S2, D-27);
   run no job before both hold.
-- [ ] Pick the current runner release, download the tarball, verify its
+- [x] Pick the current runner release, download the tarball, verify its
   checksum and create the runner pin file described in Frozen decisions.
-- [ ] Unpack read-only and try to run straight from the read-only tree with
+- [x] Unpack read-only and try to run straight from the read-only tree with
   writable state redirected into the slot home; if the runner insists on
   writing into its own directory, test the per-job copy and record the cost.
-- [ ] Mint a JIT configuration for the private test repo on the operator's
+- [x] Mint a JIT configuration for the private test repo on the operator's
   workstation (reusing the GitHub spike's script) and pass only that
   configuration to the test VM through the runner's environment variable,
   never the command line; confirm it does not appear in the process list. The
   App key never goes onto the test VM. The script prints only the value's
   length and a short hash, and every test registration is deleted after the
   check.
-- [ ] Run representative jobs from the test repo's workflow (not real consumer
+- [x] Run representative jobs from the test repo's workflow (not real consumer
   jobs): a plain job, a `container:` job on the slot's `DOCKER_HOST`, a
   `services:` job, `setup-python`, and `docker build`.
-- [ ] Count Docker Hub pulls per job and record RAM, CPU and disk per slot for
+- [x] Count Docker Hub pulls per job and record RAM, CPU and disk per slot for
   design D7. These numbers come from the sample jobs above; sizing stays a
   Default for now, revisited in the later estate deployment plan with real
   jobs (the slot-sizing entry of Frozen decisions, D-20).
-- [ ] Amend design D5, D6 and D7. If the native runner fails, record the
+- [x] Amend design D5, D6 and D7. If the native runner fails, record the
   official-image fallback of D5 as a pending decision for the operator.
 
 <!-- Checkboxes are the resume mechanism: a session that stops mid-stage marks

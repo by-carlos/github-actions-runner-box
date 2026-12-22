@@ -105,12 +105,18 @@ def main():
     finally:
         stop.set()
         watcher.join()
-        status, _, _ = spike.request("DELETE", f"/repos/{args.repo}/actions/runners/{rid}", token)
+        # DELETE answers 204 even for a runner that is already gone, so look first.
+        gone, _, _ = spike.request("GET", f"/repos/{args.repo}/actions/runners/{rid}", token)
+        spike.request("DELETE", f"/repos/{args.repo}/actions/runners/{rid}", token)
     print("== GitHub's view of the runner")
     for row in seen:
         print(f"  {row}")
-    print(f"  delete afterwards -> {status} (404: GitHub had already removed it)")
-    if run:
+    print(f"  after the runner exits, before our delete: GET -> {gone}")
+    took_job = any("busy=True" in row for row in seen)
+    if run and not took_job:
+        gh("run", "cancel", str(run), "--repo", args.repo)
+        print("== no runner took the job: run cancelled")
+    elif run:
         for _ in range(20):
             conclusion = runs(args.repo).get(run)
             if conclusion:

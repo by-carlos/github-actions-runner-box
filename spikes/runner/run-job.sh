@@ -31,9 +31,9 @@ install -d -m 0755 $P; install -m 0644 "$HERE/run-slot.sh" $P/run-slot.sh
 install -m 0600 "$HERE/scan.py" $P/scan.py
 install -d -m 0711 /run/runnerbox/drop
 install -d -m 0750 -g "$u" "$drop"
-(umask 077; cat > $P/needle)
-install -m 0640 -g "$u" $P/needle "$drop/jit.tmp" && mv "$drop/jit.tmp" "$drop/jit"
-trap 'rm -f $P/needle "$drop/jit"' EXIT
+(umask 077; cat > "$P/needle.$n")
+install -m 0640 -g "$u" "$P/needle.$n" "$drop/jit.tmp" && mv "$drop/jit.tmp" "$drop/jit"
+trap 'rm -f "$P/needle.$n" "$drop/jit"' EXIT
 
 before=$(hub)
 systemd-run --quiet --wait --pipe --collect --unit="$unit" \
@@ -59,7 +59,7 @@ while kill -0 $job 2>/dev/null; do
   [ "${d:-0}" -gt "$disk" ] && disk=$d
   # Runner.Worker exists only while a job runs.
   if [ $scanned = 0 ] && pgrep -u "$u" -f 'Runner.Worker' >/dev/null; then
-    sleep 1; python3 -I $P/scan.py $P/needle; scanned=1
+    sleep 1; python3 -I $P/scan.py "$P/needle.$n"; scanned=1
   fi
   sleep 1
 done
