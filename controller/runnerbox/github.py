@@ -557,6 +557,11 @@ class GitHubClient:
             for r in self._paged(f"/repos/{repo}/actions/runners", "runners")
         ]
 
+    def runner_deprecation(self, repo: str, version: str) -> dict:
+        """A runner version's deprecation dates (design D5), each ISO 8601 or null."""
+        quoted = urllib.parse.quote(version, safe="")
+        return self._request("GET", f"/repos/{repo}/actions/runners/deprecations/{quoted}")
+
 
 def _lower(headers) -> dict[str, str]:
     return {k.lower(): v for k, v in headers.items()} if headers else {}
