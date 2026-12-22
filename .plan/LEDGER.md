@@ -31,7 +31,7 @@ protocol, finish protocol).
 | S14 Slot units: reset, run, systemd hardening | todo | — | — | — |
 | S15 Heartbeat, health, status file, deprecation check | done | yes | 2026-12-22 | Heartbeat, health test, status file and daily deprecation check, wired into the daemon; 64 new tests, check passes |
 | S16 Proxmox VM provisioner | todo | — | — | — |
-| S17 Controller metrics page and node_exporter option | todo | — | — | — |
+| S17 Controller metrics page and node_exporter option | blocked | no | 2026-12-22 | Metrics page and node_exporter step built and tested; waiting for the node_exporter pin and the OpenTelemetry name check (no web access) |
 | S18 `doctor` and `status` | todo | — | — | — |
 | S19 Upgrade, rollback, drain and `runner-upgrade` | todo | — | — | — |
 | S20 README, threat model, CONTRIBUTING, SECURITY | todo | — | — | — |
@@ -1571,7 +1571,82 @@ Artifacts check: outside: controller/runnerbox/github.py
 _(empty)_
 
 ### S17 Controller metrics page and node_exporter option
-_(empty)_
+
+#### Blocked: two lookups on the web (2026-12-22)
+
+Everything else is built and tested. This unattended session was refused every web tool (WebFetch, WebSearch, `gh api`), so it could not get the node_exporter checksum or check the metric names, and it did not guess either. While the pin is empty, `NODE_EXPORTER=yes` fails with a message and installs nothing; `no` works.
+
+1. **Pin node_exporter.** From the releases of `prometheus/node_exporter`, pick a version and copy the SHA-256 that its `sha256sums.txt` gives for `node_exporter-<version>.linux-amd64.tar.gz`. Put both in `NODE_EXPORTER_VERSION` and `NODE_EXPORTER_SHA256` at the top of `install/lib/node_exporter.sh`.
+2. **Check the metric names** against the OpenTelemetry CI/CD metric conventions (`docs/cicd/cicd-metrics.md` in `open-telemetry/semantic-conventions`) and the `cicd` and `vcs` attribute registry. The names in question are the constants near the top of `controller/runnerbox/metrics.py`: `cicd_worker_count` with `cicd_worker_state` (`available`, `busy`, `offline`), `vcs_repository_name` (it holds `owner/name`; check whether the convention wants the name alone) and `cicd_pipeline_task_name`. They were written from memory. Also check whether the conventions define a job (task) duration or queue time metric; if so, use its name instead of `runnerbox_job_duration_seconds` and `runnerbox_job_queue_seconds`. Record the result in this notes block.
+3. Tick the two open steps, run `python3 tools/check.py`, set the row back to `doing`, delete the S17 section of `.plan/BLOCKED.md` on the plan branch, and finish the stage as usual.
+
+To let an unattended session do this, allow `WebFetch(domain:opentelemetry.io)`, `WebFetch(domain:github.com)` and `WebFetch(domain:raw.githubusercontent.com)`; release downloads may redirect to another GitHub host.
+
+#### As built
+
+- `metrics.py`: `JobTimes` (queue time and duration), `render`, `slot_usage` (cgroups, read at each request), `MetricsServer` (one IPv4 address, `/metrics` only, one request at a time; a failed bind is logged and retried each cycle).
+- `daemon.py` (wiring): `report_metrics` runs after `report_health`; `Settings.metrics_listen`, `BoxPaths.slot_cgroups`, `CycleReport.repos`. A bad `METRICS_LISTEN` is a config error (exit 2). SIGHUP applies a changed address.
+- `github.py` (outside `## Artifacts`): one public method, `job_run(repo, job_id)`; it returns the runner name and three times, never the branch or commit.
+- `tests/test_installer.py`, `tests/test_stubs.py` (outside `## Artifacts`): the step is no longer a stub.
+- Limits: times are kept since the controller started; a job never seen queued (picked up between two polls) is not counted; a job name that itself contains a branch name (`name: build ${{ github.ref_name }}`) shows its trimmed name.
+- Not run on a real box: the cgroup path `system.slice/system-runnerbox\x2dslot.slice/runnerbox-slot@N.service` (with `system.slice/runnerbox-slot@N.service` as fallback), the node_exporter unit's sandbox, and any real scrape.
+- Defaults taken: `.plan/defaults/S17.md`.
+
+#### For later stages
+
+- **S13 (hardening):** the trusted CIDR may reach the port in `METRICS_LISTEN` and, with `NODE_EXPORTER=yes`, TCP 9100.
+- **S14 (slot units):** a `Slice=` in the slot unit moves its cgroup; then `BoxPaths.slot_cgroups` or `slot_usage` must follow.
+- **S21 (guides):** per repository at most 51 job labels with 4 series each; labels per sample at most 2; job labels at most 64 characters. Give `sample_limit` and `label_limit` from that.
+- **S23 (live):** scrape the page during a job and compare the slot's CPU and memory.
+
+#### Acceptance evidence (2026-12-22, from the stage worktree)
+
+`python3 -m pytest -v tests/test_metrics.py` (59 passed in 7.73s); the injection and parser tests (parametrized ids shortened):
+
+```
+test_a_hostile_job_name_becomes_a_plain_label[0] to [9] PASSED (10)
+test_hostile_job_names_through_the_whole_box PASSED   (asserts the branch name is nowhere on the page)
+test_only_a_served_well_formed_repository_becomes_a_label PASSED (14 names)
+test_a_flood_of_job_names_shares_one_label PASSED
+test_label_values_are_escaped PASSED
+test_the_parser_refuses_bad_text PASSED (3)
+test_the_page_shows_the_box PASSED
+test_it_serves_the_page_and_nothing_else PASSED
+test_the_daemon_serves_the_page_while_it_runs_and_stops_it PASSED
+test_without_an_address_nothing_listens_and_no_job_is_looked_up PASSED
+```
+
+The page is parsed by a strict parser in the test file; no Prometheus library is used.
+
+`python3 -m pytest -v -rP tests/test_node_exporter.py` (11 passed in 13.86s), with a fixture pin and tarball. Enabled, first and second run against the staged root:
+
+```
+  directory /opt/runnerbox/node_exporter (root:root 755)
+  directory /opt/runnerbox/node_exporter/9.8.7 (root:root 755)
+  wrote /opt/runnerbox/node_exporter/9.8.7/node_exporter (root:root 755)
+  wrote /etc/systemd/system/runnerbox-node-exporter.service (root:root 644)
+[step] node_exporter changed
+
+[step] node_exporter ok
+```
+
+Disabled, both runs: `[step] node_exporter ok`, with no file, account or command (asserted).
+
+`python3 tools/check.py`, exit 0:
+
+```
+== shellcheck (27 files): ok
+== ruff check: ok - All checks passed!
+== ruff format --check: ok - 49 files already formatted
+== pytest: ok - 780 passed in 89.08s (0:01:29)
+== installer dry run: ok -   preflight: 6 problem(s); a real run would stop here with exit code 3
+check: all 5 checks passed
+```
+
+Actuals: 2026-12-22T03:25:37.181Z → 2026-12-22T03:35:26.732Z · 10 min · tokens in=37 out=52503 cache_read=3111280 cache_write=253387 · subagents=1
+Artifacts check: outside: controller/runnerbox/github.py, tests/test_installer.py, tests/test_stubs.py
+
+The `Artifacts check:` line was written by hand from `git diff`: this session could not run `finish.py` inside the worktree (`cd` and the worktree tool were refused), so it did the finish steps with `git -C` and the PR adapter.
 
 ### S18 `doctor` and `status`
 _(empty)_

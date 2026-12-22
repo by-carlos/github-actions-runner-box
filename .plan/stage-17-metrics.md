@@ -26,18 +26,18 @@ scraper limits.
   per-slot CPU and memory from the slot units' cgroups, API quota, heartbeat
   state and runner deprecation dates. Check the metric names against the
   OpenTelemetry CI/CD conventions and record the result.
-- [ ] The injection guard: only allowlisted repo names and trimmed job names
+- [x] The injection guard: only allowlisted repo names and trimmed job names
   become labels (length cap, a fixed set of characters); branch names and
   commit text never do; values are escaped.
-- [ ] The page binds only to the configured address and serves nothing else;
+- [x] The page binds only to the configured address and serves nothing else;
   it reads the controller's state, never the key.
-- [ ] Start the metrics listener from the daemon when the listen address is
+- [x] Start the metrics listener from the daemon when the listen address is
   set (wiring only in `daemon.py`), and stop it with the daemon; test that the
   daemon serves the page and serves nothing when the address is unset.
 - [ ] The node_exporter option: install a pinned version with its own user
   when enabled, listening on the box address only, in the installer's
   node_exporter step.
-- [ ] Test with hostile names (newlines, quotes, very long strings, label
+- [x] Test with hostile names (newlines, quotes, very long strings, label
   syntax) and assert the output stays valid.
 
 <!-- Checkboxes are the resume mechanism: a session that stops mid-stage marks
