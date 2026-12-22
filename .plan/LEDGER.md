@@ -1329,6 +1329,15 @@ _(empty)_
 
 ### S15 Heartbeat, health, status file, deprecation check
 
+#### Handoff (2026-12-22): the work is done, the PR is not merged
+
+- All Steps are ticked and Acceptance passed locally. PR #20 is open; its required check `check` **failed** (run 50958423719, job 157314698826), so it was not merged.
+- **Cause not confirmed.** This unattended session's permission mode refused reading the CI log and running gitleaks. Likeliest (a guess): gitleaks' `generic-api-key` rule on the made-up test fixture at `tests/test_heartbeat.py:16`, added by commit `efb58ea`.
+- **First step:** `gh run view 50958423719 --log-failed`.
+- **If it is that gitleaks finding:** a new commit cannot clear it, because CI scans the branch's whole history and pushed history is not rewritten. Recommended: put this branch's final content, with the fixture renamed so the rule no longer matches, as one commit on a fresh branch from `plan-runner-box`, open a PR from it and close #20; no scanner exception is needed. The alternative is a `.gitleaksignore` entry as well as the rename.
+- **If it is anything else:** fix it on this branch and push.
+- **To resume:** work from the stage worktree (`../github-actions-runner-box-s15`). The plan branch's row still reads `todo`, so a fresh run started from the clone stops at preflight, seeing a stage branch with commits.
+
 #### As built
 
 - `health.py`: `Reason` (design D15's seven fail reasons plus `slot-quarantined-long`), `ANCHORS` (the D-10 table, with `degraded`, `drain-stale`, `heartbeat-silent` for the findings that are not ping reasons), `section(reason)` → `docs/operations.md#<anchor>`, `evaluate(...)` → `Health(failing, warnings, degraded)`, `QueueAges`.
@@ -1409,7 +1418,7 @@ Check entry point, `python3 tools/check.py`, exit 0, re-run after merging `origi
 check: all 5 checks passed
 ```
 
-Actuals: 2026-12-22T02:46:43.084Z → 2026-12-22T02:54:51.331Z · 8 min · tokens in=47 out=70375 cache_read=4180672 cache_write=251255 · subagents=0
+Actuals: 2026-12-22T02:46:43.084Z → 2026-12-22T02:57:24.595Z · 11 min · tokens in=70 out=80959 cache_read=7904418 cache_write=268838 · subagents=0
 Artifacts check: outside: controller/runnerbox/github.py (by hand, from `git log --name-only origin/plan-runner-box..HEAD`: this session's permission mode refused `cd` into the worktree, so `finish.py` and `artifacts_check.py`, which read the current directory, could not run; the client needed a public method for the deprecation endpoint)
 
 #### Parked
