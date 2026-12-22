@@ -60,7 +60,28 @@ gpg)
 	echo "fpr:::::::::${MOCK_FINGERPRINT:-9DC858229FC7DD38854AE2D88D81803C0EBFCD88}:"
 	exit 0
 	;;
-nft) exit 0 ;;
+nft)
+	case "$*" in
+	"list table "*) [[ -f $state/table ]] || exit 1; exit 0 ;;
+	"list tables" | "-c "*) exit 0 ;;
+	esac
+	;;
+sshd) # -T: the first value of a setting wins, AllowUsers adds up
+	cat "$etc"/ssh/sshd_config.d/*.conf | awk 'NF && $1 !~ /^#/ {
+		key = tolower($1); $1 = key
+		if (key == "allowusers") for (i = 2; i <= NF; i++) print key, $i
+		else if (!seen[key]++) print
+	}'
+	exit 0
+	;;
+sudo) # -l -U <user>: only rules that name the user
+	if { cat "$etc/sudoers" "$etc"/sudoers.d/* 2>/dev/null || true; } | grep "^${*: -1}[[:space:]]"; then
+		echo "User ${*: -1} may run the commands above on box"
+	else
+		echo "User ${*: -1} is not allowed to run sudo on box."
+	fi
+	exit 0
+	;;
 esac
 if [[ $name == systemctl && $1 == is-enabled ]]; then
 	grep -qxF -- "${@: -1}" "$state/enabled"
@@ -91,6 +112,8 @@ add_member() { # <group> <user>
 }
 
 case $name in
+apparmor_parser | sysctl) ;;
+nft) cp -- "${*: -1}" "$state/table" ;; # -f <file>: the kernel's table
 chown)
 	echo "$(/usr/bin/stat -c '%d:%i' -- "$2") $1" >>"$state/owners"
 	;;

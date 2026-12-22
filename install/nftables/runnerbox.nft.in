@@ -1,0 +1,66 @@
+#!/usr/sbin/nft -f
+# Runner box firewall: layer 3 of design D8, never the only layer.
+# Rendered by the installer (install/lib/hardening.sh) from the box config;
+# change the config and run the installer again instead of editing the result.
+#
+# The file is one transaction: the first two lines make a reload replace the
+# whole table, with no moment without rules.
+table inet runnerbox
+delete table inet runnerbox
+
+table inet runnerbox {
+	# Each slot user's uid and its subordinate ids, which containers run as.
+	set slot_ids {
+		type uid
+		flags interval
+		elements = { @SLOT_IDS@ }
+	}
+
+	set trusted {
+		type ipv4_addr
+		flags interval
+		auto-merge
+		elements = { @TRUSTED@ }
+	}
+
+	# What jobs may not reach. The rootless network helper runs as the slot
+	# user, so this covers container traffic too. No accept for established
+	# flows may ever come before these rules.
+	chain output {
+		type filter hook output priority filter; policy accept;
+
+		# The only thing on the box a slot may talk to: the DNS stub.
+		meta skuid @slot_ids ip daddr 127.0.0.53 meta l4proto { tcp, udp } th dport 53 accept
+
+		# A slot never answers a connection somebody else opened.
+		meta skuid @slot_ids ct direction reply counter reject
+		meta skuid @slot_ids meta nfproto ipv6 counter reject
+
+		# The box itself.
+		meta skuid @slot_ids ip daddr 127.0.0.0/8 counter reject
+		meta skuid @slot_ids fib daddr type local counter reject
+
+		# The reject set.
+		meta skuid @slot_ids ip daddr 10.0.0.0/8 counter reject
+		meta skuid @slot_ids ip daddr 172.16.0.0/12 counter reject
+		meta skuid @slot_ids ip daddr 192.168.0.0/16 counter reject
+		meta skuid @slot_ids ip daddr 100.64.0.0/10 counter reject
+		meta skuid @slot_ids ip daddr 169.254.0.0/16 counter reject
+		meta skuid @slot_ids ip daddr 192.0.0.0/24 counter reject
+		meta skuid @slot_ids ip daddr 198.18.0.0/15 counter reject
+		meta skuid @slot_ids ip daddr 224.0.0.0/4 counter reject
+		meta skuid @slot_ids ip daddr 255.255.255.255 counter reject
+		meta skuid @slot_ids ip daddr @ROUTER_WAN_IP@ counter reject
+	}
+
+	# Who may reach the box. IPv6 has no accept, so it is dropped whole, router
+	# advertisements included.
+	chain input {
+		type filter hook input priority filter; policy drop;
+
+		iif "lo" accept
+		ct state established,related accept
+		ip saddr @trusted tcp dport 22 accept
+		ip saddr @trusted tcp dport { @METRICS_PORTS@ } accept
+	}
+}
