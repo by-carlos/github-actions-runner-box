@@ -1,0 +1,12 @@
+# Updates for the actions the workflows use (design D18). They are pinned by
+# commit SHA; Dependabot updates the SHA and the version comment beside it, and
+# waits until a release is seven days old. The runner itself is bumped by
+# .github/workflows/runner-bump.yml.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
