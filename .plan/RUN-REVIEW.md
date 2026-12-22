@@ -1,10 +1,12 @@
 # Run review — plan-runner-box
 
 RUN: running
-UPDATED 2026-12-22T04:37:11Z
+UPDATED 2026-12-22T04:39:51Z
 
 ## Blockers
 
+- **`doctor` and `status` (S18)** — stage-stopped: S18 opened its stage PR but the driver did not merge it: GitHub reads the PR DIRTY, not mergeable: red or missing required checks, a review rule or a conflict
+  - Where to look: https://github.com/by-carlos/github-actions-runner-box/pull/28
 - **Controller metrics page and node_exporter option (S17)** — blocked: Waiting for two web lookups this unattended session was refused: the node_exporter version and SHA-256 to pin, and the check of the metric names against the OpenTelemetry CI/CD conventions.
   - Where to look: https://github.com/by-carlos/github-actions-runner-box/pull/25
 
@@ -34,8 +36,7 @@ To carry on once each blocker is cleared: a fresh `/plan-run-local` (`driver run
 
 ## What was not verified
 
-- **`doctor` and `status` (S18)** — not run (todo).
-- **Upgrade, rollback, drain and `runner-upgrade` (S19)** — not run (todo).
+- **Upgrade, rollback, drain and `runner-upgrade` (S19)** — not run (doing).
 - **README, threat model, CONTRIBUTING, SECURITY (S20)** — not run (waits on S17, S18, S19).
 - **Operations guide, install guide, agent runbook (S21)** — not run (waits on S17, S18, S19).
 - **Release automation (S22)** — not run (todo; gate human, which a driver never starts).
