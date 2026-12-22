@@ -390,7 +390,10 @@ Each slot is `runnerbox-slot@N.service` with `User=rbslotN`, `Restart=always`:
 0. `ExecStartPre=+reset-slot --check-table N` (root): remove `ready` and fail
    unless the box's nftables table is loaded, so a slot never runs without
    layer 3 (D8). The unit also `Requires=` the unit that loads the table.
-1. `ExecStartPre=+reset-slot N` (root): remove `ready` first; kill every
+1. `ExecStartPre=+nsenter --target 1 --mount -- reset-slot N` (root, in the
+   host's mount namespace: `+` alone still gets the unit's `ReadWritePaths=`
+   and `TemporaryFileSystem=` mounts, and a mount point can't be deleted —
+   *found by live verification*): remove `ready` first; kill every
    process whose real, effective or saved uid is the slot user **or in its
    subordinate id range** (scan `/proc/*/status`, repeat until none); remove
    the user's crontab and at jobs; delete and recreate the slot home, the XDG

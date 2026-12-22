@@ -240,9 +240,8 @@ has no sudo. **Have console access before you run it.**
 
 ## 5. Check
 
-On the box's console, as root. **Known gap:** no console password is set, so a
-VM the provisioner built has no ready way to log in as root yet; there you rely
-on the provisioner's own `doctor` run and the six-hourly root probes.
+On the box's console, as root. On a VM the provisioner built, run
+`qm terminal <VMID>` on the hypervisor: it is already logged in as root.
 
 ```sh
 runnerbox doctor
@@ -302,7 +301,9 @@ Then point it at the box, with the label from `RUNNER_LABELS`:
 gh variable set CI_RUNNER --body runnerbox --repo <owner>/<repo>
 ```
 
-With the variable unset, jobs run on GitHub-hosted runners.
+With the variable unset, jobs run on GitHub-hosted runners. The box reads the
+App's list of repositories every five minutes, so a repository you just added
+to the App can wait that long for its first job.
 
 - **Timeouts.** `timeout-minutes` bounds a running job only. A job queued on a
   dead box waits until you see the heartbeat alert and

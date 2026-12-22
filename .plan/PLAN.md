@@ -411,6 +411,13 @@ same commit; feedback on the brief is applied here, never to the brief.
     `Group=runnerbox-admin` and `SupplementaryGroups=runnerbox`, so its files
     get the group of design D14. `/run/runnerbox` keeps the modes of D-29; this
     replaces S15's default, which asked for a setgid directory.
+- **D-34 — Root login on a provisioned VM** *(Needs you — answered
+  2026-12-23)*. The Proxmox provisioner makes the VM's serial console
+  (`ttyS0`, `qm terminal <VMID>`) log root in without a password, before the
+  installer runs, so it also works when the installer fails. It carries out
+  design D14 (root work goes through the hypervisor). The right to open that
+  console in Proxmox (`VM.Console`) is therefore root on the box. The installer
+  sets no console login: on a VM built by hand the operator has their own.
 - **Git strategy:** branch-per-stage (fixed — the only supported model).
   `.plan/` is **tracked** on the plan branch and the plan branch has an
   **upstream** — both are load-bearing, not housekeeping (preflight step 0.0).

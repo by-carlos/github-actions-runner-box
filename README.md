@@ -134,8 +134,8 @@ over for each threat, before you rely on the box.
    runnerbox status             # as the admin user
    ```
 
-   Neither the installer nor the provisioner sets a console password, so on a
-   VM the provisioner built there is no ready way to log in as root yet.
+   On a VM the provisioner built, `qm terminal <VMID>` on the hypervisor opens
+   the console, already logged in as root.
 
 6. **Point a repository at it.** In the workflow:
 

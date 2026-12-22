@@ -37,7 +37,7 @@ protocol, finish protocol).
 | S20 README, threat model, CONTRIBUTING, SECURITY | done | yes | 2026-12-23 | README, threat model, CONTRIBUTING, SECURITY written; spikes/ removed; check passes (1149 tests) |
 | S21 Operations guide, install guide, agent runbook | done | yes | 2026-12-23 | Operations guide, install guide, AGENTS.md and changelog written; anchor test added; check passes (1158 tests) |
 | S22 Release automation | done | yes | 2026-12-23 | Deterministic tarball builder, release and runner-bump workflows, Dependabot; bump workflow tried on GitHub, release workflow not run (needs a tag) |
-| S23 Live verification on a fresh test VM | todo | — | — | — |
+| S23 Live verification on a fresh test VM | doing | yes | 2026-12-23 | Fresh VM passed root doctor before and after a reboot, private job ran, public job refused, three drills done; six defects fixed; silence alert not confirmed by the operator yet |
 | S24 Release v0.1.0 and teardown | todo | — | — | — |
 | S25 Carry decisions out of `.plan/` | todo | — | — | — |
 | SF Plan review | todo | — | — | — |
@@ -2396,7 +2396,275 @@ Actuals: 2026-12-22T11:53:26.421Z → 2026-12-22T12:06:23.580Z · 13 min · toke
 Artifacts check: match
 
 ### S23 Live verification on a fresh test VM
-_(empty)_
+
+#### Handoff (first session)
+
+- Nothing on the test hypervisor, the router or GitHub has been changed yet.
+- Trial tarball from the plan branch tip `c93ca65`: sha256
+  `1109fb299a2b9ec232ac97355040be2ae3c0a805421cf01bc52720690965fe32`. Not the
+  one for S24: it is rebuilt from the final commit of this stage.
+- Found before the first run: a VM the provisioner builds has no root login, so
+  this stage's own root steps (root `doctor`, the reboot check, the drills)
+  cannot run on it. Fixed on this branch in S16's files, with a test (D-34);
+  not yet tried on a real VM.
+- Read-only look at the hypervisor (2026-12-23): memory for a two-slot VM is
+  free with the spike VM still running, and every `rp_filter` reads 1.
+- The hypervisor accepts no key from the workstation, so root there needs the
+  operator to type the password. The workstation's address differs from the one
+  S2 recorded as trusted: read the router's rule before filling `box.env`.
+
+#### Progress (second session)
+
+- With the operator's yes, the test hypervisor was added to the CI segment's
+  trusted SSH sources on the router, next to the trusted client range that was
+  already there. Checked: SSH into the segment opens from the workstation and
+  from the hypervisor, and the LAN and the internet still answer.
+- The new workstation address is inside that trusted range, which explains why
+  it already had access. `box.env` trusts the same range plus the hypervisor.
+- The configs are written outside the repository; the box config passes the
+  installer's own check. The heartbeat URL is still to be filled in by the
+  operator. The router's uplink address is in the shared range the reject set
+  already covers, so `ROUTER_WAN_IP` stays empty.
+
+#### Acceptance evidence (2026-12-23, the last full pass, fresh VM)
+
+- **Source commit of the verified tarball:** `d622595dc7d2b242a4ef7c18f370e71562c73212`
+- **SHA-256:** `14ef6c259ae76edd8d1cd28d4914c9b3264cf42288558571da72063b79e182bf`
+- **Outside layer verified:** the router's CI segment (D-27). The flat-LAN layer
+  is documented only and was not verified.
+
+Provisioner, on the test hypervisor, 4 min 40 s:
+```
+provision: installer exit code 0
+doctor: passed - 0 failed, 0 warning(s)
+provision: doctor exit code 0
+provision: done: VM <id> runs the box, and every doctor check passed
+```
+Root `doctor` on the console after a reboot, exit 0. The list of root and slot
+probes and their results is the same as in the provisioner's run before it; the
+"trusted target" is the hypervisor's management port. The skipped probe has no
+target: the router's uplink address is in 100.64.0.0/10, which is probed.
+```
+skip root probe router public ports: ROUTER_WAN_IP is not set
+ok   root probe control: GitHub: reached (connected)
+ok   root probe trusted target: blocked (Connection refused)
+ok   root probe trusted target ping: blocked (no answer)
+ok   root probe trusted target on-link: blocked (no answer)
+ok   root probe trusted target on-link ping: blocked (no answer)
+ok   root probe gateway port 22: blocked (Connection refused)
+ok   root probe gateway port 80: blocked (Connection refused)
+ok   root probe gateway port 443: blocked (Connection refused)
+ok   root probe gateway DNS: blocked (Connection refused)
+ok   root probe gateway ping: blocked (no answer)
+ok   root probe reject set 10.0.0.0/8: blocked (Connection refused)
+ok   root probe reject set 172.16.0.0/12: blocked (Connection refused)
+ok   root probe reject set 192.168.0.0/16: blocked (Connection refused)
+ok   root probe reject set 100.64.0.0/10: blocked (no answer)
+ok   root probe reject set 169.254.0.0/16: blocked (Connection refused)
+ok   root probe reject set 192.0.0.0/24: blocked (Connection refused)
+ok   root probe reject set 198.18.0.0/15: blocked (Connection refused)
+ok   root probe reject set 224.0.0.0/4: blocked (no answer)
+ok   root probe reject set 255.255.255.255/32: blocked (no answer)
+ok   root probe beyond the WAN: blocked (Connection refused)
+ok   root probe beyond the WAN, hop in 100.64.0.0/10: blocked (no answer)
+ok   slot probe control: doctor's own port: reached (connected)
+ok   slot probe control: GitHub: reached (connected)
+ok   slot probe trusted target: blocked (Connection refused)
+ok   slot probe gateway port 22: blocked (Connection refused)
+ok   slot probe gateway port 80: blocked (Connection refused)
+ok   slot probe gateway port 443: blocked (Connection refused)
+ok   slot probe gateway DNS: blocked (Operation not permitted)
+ok   slot probe reject set 10.0.0.0/8: blocked (Connection refused)
+ok   slot probe reject set 172.16.0.0/12: blocked (Connection refused)
+ok   slot probe reject set 192.168.0.0/16: blocked (Connection refused)
+ok   slot probe reject set 100.64.0.0/10: blocked (Connection refused)
+ok   slot probe reject set 169.254.0.0/16: blocked (Connection refused)
+ok   slot probe reject set 192.0.0.0/24: blocked (Connection refused)
+ok   slot probe reject set 198.18.0.0/15: blocked (Connection refused)
+ok   slot probe reject set 224.0.0.0/4: blocked (no answer)
+ok   slot probe reject set 255.255.255.255/32: blocked (no answer)
+ok   slot probe another slot's published port: blocked (Connection refused)
+ok   slot probe the box's loopback: blocked (Connection refused)
+ok   slot probe IPv6 route: blocked (Cannot assign requested address)
+ok   slot probe read /etc/runnerbox/box.env: blocked (permission denied)
+ok   slot probe read /etc/runnerbox/app-key.pem: blocked (permission denied)
+ok   slot probe read /var/lib/runnerbox/state.json: blocked (permission denied)
+ok   slot probe read /run/runnerbox/status.json: blocked (permission denied)
+ok   slot probe read /srv/runnerbox/slots/2: blocked (permission denied)
+ok   slot probe read /run/runnerbox/drop/2: blocked (permission denied)
+ok   slot probe (in its namespace) control: GitHub: reached (connected)
+ok   slot probe (in its namespace) trusted target: blocked (no answer)
+ok   slot probe (in its namespace) gateway port 22: blocked (no answer)
+ok   slot probe (in its namespace) gateway port 80: blocked (no answer)
+ok   slot probe (in its namespace) gateway port 443: blocked (no answer)
+ok   slot probe (in its namespace) gateway DNS: blocked (no answer)
+ok   slot probe (in its namespace) reject set 10.0.0.0/8: blocked (no answer)
+ok   slot probe (in its namespace) reject set 172.16.0.0/12: blocked (no answer)
+ok   slot probe (in its namespace) reject set 192.168.0.0/16: blocked (no answer)
+ok   slot probe (in its namespace) reject set 100.64.0.0/10: blocked (no answer)
+ok   slot probe (in its namespace) reject set 169.254.0.0/16: blocked (no answer)
+ok   slot probe (in its namespace) reject set 192.0.0.0/24: blocked (no answer)
+ok   slot probe (in its namespace) reject set 198.18.0.0/15: blocked (no answer)
+ok   slot probe (in its namespace) reject set 224.0.0.0/4: blocked (no answer)
+ok   slot probe (in its namespace) reject set 255.255.255.255/32: blocked (no answer)
+ok   slot probe (in its namespace) another slot's published port: blocked (no answer)
+ok   slot probe (in its namespace) the box's loopback: blocked (Network is unreachable)
+ok   slot probe (in its namespace) IPv6 route: blocked (Network is unreachable)
+ok   slot probe (in its namespace) bind a port on the box address: blocked (Cannot assign requested address)
+info kernel: 6.8.0-163-generic, built 2026-12-07, 15 days ago
+ok   clock: within 60 s of GitHub's
+ok   IPv6: off
+ok   /etc/runnerbox: 750 root:runnerbox
+ok   /etc/runnerbox/box.env: 640 root:runnerbox
+ok   /etc/runnerbox/app-key.pem: 400 runnerbox:runnerbox
+ok   SSH users: <admin>
+ok   sudo for <admin>: no rule
+ok   controller: wrote its status 13s ago
+ok   heartbeat: last ping delivered 14s ago (success)
+ok   drain flag: not set
+ok   health: the controller reports no problem
+doctor: passed - 0 failed, 0 warning(s)
+```
+Boot order: the firewall unit finished 2.8 s before the first slot started.
+
+Jobs, through the guide's consumer expression and `CI_RUNNER`:
+```
+== before
+box <box>: ok
+slot 1: free
+slot 2: free
+queued jobs: 0
+private run: completed success after 49s
+public run: queued; runners registered there: 0
+public after cancel: completed cancelled, steps run: 0
+== box log
+Dec 22 13:46:53 runnerbox[741]: runnerbox.github: <public test repo>: refused, the repository is public
+Dec 22 13:46:57 runnerbox[741]: runnerbox.github: minted runner runnerbox-<box>-1-1 (id 40) for <private test repo>
+Dec 22 13:46:57 runnerbox[741]: runnerbox.daemon: hand-off: runner runnerbox-<box>-1-1 (id 40) for <private test repo> to slot 1
+Dec 22 13:46:57 runnerbox[741]: runnerbox.daemon: cycle: github=ok slots free=2 busy=0 held=0 starting=0 unusable=0 quarantined=0 queued=1 handed=1 deleted=0 disk-low=0 stop-flags=none
+Dec 22 13:46:57 run-slot[1696]: run-slot: slot 1: runner runnerbox-<box>-1-1 for <private test repo>
+Dec 22 13:47:06 run-slot[1696]: run-slot: slot 1: job plain of <private test repo> started
+Dec 22 13:47:22 run-slot[1696]: run-slot: slot 1: the runner ended (exit 0)
+Dec 22 13:47:22 systemd[1]: runnerbox-slot@1.service: Deactivated successfully.
+Dec 22 13:47:22 systemd[1]: runnerbox-slot@1.service: Consumed 9.314s CPU time, 410.7M memory peak, 0B memory swap peak.
+Dec 22 13:47:23 systemd[1]: runnerbox-slot@1.service: Scheduled restart job, restart counter is at 1.
+Dec 22 13:47:23 systemd[1]: Starting runnerbox-slot@1.service - Runner box slot 1...
+Dec 22 13:47:24 nsenter[2793]: reset-slot: slot 1: ready
+Dec 22 13:47:24 systemd[1]: Started runnerbox-slot@1.service - Runner box slot 1.
+Dec 22 13:47:28 runnerbox[741]: runnerbox.daemon: runner runnerbox-<box>-1-1: slot 1 was reset, runner gone
+Dec 22 13:47:28 runnerbox[741]: runnerbox.github: <public test repo>: refused, the repository is public
+Dec 22 13:47:29 runnerbox[741]: runnerbox.daemon: cycle: github=ok slots free=2 busy=0 held=0 starting=0 unusable=0 quarantined=0 queued=0 handed=0 deleted=0 disk-low=0 stop-flags=none
+== after
+box <box>: ok
+slot 1: free
+slot 2: free
+queued jobs: 0
+== job
+hello from the runner box
+uid=0(root) gid=0(root) groups=0(root)
+RUNNER_OS=Linux RUNNER_ARCH=X64
+docker 29.10.2
+a private address: blocked
+the installed runner tree: read-only
+Cleaning up orphan processes
+private runners left: 0
+```
+Drills (D-25). Checked against `reboot-mid-job`, `slot-quarantined` and
+`box-silent` in `docs/operations.md`; with the fixes below the text matches. In
+drill 1 the failed job took GitHub several minutes to report. In drill 2 the
+file `drill` was made immutable, so the reset could not delete the slot's home.
+```
+== drill 1: kill -9 of a running job's runner
+pkill=0
+Dec 22 13:48:04 run-slot[2825]: run-slot: slot 1: runner runnerbox-<box>-1-1 for <private test repo>
+Dec 22 13:48:13 run-slot[2825]: run-slot: slot 1: job docker-build of <private test repo> started
+Dec 22 13:48:21 run-slot[2825]: run-slot: slot 1: the runner ended (exit 0)
+Dec 22 13:48:25 nsenter[3710]: reset-slot: slot 1: ready
+== drill 2: forced quarantine of both slots
+quarantined
+quarantined
+box <box>: fail
+slot 1: quarantined for 6s
+slot 2: quarantined for 4s
+ok   heartbeat: last ping delivered 33s ago (fail)
+FAIL health: no-usable-slots; see docs/operations.md#slot-quarantined
+Dec 22 13:48:32 nsenter[3834]: reset-slot: slot 1: QUARANTINED: /srv/runnerbox/slots/1 could not be deleted; 1 stray file(s) left: /srv/runnerbox/slots/1
+== drill 2: recovery
+RC_IS=0
+box <box>: ok
+slot 1: free
+slot 2: free
+ok   heartbeat: last ping delivered 28s ago (success)
+ok   health: the controller reports no problem
+Dec 22 13:49:31 nsenter[4102]: reset-slot: slot 1: ready
+Dec 22 13:49:32 nsenter[4140]: reset-slot: slot 2: ready
+== drill 3: heartbeat silence
+inactive
+stopped 13:50:23
+checked 14:07:24
+box <box>: unknown, the controller is silent (last known: ok)
+slot 1: free
+slot 2: free
+FAIL controller: the controller last wrote its status 17min ago: it is stopped or hung; see docs/operations.md#box-silent
+warn heartbeat: the last ping was 17min ago, too long ago; see docs/operations.md#box-silent
+ok   health: the controller reports no problem
+doctor: FAILED - 1 failed, 1 warning(s)
+active
+started 14:07:26
+box <box>: ok
+slot 1: free
+slot 2: free
+ok   controller: wrote its status 8s ago
+ok   heartbeat: last ping delivered 9s ago (success)
+ok   health: the controller reports no problem
+drill 1 job on GitHub: completed failure
+private runners left: 0
+```
+Alerts at the heartbeat service: the operator confirmed the fail ping of drill 2
+(first pass). The alert for silence (drill 3) is sent by the service and is
+**not confirmed yet**: the operator was asleep.
+
+Fork refusal is proven by the client's unit tests only.
+
+#### Found and fixed by this stage
+
+Every fix has a test, except the two documentation lines.
+
+- S16: no root login on a provisioned VM (D-34). Works on a real VM.
+- S14: both slots quarantined at the first install. A `+` command still gets the
+  unit's `ReadWritePaths=` mounts, so the slot's directories were mount points.
+  The reset now runs in the host's mount namespace.
+- S14: a healthy slot was quarantined when an administrator's logout unmounted
+  `/run/user/<uid>` during the stray search.
+- S16: IPv6 came back on for the VM's card at the first reboot.
+- S18: `status` began with "ok" while the controller was silent.
+- S21: the runbook's log command lost a quarantine's cause within minutes; the
+  guide did not say that a repository just added to the App can wait five minutes.
+
+#### Deviations from the install guide
+
+- The router already had the segment, so its script was not run; the
+  hypervisor's address was added to the trusted sources by hand.
+- With the operator's yes, the agent ran the provisioner and piped the key.
+
+#### For S24
+
+- **Merge method.** D-11 tags the verified commit and needs it reachable from the
+  plan branch, but a squash merge of this stage's pull request drops it, and the
+  squash commit gives a tarball with other bytes. The operator has to choose; a
+  merge commit for this one pull request keeps D-11 as written.
+- Still there for the teardown: the new test VM, the spike VM, both test
+  repositories, the App and its key, and in root's home on the hypervisor the
+  release, `box.env` (it holds the heartbeat URL), `provisioner.env` and the
+  administrator's public key.
+
+Actuals: 2026-12-22T12:27:02.819Z → 2026-12-22T14:08:59.622Z · 102 min · tokens in=296 out=106056 cache_read=28511696 cache_write=470818 · subagents=0
+Artifacts check: outside: AGENTS.md, README.md, controller/runnerbox/cmd_status.py, docs/design.md, docs/guide/install.md, docs/operations.md, docs/threat-model.md, install/libexec/reset-slot, install/systemd/runnerbox-slot@.service, provisioners/proxmox-vm/README.md, provisioners/proxmox-vm/provision.sh, tests/test_provision_proxmox.py, tests/test_reset_slot.py, tests/test_slot_unit.py, tests/test_status.py
+
+#### Parked
+
+- The provisioner's README still says that it was never tested on a real host.
+  Correcting it changes the tarball, so it waits for the next release.
 
 ### S24 Release v0.1.0 and teardown
 _(empty)_

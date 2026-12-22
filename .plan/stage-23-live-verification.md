@@ -22,39 +22,39 @@ refused. This is the evidence the release stage (S24) tags.
 
 ## Steps
 
-- [ ] Build the tarball with the deterministic builder from this plan
+- [x] Build the tarball with the deterministic builder from this plan
   branch's tip (S20 and S21 have merged, so the tree it ships is final);
   record its checksum and the commit it came from in the ledger notes.
-- [ ] The operator creates the public test repository holding only a workflow
+- [x] The operator creates the public test repository holding only a workflow
   file and installs the test App on it; the private test repo already exists
   from the GitHub spike (S1, the test-repos entry of Frozen decisions, D-17).
   No names enter a tracked file.
-- [ ] Follow the install guide exactly: run the provisioner against the test
+- [x] Follow the install guide exactly: run the provisioner against the test
   hypervisor (a fresh VM, never the spike VM) and note every deviation from
   the guide.
-- [ ] Run `doctor` as root; require exit 0 with every negative probe listed
+- [x] Run `doctor` as root; require exit 0 with every negative probe listed
   and passing; run `status` and check the heartbeat reaches a test receiver.
-- [ ] Run the reject-set probes as root on the box as well: root is not matched
+- [x] Run the reject-set probes as root on the box as well: root is not matched
   by the slot-uid rules, so a pass proves the outside layer on its own. State
   which outside layer this run verifies (the CI segment, D-27); the
   flat-LAN layer is documented only and not verified. Include the gateway on 22, 80 and 443 and the hypervisor's management
   port; each must fail.
-- [ ] Reboot the VM, then run root `doctor` again and require every probe to
+- [x] Reboot the VM, then run root `doctor` again and require every probe to
   pass, which shows the nftables table is loaded at boot before the slots
   start.
-- [ ] Run a real job from the private test repo through the consumer
+- [x] Run a real job from the private test repo through the consumer
   expression in the guide; confirm it succeeds and the slot resets
   (`ready` returns, nothing left behind).
-- [ ] Trigger a job in the public test repo and confirm the controller
+- [x] Trigger a job in the public test repo and confirm the controller
   refuses to register a runner for it and says so.
-- [ ] Fork refusal is proven by the unit tests of the client only; note that.
-- [ ] Run the three failure drills of the drills entry in Frozen decisions
+- [x] Fork refusal is proven by the unit tests of the client only; note that.
+- [x] Run the three failure drills of the drills entry in Frozen decisions
   (D-25) on the test VM: `kill -9` of a running job's runner, a forced slot
   quarantine, and heartbeat silence. For each, check the box's behaviour (slot
   reset or quarantine, the fail ping or its absence, `doctor` and `status`)
   against the `docs/operations.md` anchor the entry names, and note any step
   the runbook text gets wrong.
-- [ ] Fix only defects small enough to sit inside an earlier stage's own
+- [x] Fix only defects small enough to sit inside an earlier stage's own
   files, each as its own commit with a test; larger ones are recorded as a
   block with the evidence. After any fix, rebuild the tarball from the new
   tip, re-record its sha256 and source commit, and re-run the whole

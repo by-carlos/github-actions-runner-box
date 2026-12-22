@@ -130,7 +130,10 @@ def day(at: float | None) -> str:
 
 def lines(status: dict, now: float, box: str) -> list[str]:
     poll, quota, key, runner = (status[k] for k in ("last_poll", "quota", "key", "runner"))
-    out = [f"box {box}: {status['health']['state']}"]
+    controller, state = controller_finding(status, now), status["health"]["state"]
+    if controller.level == FAIL:  # the file is old news
+        state = f"unknown, the controller is silent (last known: {state})"
+    out = [f"box {box}: {state}"]
     for slot in status["slots"]:
         lasting = f" for {fmt_age(slot['age_seconds'])}" if slot["age_seconds"] else ""
         out.append(f"slot {slot['slot']}: {slot['state']}{lasting}")
@@ -154,7 +157,7 @@ def lines(status: dict, now: float, box: str) -> list[str]:
     if runner["days_left"] is not None:
         text += f" ({runner['days_left']:g} days left)"
     out.append(text)
-    findings = [controller_finding(status, now), ping_finding(status, now)]
+    findings = [controller, ping_finding(status, now)]
     findings += [drain_finding(status, now), *health_findings(status)]
     return [clean(line) for line in out] + [str(finding) for finding in findings]
 

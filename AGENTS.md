@@ -99,9 +99,8 @@ and ask.
     ([how](docs/guide/install.md#your-own-firewall-flat-lan-only)).
 11. **The gate.** **[YES]** (root on the box's console) Run the root probes:
     `runnerbox doctor --root-probes`, then `runnerbox doctor`. Both must pass.
-    A VM the provisioner built has no console password yet: there, the gate is
-    the provisioner's own `doctor` run exiting 0, and if you cannot confirm
-    that, stop and tell the operator.
+    On a VM the provisioner built, `qm terminal <VMID>` is already logged in as
+    root.
     Any `FAIL root probe` line means the outside layer does not hold: go back
     to step 5. Do not go on.
 12. Check `runnerbox status` over SSH and that the heartbeat service got a

@@ -10,9 +10,9 @@ status` and `runnerbox doctor` point at the sections of this page.
 | admin | SSH to the box as `ADMIN_USER`, without agent forwarding | `runnerbox status`, `runnerbox doctor --passive`, `journalctl` |
 | root | the hypervisor's console (`qm terminal <VMID>` on Proxmox) | everything below marked **root** |
 
-**Known gap:** neither the installer nor the provisioner sets a console
-password, so a VM the provisioner built has no ready way to log in as root yet.
-Steps marked **root** need a root login you already have.
+On a VM the provisioner built, that console is already logged in as root: no
+password. Leave it with Ctrl+O. On a VM you built yourself, use the root login
+you set up.
 
 The admin user has no sudo, on purpose. Do not give it one: `doctor` fails if
 you do.
@@ -120,10 +120,10 @@ fail ping follows when a slot stays quarantined longer than
 **Confirm** (admin):
 
 ```sh
-journalctl -u runnerbox-slot@<N> -n 100
+journalctl -b -u runnerbox-slot@<N> -g 'QUARANTINED|nftables'
 ```
 
-The line with `QUARANTINED:` names what survived the reset. A line saying the
+The last line with `QUARANTINED:` names what survived the reset. A line saying the
 nftables table is not loaded means the slot is held back because the box's
 firewall is missing.
 

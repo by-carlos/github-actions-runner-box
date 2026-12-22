@@ -312,6 +312,23 @@ def test_quarantine_stays_until_root_removes_the_marker(planted):
     assert planted.markers == {"ready"}
 
 
+def test_a_mount_that_goes_away_during_the_search_is_no_quarantine(slot):
+    """An admin's logout unmounts /run/user/<uid>; the retry has to notice."""
+    slot.mounts(f"{slot.root}/run/user/1001 tmpfs rw", f"{slot.tmp} ext4 rw")
+    findmnt = slot.bin / "findmnt"
+    calls = slot.stubs / "findmnt-calls"
+    findmnt.write_text(
+        findmnt.read_text().replace(
+            'cat "$STUBS/mounts"',
+            f'echo >>"{calls}"; cat "$STUBS/mounts"; sed -i /1001/d "$STUBS/mounts"',
+        )
+    )
+    proc = slot.run()
+    assert proc.returncode == 0, proc.stderr
+    assert slot.markers == {"ready"}
+    assert len(calls.read_text().splitlines()) > 1
+
+
 def test_failed_search_quarantines(slot):
     slot.mounts(f"{slot.root}/gone ext4 rw")
     proc = slot.run()
