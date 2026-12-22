@@ -15,9 +15,12 @@ StartLimitIntervalSec=0
 Type=exec
 User=rbslot%i
 Group=rbslot%i
-# "+": as root, outside the sandbox below.
+# "+": as root. It skips most of the sandbox below, but not the mounts of
+# ReadWritePaths= and TemporaryFileSystem=. The reset deletes the slot's
+# directories, which fails on a mount point, and has to see the host's own
+# files, so it enters the host's mount namespace.
 ExecStartPre=+/opt/runnerbox/libexec/reset-slot --check-table %i
-ExecStartPre=+/opt/runnerbox/libexec/reset-slot %i
+ExecStartPre=+/usr/bin/nsenter --target 1 --mount -- /opt/runnerbox/libexec/reset-slot %i
 ExecStart=/opt/runnerbox/libexec/run-slot %i
 # No WorkingDirectory=: it applies to the reset too, which recreates the home.
 
@@ -48,7 +51,8 @@ PrivateIPC=yes
 RemoveIPC=yes
 TemporaryFileSystem=/dev/shm /run/lock
 ProtectSystem=strict
-ReadWritePaths=/srv/runnerbox/slots/%i /run/runnerbox/xdg/%i
+# "-": a reset killed halfway leaves them missing; the next one recreates them.
+ReadWritePaths=-/srv/runnerbox/slots/%i -/run/runnerbox/xdg/%i
 UMask=0077
 # Left out because each breaks rootless Docker: ProcSubset=pid,
 # NoNewPrivileges=, DynamicUser=, PrivateDevices=. So does any option that

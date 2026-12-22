@@ -23,7 +23,7 @@ HARDENING = {
     "RemoveIPC": ["yes"],
     "TemporaryFileSystem": ["/dev/shm /run/lock"],
     "ProtectSystem": ["strict"],
-    "ReadWritePaths": ["/srv/runnerbox/slots/%i /run/runnerbox/xdg/%i"],
+    "ReadWritePaths": ["-/srv/runnerbox/slots/%i -/run/runnerbox/xdg/%i"],
     "UMask": ["0077"],
     "Delegate": ["yes"],
 }
@@ -103,13 +103,28 @@ def test_commands_and_their_order(unit):
     service = unit["Service"]
     assert service["ExecStartPre"] == [
         "+/opt/runnerbox/libexec/reset-slot --check-table %i",
-        "+/opt/runnerbox/libexec/reset-slot %i",
+        "+/usr/bin/nsenter --target 1 --mount -- /opt/runnerbox/libexec/reset-slot %i",
     ]
     assert service["ExecStart"] == ["/opt/runnerbox/libexec/run-slot %i"]
     # It would apply to the reset, which deletes and recreates the slot home.
     assert "WorkingDirectory" not in service
     for script in ("reset-slot", "run-slot"):
         assert os.access(LIBEXEC / script, os.X_OK)
+
+
+def test_reset_runs_in_the_hosts_mount_namespace(unit):
+    """A "+" command still gets ReadWritePaths= and TemporaryFileSystem= (systemd
+    255, apply_mount_namespace). The slot's directories would be mount points,
+    which cannot be deleted, and the host's /dev/shm and /run/lock out of sight.
+    """
+    reset = unit["Service"]["ExecStartPre"][-1]
+    assert reset.startswith("+/usr/bin/nsenter --target 1 --mount -- ")
+
+
+def test_a_missing_slot_directory_does_not_stop_the_reset(unit):
+    """A reset killed halfway leaves them missing; without "-" no command starts."""
+    paths = unit["Service"]["ReadWritePaths"][0].split()
+    assert paths and all(path.startswith("-/") for path in paths)
 
 
 @pytest.mark.parametrize(("table_loaded", "code"), [(False, 1), (True, 0)])
