@@ -1612,12 +1612,12 @@ test_a_failing_installer_is_reported[1] PASSED (also [2] and [3])
   after a full run, and the script's code names no network or firewall file or
   command. The script does not take a path for them, so the first check alone
   would prove little.
-- **Check entry point**, exit 0:
+- **Check entry point**, exit 0, re-run after merging the plan branch (S17's block record) in:
 ```
 == shellcheck (28 files): ok
 == ruff check: ok - All checks passed!
 == ruff format --check: ok - 48 files already formatted
-== pytest: ok - 778 passed in 83.91s (0:01:23)
+== pytest: ok - 778 passed in 67.30s (0:01:07)
 == installer dry run: ok -   preflight: 6 problem(s); a real run would stop here with exit code 3
 check: all 5 checks passed
 ```
