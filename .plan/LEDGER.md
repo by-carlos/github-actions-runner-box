@@ -1572,6 +1572,10 @@ authenticationmethods publickey
 check: all 5 checks passed
 ```
 
+- **Re-sync (2026-12-22):** merged the plan branch after S17's block was recorded
+  (`.plan/BLOCKED.md` only). The check entry point passed again: all 5 checks,
+  747 tests. S17's open branch uses the same metrics ports as D-30.
+
 #### As built
 
 - `install/lib/hardening.sh` checks the network values first, then writes each
