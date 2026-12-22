@@ -25,7 +25,7 @@ protocol, finish protocol).
 | S8 Native runner spike §7-S3 on the test VM | done | yes | 2026-12-22 | Native runner 2.339.1 runs all sample jobs from an overlay in its own PID namespace; 2 GB/15 GB per slot holds; no mirror |
 | S9 Controller demand logic and ledger | done | yes | 2026-12-22 | Demand, round-robin, cleanup and own-prefix rule as pure functions; atomic ledger with rebuild; 76 tests |
 | S10 OpenWrt CI-segment script | doing | yes | 2026-12-22 | CI-segment script: dry run by default, one batch for fw3 and fw4, re-runnable; stub-tested under dash and BusyBox ash, not run on a router |
-| S11 Installer framework | doing | yes | 2026-12-22 | Installer entry point, six steps, upgrade hooks wired, exit codes 0-4; 66 tests on a staged root; no real box yet (S23) |
+| S11 Installer framework | doing | no | 2026-12-22 | Built, all local checks pass; PR #21 not merged: the required CI check is red and its log was not readable unattended |
 | S12 Controller daemon | done | yes | 2026-12-22 | Daemon loop, slot state from files, atomic JIT hand-off, drain/disk/watchdog, controller unit; 62 tests |
 | S13 Box hardening step | todo | — | — | — |
 | S14 Slot units: reset, run, systemd hardening | todo | — | — | — |
@@ -1206,6 +1206,31 @@ Artifacts check: match (by hand: this session's permission mode refused `EnterWo
 
 ### S11 Installer framework
 
+#### Handoff (2026-12-22): built, waiting on a red CI check
+
+All Steps are done and Acceptance passes locally, but the required `check` job
+failed on PR #21 twice (runs 50959525427 and 50959954463), so nothing was
+merged. **The cause is not known.** The unattended allow list refuses
+`gh run view` and `gitleaks`, so neither the log nor CI's gitleaks step could be
+read or repeated. To resume:
+
+1. Read the log: `gh run view 50959954463 --log-failed`.
+2. If it is **gitleaks**: the suspect is the first commit's test fixture
+   `KEY_BODY`, an invented base64 string (it decodes to "not-a-real-key...").
+   The tip no longer has it, but CI scans the branch's history, so the finding
+   stays. Whether to add its fingerprint to a `.gitleaksignore`, or to open the
+   PR again from a fresh branch, is the operator's choice. The squash merge
+   leaves the string out of the plan branch either way.
+3. If it is **`tools/check.py`**: something differs on Ubuntu 24.04 from the
+   workstation (an older shellcheck, Python 3.12, the runner image's own users
+   and files). Fix it on this branch.
+4. Once `check` is green, squash-merge PR #21 and run the after-merge
+   bookkeeping.
+
+A second commit also fixed a real defect found while looking: a dry run without
+root failed on a system file it could not read, such as `/etc/at.deny`. The
+local check then passed with 648 tests (67 of them the installer's).
+
 #### Acceptance evidence (2026-12-22, from the stage worktree)
 
 Everything ran without root, against a staged root with stub system commands
@@ -1333,7 +1358,7 @@ check: all 5 checks passed
 - Read outside the slice: the ledger's S12 notes, for the directories its unit
   needs.
 
-Actuals: 2026-12-22T02:45:41.242Z → 2026-12-22T03:01:09.476Z · 15 min · tokens in=40 out=96809 cache_read=4465170 cache_write=260336 · subagents=0
+Actuals: 2026-12-22T02:45:41.242Z → 2026-12-22T03:07:30.193Z · 22 min · tokens in=61 out=107546 cache_read=8347246 cache_write=279333 · subagents=0
 Artifacts check: outside: tests/test_stubs.py
 (Written by hand from `git show --stat`: the unattended session could not enter the
 stage worktree, which `finish.py` and `artifacts_check.py` need.)
