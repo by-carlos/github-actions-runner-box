@@ -20,11 +20,13 @@ LIB = REPO / "install" / "lib"
 INSTALL = REPO / "install" / "install.sh"
 SAMPLE = REPO / "tests" / "box.env.sample"
 
-# Built steps are tested in test_installer.py and test_node_exporter.py; a stage
-# that builds one of the stubs below moves its name up.
-BUILT_STEPS = {"preflight", "packages", "users", "runner", "controller", "node_exporter", "units"}
+# Built steps are tested in test_installer.py, or in a test file of their own
+# (test_hardening.py, test_node_exporter.py); a stage that builds one of the
+# stubs below moves its name up.
+BUILT_STEPS = {
+    "preflight", "packages", "users", "runner", "controller", "hardening", "node_exporter", "units",
+}  # fmt: skip
 STEP_FUNCTIONS = {
-    "hardening": ["step_hardening"],
     "upgrade": ["step_upgrade_begin", "step_upgrade_finish", "step_upgrade_abort"],
 }
 STUB_STEPS = [

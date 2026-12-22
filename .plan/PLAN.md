@@ -323,6 +323,27 @@ same commit; feedback on the brief is applied here, never to the brief.
     other non-slot units itself; `step_upgrade_finish` owns the slots and the
     drain flag. `step_upgrade_abort` can run at any point after begin was
     called, so it must be safe to repeat.
+- **D-30 — Box firewall file, metrics ports and access lockdown** *(Decided by
+  S13, 2026-12-22; design §9 leaves the rule set and default numbers to the
+  builder)*.
+  - **Rendered table:** `/etc/runnerbox/runnerbox.nft`. Its set `slot_ids`
+    holds the uid and subordinate id range of every `rbslotN` user on the box,
+    slots a larger `SLOTS` left behind included. One reject rule per range in
+    the chain `output`; the chain `input` drops what it does not name.
+  - **Config values:** `TRUSTED_SSH_CIDR` is required (IPv4 addresses or
+    CIDRs); `ROUTER_WAN_IP` is empty or one IPv4 address; `METRICS_LISTEN` is
+    empty or `<IPv4 address>:<port>`. The hardening step refuses anything else
+    with exit code 1 before it changes a file.
+  - **Metrics ports:** the port of `METRICS_LISTEN`, and 9100 when
+    `NODE_EXPORTER=yes`; S17's node_exporter listens on 9100.
+  - **Journal cap:** `SystemMaxUse=1G`.
+  - **Access:** after this step only `ADMIN_USER` can open an SSH session, by
+    key. Every other account's `authorized_keys` and cloud-init's sudo rule are
+    gone, so a provisioner must not need a second SSH session.
+  - **Restarts:** the units step restarts `runnerbox-nft.service` on every
+    re-run (the table stays loaded throughout). systemd passes that restart on
+    to every running unit with `Requires=` on it, so the slot units (S14)
+    restart together at that point, before `step_upgrade_finish` (S19).
 - **Git strategy:** branch-per-stage (fixed — the only supported model).
   `.plan/` is **tracked** on the plan branch and the plan branch has an
   **upstream** — both are load-bearing, not housekeeping (preflight step 0.0).

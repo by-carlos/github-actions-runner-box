@@ -1,0 +1,27 @@
+# Loads the box's nftables table at boot (design D8 layer 3). The file is
+# rendered by the installer; names and paths: plan decision D-21.
+[Unit]
+Description=Runner box firewall
+Documentation=man:nft(8)
+DefaultDependencies=no
+# Before the network, and before sysinit.target, which every ordinary service
+# starts after: the slots, the controller and sshd.
+Before=sysinit.target network-pre.target shutdown.target
+Wants=network-pre.target
+Conflicts=shutdown.target
+# The distribution's unit flushes every table when it starts.
+After=nftables.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# Loading replaces the table in one transaction. There is no ExecStop: stopping
+# or restarting this unit must never leave the box without its rules.
+ExecStart=/usr/sbin/nft -f /etc/runnerbox/runnerbox.nft
+ExecReload=/usr/sbin/nft -f /etc/runnerbox/runnerbox.nft
+StandardInput=null
+ProtectSystem=full
+ProtectHome=yes
+
+[Install]
+WantedBy=sysinit.target
