@@ -7,10 +7,14 @@
 # (the box cannot host it; the message names the fix), 4 doctor failed after
 # install.
 #
-# This is the entry point skeleton: it reads the config strictly and runs
-# each step in order under the step contract (see install/lib/preflight.sh).
-# Steps that are still stubs are logged as skipped and do not fail the run.
+# The steps run in order under the step contract (install/lib/common.sh), each
+# idempotent and logged as "[step] <name> ok|changed|fail". On a box that is
+# already installed this is an upgrade: step_upgrade_begin runs before any
+# step replaces files, step_upgrade_finish replaces the plain start of the
+# slots in the units step, and step_upgrade_abort runs on every exit in
+# between, signals included. A dry run prints the plan and changes nothing.
 set -euo pipefail
+umask 022 # files that hold secrets start as mktemp's 0600
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 STEPS=(preflight packages users runner controller hardening node_exporter units)
@@ -19,13 +23,13 @@ usage() {
 	echo "usage: install.sh --config <file> [--dry-run]" >&2
 }
 
-config_file=""
+CONFIG_FILE=""
 DRY_RUN=0
 while [[ $# -gt 0 ]]; do
 	case $1 in
 	--config)
 		[[ $# -ge 2 ]] || { usage; exit 2; }
-		config_file=$2
+		CONFIG_FILE=$2
 		shift 2
 		;;
 	--dry-run)
@@ -43,28 +47,68 @@ while [[ $# -gt 0 ]]; do
 		;;
 	esac
 done
-[[ -n $config_file ]] || { usage; exit 2; }
+[[ -n $CONFIG_FILE ]] || { usage; exit 2; }
 export DRY_RUN
 
 # shellcheck source=SCRIPTDIR/lib/config.sh
 source "$HERE/lib/config.sh"
-config_load "$config_file" || exit 2
-
-for step in "${STEPS[@]}"; do
+# shellcheck source=SCRIPTDIR/lib/common.sh
+source "$HERE/lib/common.sh"
+for step in "${STEPS[@]}" upgrade; do
 	# shellcheck source=/dev/null
 	source "$HERE/lib/$step.sh"
-	rc=0
-	"step_$step" || rc=$?
-	case $rc in
-	0) echo "[step] $step ok" ;;
-	10) echo "[step] $step changed" ;;
-	20) echo "[step] $step skipped (not implemented)" ;;
-	*)
-		echo "[step] $step fail (exit $rc)" >&2
-		exit 1
-		;;
-	esac
 done
+config_load "$CONFIG_FILE" || exit 2
+config_check || exit 2
+
+# UPGRADE: this box was installed before. UPGRADE_OPEN: begin was called and
+# finish has not succeeded yet, so leaving now must call abort.
+UPGRADE=0
+UPGRADE_OPEN=0
+export UPGRADE
+RB_TMP=$(mktemp -d)
+
+on_exit() {
+	local rc=$?
+	trap - EXIT
+	if [[ $UPGRADE_OPEN == 1 ]]; then
+		run_step step_upgrade_abort
+		log_step upgrade_abort "$STEP_RC" || true
+	fi
+	rm -rf -- "$RB_TMP"
+	exit "$rc"
+}
+trap on_exit EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+# finish_with <code>: leave after a failed step, mapped to the exit codes above.
+finish_with() {
+	case $1 in
+	3) exit 3 ;;
+	4)
+		# Doctor runs after the upgrade has finished: nothing left to abort.
+		UPGRADE_OPEN=0
+		exit 4
+		;;
+	*) exit 1 ;;
+	esac
+}
+
+for step in "${STEPS[@]}"; do
+	if [[ $step == packages ]] && box_installed; then
+		echo "install.sh: this box is already installed: upgrading it"
+		UPGRADE=1
+		UPGRADE_OPEN=1
+		run_step step_upgrade_begin
+		log_step upgrade_begin "$STEP_RC" || finish_with 1
+	fi
+	run_step "step_$step"
+	log_step "$step" "$STEP_RC" || finish_with "$STEP_RC"
+done
+UPGRADE_OPEN=0
+
 if [[ $DRY_RUN == 1 ]]; then
 	echo "install.sh: done (dry run, nothing changed)"
 else

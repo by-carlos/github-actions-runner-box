@@ -24,49 +24,49 @@ into it.
 
 ## Steps
 
-- [ ] Replace the entry stub: `--config <file>` and `--dry-run`, idempotent
+- [x] Replace the entry stub: `--config <file>` and `--dry-run`, idempotent
   step functions logged as `[step] … ok/changed/fail`, the exit codes of
   design D10 (0 ok, 1 failed step, 2 bad config, 3 preflight failed with the
   fix named, 4 doctor failed). Hold every step to the step contract in the
   stubs entry of Frozen decisions (D-8), including a not-implemented step
   logged as skipped. All box paths come from the box-paths entry (D-21): this
   stage may revise a default there by amending it.
-- [ ] Upgrade hooks: when the box is already installed, call
+- [x] Upgrade hooks: when the box is already installed, call
   `step_upgrade_begin` before any step replaces files, and call
   `step_upgrade_finish` in place of the plain start-all of the units step; trap
   every exit path to call `step_upgrade_abort`. The hooks live in
   `install/lib/upgrade.sh`, which S19 fills; this stage only wires them, and
   while they are stubs (skipped) a re-install restarts the slots plainly and
   logs that. A fresh install calls none of them.
-- [ ] Preflight: OS, root, systemd, user namespaces, nft, free disk, the slot
+- [x] Preflight: OS, root, systemd, user namespaces, nft, free disk, the slot
   filesystem (refused unless the shared-disk override is set), the available
   id range for the slot maximum, IPv6 off, and the container refusal unless
   the shared-kernel override is set.
-- [ ] Packages: Docker CE from Docker's apt repository with the rootless
+- [x] Packages: Docker CE from Docker's apt repository with the rootless
   extras, `uidmap`, `python3-jwt`, `python3-cryptography`, `jq`, `git`,
   `curl`.
-- [ ] Users: the controller user and one system user per slot with the
+- [x] Users: the controller user and one system user per slot with the
   nologin shell, subordinate ranges written by the installer itself and
   verified disjoint from each other, from existing ranges and from real uids;
   cron and at denied; no lingering and no user manager. Also the admin
   account of design D14: create `ADMIN_USER` with no sudo, install
   `ADMIN_SSH_KEYS_FILE` as its authorized keys, create the `runnerbox-admin`
   group and add the admin user to it.
-- [ ] Runner: unpack the version and checksum from the release pin (the runner
+- [x] Runner: unpack the version and checksum from the release pin (the runner
   pin entry in Frozen decisions), verify, install read-only, and copy the
   release pin to the box pin path in D-21 unless the box pin already holds a
   newer version, in which case keep it and unpack that version instead.
-- [ ] Controller and key: install the Python package and the config
+- [x] Controller and key: install the Python package and the config
   (`root:runnerbox` 0640), take the key from a path with the modes of design
   D3, never echo it. The staged copy is accepted only from a tmpfs path (for
   example under `/run`); any other staging path is refused with exit code 3
   naming the fix. Shred the staged copy afterwards as belt and braces, not as
   the control: hypervisor snapshots and backups keep what was ever written to
   a disk.
-- [ ] Units step: install every unit file found under `install/systemd/`,
+- [x] Units step: install every unit file found under `install/systemd/`,
   enable one slot instance per configured slot, start, then run `doctor` and
   map its failure to exit 4. Later stages only add unit files.
-- [ ] Tests run the steps through pytest with subprocess against a staged
+- [x] Tests run the steps through pytest with subprocess against a staged
   root directory and stub system commands on the path; the real run is S23's.
   The dry-run test runs against a test-only copy of the box config generated
   at run time from the example (placeholders replaced with test values under
