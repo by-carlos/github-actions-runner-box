@@ -23,18 +23,18 @@ verification (S23) runs it.
 
 ## Steps
 
-- [ ] Write the script for `qm` and `pvesh`, run as root on the hypervisor:
+- [x] Write the script for `qm` and `pvesh`, run as root on the hypervisor:
   cloud image download and checksum, VM creation with a cloud-init drive,
   NIC on the configured bridge and tag with the firewall on, and a second disk
   sized from the box config's slot count and per-slot disk size.
-- [ ] Read the same box config as the installer for everything it must size,
+- [x] Read the same box config as the installer for everything it must size,
   so the two cannot disagree.
-- [ ] Write no hypervisor firewall file and never touch the hypervisor's
+- [x] Write no hypervisor firewall file and never touch the hypervisor's
   firewall (design D8 layer 2 is documented only, D12, D-27); the outside
   layer is the segment or the operator's own firewall, and the root probes
   decide. Preflight refuses when the NIC has a `tag` and reverse-path
   filtering is not strict, checked as design D12 says.
-- [ ] Exclude the VM from backups; boot; wait for SSH; copy the release
+- [x] Exclude the VM from backups; boot; wait for SSH; copy the release
   (tarball layout in D-23) and box config; deliver the key by streaming it over
   SSH straight into its place on the VM, never writing it to the hypervisor's
   disk (a staged copy, if one is unavoidable, lives only on a tmpfs); run the
@@ -42,10 +42,10 @@ verification (S23) runs it.
   root probe gets through, whichever outside layer is in place. Shredding stays as belt
   and braces, not the control: hypervisor snapshots and backups keep what was
   ever written to a disk.
-- [ ] Never change the host's bridge, VLAN or sysctl setup; document the
+- [x] Never change the host's bridge, VLAN or sysctl setup; document the
   `rp_filter` setting and the (rarely needed) VLAN-aware bridge change, each
   with its rollback, in the provisioner's README instead.
-- [ ] Add the provisioner config example (placeholders only), a dry-run mode
+- [x] Add the provisioner config example (placeholders only), a dry-run mode
   that prints every command, and tests with mock `qm` and `pvesh` through
   pytest with subprocess.
 

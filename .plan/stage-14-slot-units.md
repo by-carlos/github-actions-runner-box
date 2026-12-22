@@ -23,18 +23,18 @@ stage (S18) probes it and the live verification (S23) proves it.
 
 ## Steps
 
-- [ ] All paths (markers, drop and runtime directories, the runner `current`
+- [x] All paths (markers, drop and runtime directories, the runner `current`
   link, slot homes) come from the box-paths entry in Frozen decisions (D-21).
-- [ ] `reset-slot`: remove the ready marker first; kill every process whose
+- [x] `reset-slot`: remove the ready marker first; kill every process whose
   real, effective or saved uid is the slot user or in its subordinate range
   (scan `/proc`, repeat until none); remove crontab and at jobs; delete and
   recreate the slot home, the runtime directory and the drop directory's
   contents (unlink only, never follow links); delete files owned by the slot
   or its subordinate ids on writable mounts; clear keyrings.
-- [ ] Verify before ready: no process and no stray file remain. Otherwise write
+- [x] Verify before ready: no process and no stray file remain. Otherwise write
   the quarantine marker, log the quarantine at error level (slot and cause)
   and fail, so a failed reset is never reused.
-- [ ] `run-slot`: wait for the JIT file, start the rootless daemon under
+- [x] `run-slot`: wait for the JIT file, start the rootless daemon under
   rootlesskit with its own network namespace, start the runner inside it with
   the configuration in the environment variable only, enforce the job timeout
   from job start and the idle timeout until a job arrives. Pass the port
@@ -42,16 +42,16 @@ stage (S18) probes it and the live verification (S23) proves it.
   slot cannot open a listener in the host namespace). Define those network
   flags in one place in `run-slot` and expose them through `run-slot
   --print-net-flags`, so `doctor` (S18) probes through the same path.
-- [ ] Copy a capped tail of the runner's diagnostic log and the daemon's log
+- [x] Copy a capped tail of the runner's diagnostic log and the daemon's log
   to the journal before the wipe, tagged with job and repo and marked as
   untrusted text.
-- [ ] The unit template: the hardening set the isolation spike chose, a
+- [x] The unit template: the hardening set the isolation spike chose, a
   mandatory memory cap, restart pacing without the start-limit trap, and none
   of the options that break rootless Docker. The template `Requires=` and is
   `After=` the box's nftables unit (`runnerbox-nft.service`, D-21), and an
   `ExecStartPre` checks that the nftables table of D-21 exists and fails the
   slot if it does not, so a slot fails closed.
-- [ ] Test with a fixture root and stub process listing: ordering of the
+- [x] Test with a fixture root and stub process listing: ordering of the
   steps, the verification failure path to quarantine, the no-follow-links
   rule on a symlink trap, and the unit file's settings; real behaviour is
   verified on the test VM at S23.

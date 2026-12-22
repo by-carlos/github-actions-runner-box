@@ -323,6 +323,69 @@ same commit; feedback on the brief is applied here, never to the brief.
     other non-slot units itself; `step_upgrade_finish` owns the slots and the
     drain flag. `step_upgrade_abort` can run at any point after begin was
     called, so it must be safe to repeat.
+- **D-30 — Box firewall file, metrics ports and access lockdown** *(Decided by
+  S13, 2026-12-22; design §9 leaves the rule set and default numbers to the
+  builder)*.
+  - **Rendered table:** `/etc/runnerbox/runnerbox.nft`. Its set `slot_ids`
+    holds the uid and subordinate id range of every `rbslotN` user on the box,
+    slots a larger `SLOTS` left behind included. One reject rule per range in
+    the chain `output`; the chain `input` drops what it does not name.
+  - **Config values:** `TRUSTED_SSH_CIDR` is required (IPv4 addresses or
+    CIDRs); `ROUTER_WAN_IP` is empty or one IPv4 address; `METRICS_LISTEN` is
+    empty or `<IPv4 address>:<port>`. The hardening step refuses anything else
+    with exit code 1 before it changes a file.
+  - **Metrics ports:** the port of `METRICS_LISTEN`, and 9100 when
+    `NODE_EXPORTER=yes`; S17's node_exporter listens on 9100.
+  - **Journal cap:** `SystemMaxUse=1G`.
+  - **Access:** after this step only `ADMIN_USER` can open an SSH session, by
+    key. Every other account's `authorized_keys` and cloud-init's sudo rule are
+    gone, so a provisioner must not need a second SSH session.
+  - **Restarts:** the units step restarts `runnerbox-nft.service` on every
+    re-run (the table stays loaded throughout). systemd passes that restart on
+    to every running unit with `Requires=` on it, so the slot units (S14)
+    restart together at that point, before `step_upgrade_finish` (S19).
+- **D-31 — Slot unit settings, quarantine and log marks** *(Decided by S14,
+  2026-12-22)*.
+  - **Config to the slot:** the slot user cannot read `box.env`. The units
+    step writes `/etc/systemd/system/runnerbox-slot@.service.d/box.conf` with
+    `MemoryMax=` (`SLOT_MEMORY_MAX`, a whole number with `K`, `M`, `G` or `T`;
+    anything else is a config error, exit 2), `RuntimeMaxSec=` (from `run-slot
+    --print-runtime-max`) and `IDLE_TIMEOUT` and `JOB_TIMEOUT_HOURS` as
+    environment variables. An empty `JOB_TIMEOUT_HOURS` means 6.
+  - **Firewall gate:** `reset-slot --check-table N`, the unit's first
+    `ExecStartPre=`, removes `ready`, empties the drop directory and fails
+    when the D-21 table is not loaded. That is not a quarantine: the slot
+    reads as neither ready nor busy.
+  - **Quarantine:** it stays until root removes `state/N/quarantined` (or the
+    box reboots); the unit's next restart, within 20 s, then resets the slot.
+    `reset-slot` never rewrites the marker, so its modification time is the
+    quarantine's age (D-26).
+  - **Network flags:** `run-slot --print-net-flags` prints `KEY=VALUE` lines,
+    the environment `dockerd-rootless.sh` is started with; `doctor` (S18)
+    uses them as they are.
+  - **Untrusted log lines** in the journal start with `[untrusted job=<job
+    name> repo=<owner/name> log=<file>]`; at most 64 KiB of each of four files.
+  - **Idle renewal:** a slot that gets no `jit` file for 24 h exits and is
+    reset.
+- **D-32 — Drain, slot removal and runner changes** *(Decided by S19,
+  2026-12-22)*.
+  - **Drain:** the installer and `runner-upgrade` set the drain flag, then run
+    `systemctl try-restart` on the controller, so a poll that began before the
+    flag has ended before they look for `jit` files. Neither cuts a job off:
+    when `DRAIN_WAIT_MINUTES` runs out, they fail and nothing is replaced. The
+    flag is removed on every way out, one an operator had set before included.
+  - **Slots after an upgrade:** they restart one by one, and the first that
+    does not come back fails the upgrade, except a quarantined one, which is
+    only reported. Slots above `SLOTS` are removed after that, so a failed
+    upgrade removes none.
+  - **`runner-upgrade`** checks the download before the drain. The "first
+    start" of a runner is `bin/Runner.Listener --version` on a throwaway copy,
+    as `nobody`: it proves the program runs on the box, not that it registers.
+    Slots are not restarted, since each job looks up the `current` link.
+  - **Going back to an older runner** is `runner-upgrade <old version>
+    <sha256>`; an older release's installer keeps a newer box pin (D-9). An
+    older release's config reader refuses keys added after it, so a rollback
+    uses a config without them.
 - **Git strategy:** branch-per-stage (fixed — the only supported model).
   `.plan/` is **tracked** on the plan branch and the plan branch has an
   **upstream** — both are load-bearing, not housekeeping (preflight step 0.0).

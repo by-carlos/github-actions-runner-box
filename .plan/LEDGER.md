@@ -27,13 +27,13 @@ protocol, finish protocol).
 | S10 OpenWrt CI-segment script | done | yes | 2026-12-22 | CI-segment script: dry run by default, one batch for fw3 and fw4, re-runnable; stub-tested under dash and BusyBox ash, not run on a router |
 | S11 Installer framework | done | yes | 2026-12-22 | Installer framework and first steps: dry run, exit codes 0-4, preflight, packages, users, runner, controller and key, units; 67 tests with stub commands, not run on a real box |
 | S12 Controller daemon | done | yes | 2026-12-22 | Daemon loop, slot state from files, atomic JIT hand-off, drain/disk/watchdog, controller unit; 62 tests |
-| S13 Box hardening step | todo | — | — | — |
-| S14 Slot units: reset, run, systemd hardening | todo | — | — | — |
+| S13 Box hardening step | done | yes | 2026-12-22 | Hardening step: nftables table on slot ids loaded at boot, IPv6 off, journal cap, SSH for the admin only, provisioning access removed; 37 tests, table loaded in a real kernel namespace, not run on a real box |
+| S14 Slot units: reset, run, systemd hardening | done | yes | 2026-12-22 | Slot reset with quarantine, run-slot, hardened unit that needs the firewall table, config drop-in; 75 new tests with stand-ins, not run on a real box |
 | S15 Heartbeat, health, status file, deprecation check | done | yes | 2026-12-22 | Heartbeat, health test, status file and daily deprecation check, wired into the daemon; 64 new tests, check passes |
-| S16 Proxmox VM provisioner | todo | — | — | — |
+| S16 Proxmox VM provisioner | done | yes | 2026-12-22 | Proxmox provisioner: VM build, strict rp_filter gate, key streamed over SSH, installer and doctor in one session; 66 tests with mocks, not run on a real host |
 | S17 Controller metrics page and node_exporter option | blocked | no | 2026-12-22 | Metrics page and node_exporter step built and tested; waiting for the node_exporter pin and the OpenTelemetry name check (no web access) |
 | S18 `doctor` and `status` | todo | — | — | — |
-| S19 Upgrade, rollback, drain and `runner-upgrade` | todo | — | — | — |
+| S19 Upgrade, rollback, drain and `runner-upgrade` | doing | yes | 2026-12-22 | Upgrade hooks: drain, slot-by-slot restart, surplus slots removed; `runner-upgrade` with automatic switch back; 32 new tests with stand-ins, not run on a real box |
 | S20 README, threat model, CONTRIBUTING, SECURITY | todo | — | — | — |
 | S21 Operations guide, install guide, agent runbook | todo | — | — | — |
 | S22 Release automation | todo | — | — | — |
@@ -1464,10 +1464,271 @@ Artifacts check: outside: tests/test_stubs.py (by hand, from `git log --name-onl
 - The GitHub client's `runners()` uses no conditional request, so the daemon's per-cycle registration listing costs one quota call per served repository per poll; make it conditional (ETag) or list registrations less often once the live poll cost is measured.
 
 ### S13 Box hardening step
-_(empty)_
+
+#### Acceptance evidence (2026-12-22, from the stage worktree)
+
+Everything ran without root against a staged root with stub system commands,
+except where a line says "real". Nothing ran on a real box; that is S23's.
+
+- **Rendered rules** (`test_one_reject_rule_per_range_and_the_router_on_every_slot_id`;
+  sample config with 2 slots; comments cut here). Every rule is keyed on the
+  set of all slot uids and their subordinate ids:
+```
+table inet runnerbox {
+	set slot_ids {
+		type uid
+		flags interval
+		elements = { 997, 996, 1000000-1065535, 1065536-1131071 }
+	}
+	set trusted { type ipv4_addr; flags interval; auto-merge; elements = { 192.0.2.0/24 } }
+	chain output {
+		type filter hook output priority filter; policy accept;
+		meta skuid @slot_ids ip daddr 127.0.0.53 meta l4proto { tcp, udp } th dport 53 accept
+		meta skuid @slot_ids ct direction reply counter reject
+		meta skuid @slot_ids meta nfproto ipv6 counter reject
+		meta skuid @slot_ids ip daddr 127.0.0.0/8 counter reject
+		meta skuid @slot_ids fib daddr type local counter reject
+		meta skuid @slot_ids ip daddr 10.0.0.0/8 counter reject
+		meta skuid @slot_ids ip daddr 172.16.0.0/12 counter reject
+		meta skuid @slot_ids ip daddr 192.168.0.0/16 counter reject
+		meta skuid @slot_ids ip daddr 100.64.0.0/10 counter reject
+		meta skuid @slot_ids ip daddr 169.254.0.0/16 counter reject
+		meta skuid @slot_ids ip daddr 192.0.0.0/24 counter reject
+		meta skuid @slot_ids ip daddr 198.18.0.0/15 counter reject
+		meta skuid @slot_ids ip daddr 224.0.0.0/4 counter reject
+		meta skuid @slot_ids ip daddr 255.255.255.255 counter reject
+		meta skuid @slot_ids ip daddr 198.51.100.1 counter reject
+	}
+	chain input {
+		type filter hook input priority filter; policy drop;
+		iif "lo" accept
+		ct state established,related accept
+		ip saddr @trusted tcp dport 22 accept
+	}
+}
+```
+- **`nft -c`, real:** `test_the_kernel_accepts_the_table[all-values]` and
+  `[no-optional-values]` PASSED on the workstation: `nft -c`, then the table
+  loaded twice and listed, in a throwaway network namespace
+  (`unshare -rn`). The listing holds one table and all 14 (13 without the
+  router address) reject rules. Where a machine has no `nft` or no
+  unprivileged namespaces the test skips, and the tests on the rendered text
+  stand in.
+- **Idempotence** (`test_second_run_reports_no_change`), the step's lines of
+  the first and the second run:
+```
+  wrote /etc/sysctl.d/zz-runnerbox.conf (root:root 644)
+  wrote /etc/apparmor.d/usr.bin.rootlesskit (root:root 644)
+  wrote /etc/systemd/journald.conf.d/runnerbox.conf (root:root 644)
+  wrote /etc/runnerbox/runnerbox.nft (root:root 644)
+  wrote /etc/ssh/sshd_config.d/00-runnerbox.conf (root:root 644)
+[step] hardening changed
+--- second run
+[step] hardening ok
+```
+- **Input policy:** `test_input_admits_ssh_and_metrics_from_the_trusted_range_only`,
+  5 PASSED: no metrics rule when both sources are off, then 9101, 9100 and both,
+  each only from the trusted set.
+- **Order:** `test_slot_rejects_come_before_any_established_accept` and
+  `test_the_only_accept_for_slots_is_the_dns_stub` PASSED.
+- **Boot unit:** `test_boot_unit_is_enabled_and_loads_the_table_before_the_slots`
+  and `test_slot_units_keep_the_default_dependencies` PASSED. A unit cannot name
+  a template (`runnerbox-slot@.service`) in `Before=`, so it is ordered before
+  `sysinit.target`, which every unit with default dependencies starts after.
+  Real `systemd-analyze verify` on the unit: exit 0, no output.
+- **Access** (`test_provisioning_access_is_removed`; the admin user has no sudo
+  rule and is in no sudo group):
+```
+before:
+  /etc/sudoers.d/90-cloud-init-users
+  /home/boxadmin/.ssh/authorized_keys2
+  /home/ubuntu/.ssh/authorized_keys
+  /home/ubuntu/.ssh/authorized_keys2
+  /root/.ssh/authorized_keys
+after:
+  /home/boxadmin/.ssh/authorized_keys
+```
+- **sshd settings, real:** the drop-in in front of a file with
+  `PasswordAuthentication yes` and a main file with `PermitRootLogin yes`,
+  read by the workstation's `sshd -T`:
+```
+permitrootlogin no
+passwordauthentication no
+kbdinteractiveauthentication no
+allowagentforwarding no
+authorizedkeysfile .ssh/authorized_keys
+allowusers boxadmin
+authenticationmethods publickey
+```
+  With a second file's `AllowUsers ubuntu` it prints both users, which is what
+  the step's check refuses.
+- **Check entry point**, exit 0 (37 of the tests are this stage's):
+```
+== shellcheck (27 files): ok
+== ruff check: ok - All checks passed!
+== ruff format --check: ok - 47 files already formatted
+== pytest: ok - 747 passed in 113.30s (0:01:53)
+== installer dry run: ok -   preflight: 6 problem(s); a real run would stop here with exit code 3
+check: all 5 checks passed
+```
+
+- **Re-sync (2026-12-22):** merged the plan branch after S17 landed (still
+  `blocked`: no node_exporter pin). Conflicts only in the two lists of built
+  steps; both kept. S17 uses the same metrics ports as D-30. The merged result
+  first failed 4 tests: the input-policy tests ran on into S17's node_exporter
+  step, which refuses to install without a pin, and S17's host-name case is now
+  refused earlier, by this step. Both tests were adjusted, no installer code
+  changed. After that:
+```
+== shellcheck (27 files): ok
+== ruff check: ok - All checks passed!
+== ruff format --check: ok - 50 files already formatted
+== pytest: ok - 815 passed in 124.54s (0:02:04)
+== installer dry run: ok -   preflight: 6 problem(s); a real run would stop here with exit code 3
+check: all 5 checks passed
+```
+  Merged once more after S16 landed, with no conflict: all 5 checks, 881 tests.
+
+#### As built
+
+- `install/lib/hardening.sh` checks the network values first, then writes each
+  file and runs the command that applies it. A file whose command failed is
+  taken out again, so the next run does not take it for applied.
+- The step ends on the effective state, not on its own files: `sshd -T` must
+  show the wanted settings and only the admin in `AllowUsers`, and
+  `sudo -l -U <admin>` must say no. Otherwise the step fails and says why.
+- `/proc` hiding is per unit (S3), so the step does nothing for it.
+- The AppArmor profile for rootlesskit is the spike's, in the step file.
+- Beyond the listed rules: `ct direction reply` refuses any answer from a slot,
+  which also covers a trusted range outside the reject set.
+- The paths, ports and access rules other stages need are in D-30.
+- `tests/test_installer.py`, `tests/test_stubs.py` and
+  `tests/mocks/box-command` changed as S11's notes said they would.
+
+#### Findings for later stages
+
+- **S21, S23:** if the installer fails after this step, the provisioning
+  account cannot come back in over SSH: the way in is the console. S16's
+  provisioner already runs the installer and `doctor` in one root session.
+- **S16, S23:** if the VM's cloud-init data changes later, cloud-init may run
+  again as for a new machine and bring back its user's key and sudo rule.
+  `AllowUsers` still keeps that account out. From memory, not tested.
+- **S18, S23:** check IPv6 per interface after a reboot
+  (`/proc/sys/net/ipv6/conf/<nic>/disable_ipv6`). systemd-networkd may turn it
+  back on for a link it gives a link-local address (from memory, not tested).
+  The table drops all inbound IPv6 either way.
+- **S23, not provable here:** the real `sysctl`, `apparmor_parser`, journald
+  restart and ssh reload, `sudo -l` on Ubuntu 24.04, and the boot order.
+
+Actuals: 2026-12-22T03:22:31.640Z → 2026-12-22T03:37:37.860Z · 15 min · tokens in=38 out=68820 cache_read=4446559 cache_write=266720 · subagents=0
+Artifacts check: outside: tests/mocks/box-command, tests/test_installer.py, tests/test_node_exporter.py, tests/test_stubs.py
+(Written by hand from `git show --stat`: the unattended session could not enter the
+stage worktree, which `finish.py` and `artifacts_check.py` need.)
 
 ### S14 Slot units: reset, run, systemd hardening
-_(empty)_
+
+#### Acceptance evidence (2026-12-22)
+
+Everything ran without root, against a staged root with stand-in commands.
+Nothing ran on a real box; that is S23's.
+
+- **Reset: order, links, quarantine** (`tests/test_reset_slot.py`, 30 tests):
+```
+test_ready_goes_first_and_the_kill_comes_before_the_wipe PASSED
+test_kills_by_every_kind_of_uid_and_leaves_the_rest PASSED
+test_process_that_survives_quarantines_the_slot PASSED
+test_unreadable_process_list_quarantines_the_slot PASSED
+test_never_follows_a_symlink_out_of_the_slot PASSED
+test_files_of_others_and_other_places_are_left_alone PASSED
+test_planted_stray_file_quarantines_with_an_error_line PASSED
+test_quarantine_stays_until_root_removes_the_marker PASSED
+test_failed_search_quarantines PASSED
+test_unsafe_identity_deletes_nothing 5 passed
+--- the planted file's log line (staged root shortened to <root>); <3> is journal priority "error"
+<3>reset-slot: slot 1: QUARANTINED: 2 stray file(s) left: <root>/var/tmp/keep $'<root>/var/tmp/keep/stray\E[31m'
+```
+- **Unit file** (`tests/test_slot_unit.py`, 9 tests):
+```
+test_sets_every_hardening_option_of_the_spike PASSED
+test_sets_none_that_breaks_rootless_docker PASSED
+test_memory_cap_is_there_without_the_drop_in PASSED
+test_restarts_for_ever_and_never_waits_long PASSED
+test_needs_the_firewall_unit PASSED
+test_first_start_command_fails_without_the_table[False-1] PASSED
+test_first_start_command_fails_without_the_table[True-0] PASSED
+============================== 39 passed in 5.97s ==============================
+```
+- **Configuration only in the environment, flags, timeouts, logs**
+  (`tests/test_run_slot.py`, 32 tests). The command-line test reads every
+  process's `/proc/*/cmdline` while the stand-in runner runs, with `run-slot 1`
+  as the positive control:
+```
+test_configuration_is_in_the_environment_and_on_no_command_line PASSED
+test_print_net_flags PASSED
+test_dockerd_starts_with_the_printed_flags PASSED
+test_runner_starts_as_the_runner_spike_proved PASSED
+test_idle_runner_is_stopped PASSED
+test_job_timeout_counts_from_the_start_of_the_job PASSED
+test_log_tail_is_capped_and_marked_untrusted PASSED
+test_a_linked_log_is_not_copied PASSED
+--- a job past its limit
+run-slot: slot 1: job build___test of example-owner/example-api started
+<3>run-slot: slot 1: job build___test of example-owner/example-api reached the limit of 3 s: stopping it
+[untrusted job=build___test repo=example-owner/example-api log=runner.log] 2026-12-22 02:04:29Z: Running job: build & test
+```
+- **Check entry point** (`tools/check.py`), exit 0, after merging in S17's code:
+  all 5 checks passed, 854 tests, shellcheck 27 files, ruff 52 files.
+- **Full test suite after merging in S16 and S13** (plain pytest in four
+  parallel parts that together hold all 955 tests; the entry point itself, with
+  shellcheck and ruff, is CI's required check on the pull request's head):
+```
+72 passed in 40.75s
+71 passed in 37.36s
+48 passed in 55.37s
+764 passed in 47.48s
+```
+  The first run after S16's merge failed 45 of S16's tests: `provision.sh`
+  sources `common.sh` too, and `config_check` looked for `run-slot` in the
+  provisioner's folder. `slot_runtime_max` now finds it from `common.sh`'s place.
+
+#### As built
+
+- Decisions are in D-31; design D4 is amended to match.
+- **Outside the declared artifacts, needed:** the slot user cannot read
+  `box.env`, so the installer's units step writes the slot unit's drop-in
+  (`units.sh`), `config_check` refuses a memory cap systemd would ignore and bad
+  timeouts (`common.sh`), and `packages.sh` adds `keyutils`.
+- **No `WorkingDirectory=`** in the unit: it applies to the `+` commands too, so
+  a home lost in an interrupted reset would block every later start.
+- `run.sh` starts the runner, as the runner spike proved; `run-slot` watches the
+  runner's output for `Running job:` instead of wrapping it in `tee` and
+  `timeout`, so fewer processes hold the JIT configuration.
+
+#### Findings for later stages
+
+- **S18:** `run-slot --print-net-flags` prints `KEY=VALUE` lines for `env`.
+- **S19:** `Requires=` passes a stop or restart of `runnerbox-nft.service` on to
+  the slots, which ends running jobs; the units step restarts that unit on an
+  upgrade, so the drain has to come first (`step_upgrade_begin`). A stopped slot
+  gives the runner 30 s to end its job.
+- **S21:** clearing a quarantine: find the cause in `journalctl -u
+  runnerbox-slot@N`, then remove `/run/runnerbox/state/N/quarantined`.
+- **S23, not provable here:** the real kill, wipe and `find` over the box's
+  mounts and how long they take; clearing the keyrings with `keyctl`; whether
+  systemd's restart delay grows with successful jobs too (assumed, so the
+  longest is 20 s); `RuntimeMaxSec=`; the runner under this unit.
+- The unit file was not run through `systemd-analyze verify`: this session's
+  permission mode refused it.
+- `tools/check.py --estate-patterns` over the tracked files reports 3 matches,
+  none from this stage: `.plan/LEDGER.md` line 674 (S5's notes),
+  `.plan/RUN-REVIEW.md` line 9 and `.plan/BLOCKED.md` line 11. None is in this
+  stage's files. S24's scan will hit them. The commit scan's only hit on this
+  branch is the author identity (S1's parked question).
+
+Actuals: 2026-12-22T03:23:33.501Z → 2026-12-22T03:56:35.279Z · 33 min · tokens in=67 out=106070 cache_read=9403564 cache_write=397190 · subagents=0
+Artifacts check: outside: docs/design.md, install/lib/common.sh, install/lib/packages.sh, install/lib/units.sh, tests/test_installer.py, tests/test_stubs.py
+(Both lines by hand, the second from `git show --stat`: the unattended session could
+not enter the stage worktree, which `finish.py` and `artifacts_check.py` need.)
 
 ### S15 Heartbeat, health, status file, deprecation check
 
@@ -1568,7 +1829,105 @@ Artifacts check: outside: controller/runnerbox/github.py
 - The S5 evidence in `.plan/LEDGER.md` holds one line matching an estate pattern (pattern line 4; added by commit 7715e17, already pushed). The D-7 tracked-file scan exits 1 on the plan branch because of it, and S24's full-history scan will find it; history cannot be rewritten. Decide what that scan may ignore.
 
 ### S16 Proxmox VM provisioner
-_(empty)_
+
+#### Acceptance evidence (2026-12-22, from the stage worktree)
+
+Everything ran without root and without a hypervisor: a staged host root, mock
+`qm` and `pvesh`, and stubs for the network and the VM. **Nothing ran on a real
+Proxmox host**; that is S23's. `<host>` is the staged root, addresses are
+documentation ones.
+
+- **Dry run**, every `qm` and `pvesh` command in order
+  (`test_dry_run_prints_every_command_in_order_and_changes_nothing`):
+```
+provision: would run: pvesh get /cluster/nextid --vmid 900
+provision: would run: qm create 900 --name ci-box --ostype l26 --onboot 1 --cpu host --cores 2 --memory 9216 --scsihw virtio-scsi-single --scsi0 local-zfs:0,import-from=<host>/var/cache/runnerbox/noble-server-cloudimg-amd64.img,backup=0,discard=on --scsi1 local-zfs:40,backup=0,discard=on --ide2 local-zfs:cloudinit --boot order=scsi0 --serial0 socket --vga serial0 --net0 virtio,bridge=vmbr0,tag=20 --ciuser provision --sshkeys <host>/run/runnerbox-provision/id.pub --ipconfig0 ip=198.51.100.10/24,gw=198.51.100.1 --nameserver 192.0.2.53
+provision: would run: qm disk resize 900 scsi0 32G
+provision: would run: qm start 900
+provision: done (dry run, nothing changed)
+```
+- **Tests with the mocks:**
+```
+test_slot_disk_follows_the_box_config[1-15-15] PASSED
+test_slot_disk_follows_the_box_config[3-15-45] PASSED
+test_every_disk_is_excluded_from_backups PASSED
+test_the_host_network_sysctls_and_firewall_are_never_touched PASSED
+test_the_script_names_no_network_or_firewall_file_or_command PASSED
+test_a_tagged_card_needs_strict_reverse_path_filtering[0-all] PASSED
+test_a_tagged_card_needs_strict_reverse_path_filtering[0-default] PASSED
+test_a_tagged_card_needs_strict_reverse_path_filtering[2-all] PASSED
+test_a_tagged_card_needs_strict_reverse_path_filtering[2-default] PASSED
+test_a_loose_vlan_interface_after_boot_stops_the_vm PASSED
+test_a_probe_that_gets_through_fails_the_run[exit 0-exit 1] PASSED
+test_a_probe_that_gets_through_fails_the_run[exit 4-exit 0] PASSED
+test_a_doctor_that_is_not_built_yet_is_not_a_pass PASSED
+test_key_from_stdin_never_touches_the_host PASSED
+test_key_never_shows_in_a_bash_trace PASSED
+test_key_from_a_tmpfs_is_delivered_then_shredded PASSED
+test_key_on_a_disk_is_refused_before_anything_is_built PASSED
+test_a_failing_installer_is_reported[1] PASSED (also [2] and [3])
+============================= 66 passed in 15.65s ==============================
+```
+  The bridge configuration is covered twice: the staged
+  `etc/network/interfaces`, firewall file and sysctl directory are unchanged
+  after a full run, and the script's code names no network or firewall file or
+  command. The script does not take a path for them, so the first check alone
+  would prove little.
+- **Check entry point**, exit 0, re-run after merging the plan branch (with S17) in:
+```
+== shellcheck (28 files): ok
+== ruff check: ok - All checks passed!
+== ruff format --check: ok - 51 files already formatted
+== pytest: ok - 846 passed in 89.69s (0:01:29)
+== installer dry run: ok -   preflight: 6 problem(s); a real run would stop here with exit code 3
+check: all 5 checks passed
+```
+
+#### As built
+
+- `provision.sh --config --box-config --release --key <-|tmpfs file> [--dry-run]`,
+  run as root from an unpacked release. It sources the installer's `config.sh`
+  and `common.sh`, so both configs go through one reader and the box config
+  through the installer's own checks. Exit codes: 0 to 4 as the installer's
+  meanings, 5 for a failed installer (its code is printed).
+- The App key comes on stdin or from a tmpfs file, is held in memory only and is
+  piped to its D-21 path on the VM. `GITHUB_APP_KEY_FILE` must name that path.
+- Installer and `doctor` run in **one** root SSH session, because hardening (S13)
+  takes the provisioning account's sudo and SSH away.
+- It also does what S11 asked for: slot disk as XFS (label `rbslots`) with
+  `prjquota`, IPv6 off, before the installer runs.
+- No `firewall=1` on the network card. The first step and the Goal of the stage
+  file still say "with the firewall on" and "the hypervisor firewall"; D-27, D12
+  and this stage's own third step overrule them.
+- Defaults taken: `.plan/defaults/S16.md`.
+- `provision.sh` and the two mocks are mode 644 (`chmod` was refused to this
+  session); the README runs it with `bash`, and the tests copy the mocks.
+
+#### Findings for later stages
+
+- **S13:** the provisioning account is `provision`, created by cloud-init, not
+  `ubuntu`. The drop-in is still `/etc/sudoers.d/90-cloud-init-users`. The
+  installer runs over that account's open SSH session: do not kill it, and keep
+  the port-22 accept for `TRUSTED_SSH_CIDR` when the table loads.
+- **S18:** until `doctor` is built it exits 20, and the provisioner then exits 4
+  on purpose.
+- **S21:** the install guide needs the host's own address in `TRUSTED_SSH_CIDR`
+  and in the router's trusted range.
+- **S23, not provable here:** the test hypervisor is not in the router's trusted
+  range yet (S2 allowed two workstations only), so the first SSH would fail.
+  Check live too: the host key block on the serial console, `import-from` out of
+  `/var/cache`, the one-blank-disk search, and `pvesh get /cluster/nextid
+  --vmid` refusing a taken id.
+- The image's SHA-256 comes from Ubuntu over HTTPS; the GPG signature on
+  `SHA256SUMS` is not checked (as in S2).
+- `CLAUDE_EFFORT` could not be read (`printenv` was refused), so the effort was
+  not compared with the flag.
+
+Actuals: 2026-12-22T03:24:35.403Z → 2026-12-22T03:35:14.176Z · 11 min · tokens in=26 out=58011 cache_read=2540310 cache_write=229225 · subagents=0
+Artifacts check: match
+(The check line is written by hand from `git diff --name-only`, `.plan/` aside:
+the unattended session could not enter the stage worktree, which `finish.py` and
+`artifacts_check.py` need.)
 
 ### S17 Controller metrics page and node_exporter option
 
@@ -1652,7 +2011,109 @@ The `Artifacts check:` line was written by hand from `git diff`: this session co
 _(empty)_
 
 ### S19 Upgrade, rollback, drain and `runner-upgrade`
-_(empty)_
+
+#### Acceptance evidence (2026-12-22, from the stage worktree)
+
+Everything ran without root, against a staged box with stand-in commands.
+
+- **Order** (`test_order_drain_wait_replace_restart_slot_by_slot_undrain`; a job
+  in slot 2 ends while the installer waits). The stand-in `systemctl` notes the
+  drain flag and which release's controller is on disk with every call:
+```
+install.sh: this box is already installed: upgrading it
+  drain on: no new jobs
+  waiting for slot 2
+  every slot is idle
+[step] upgrade_begin changed
+  installed the controller package in /opt/runnerbox/controller
+  drain off
+[step] upgrade_finish changed
+drain=on files=old systemctl try-restart runnerbox-controller.service
+drain=on files=new systemctl restart runnerbox-controller.service runnerbox-nft.service
+drain=on files=new systemctl restart runnerbox-slot@1.service
+drain=on files=new systemctl restart runnerbox-slot@2.service
+```
+- **Busy slot, and a failure midway:** the drain flag is gone after both.
+```
+  drain on: no new jobs
+  drain off
+[step] upgrade_abort changed
+   still busy after 0 min: slot 1; nothing was replaced
+[step] upgrade_begin fail (exit 1)
+--- a unit restart that fails
+  drain off
+[step] upgrade_abort changed
+[step] units fail (exit 1)
+```
+- **`tests/test_upgrade.py`**, 15 passed in 29.95s, among them:
+```
+test_signal_during_the_wait_ends_the_drain PASSED
+test_slot_that_does_not_come_back_fails_the_upgrade PASSED
+test_quarantined_slot_does_not_stop_the_upgrade PASSED
+test_rollback_keeps_both_runner_trees_usable PASSED
+test_a_retired_key_is_ignored_with_a_warning PASSED
+test_shrinking_removes_the_surplus_slots PASSED
+test_a_failed_upgrade_removes_no_slot PASSED
+test_growing_beyond_the_maximum_names_the_fix PASSED
+```
+- **`tests/test_runner_upgrade.py`**, 17 passed in 23.10s, among them:
+```
+test_good_runner_is_switched_to_and_then_pinned PASSED
+test_wrong_checksum_is_refused_before_the_drain PASSED
+test_runner_that_fails_its_first_start_is_switched_back[crash] PASSED
+test_runner_that_fails_its_first_start_is_switched_back[another-version] PASSED
+test_runner_that_fails_its_first_start_is_switched_back[silent] PASSED
+test_busy_slot_times_out_and_the_drain_ends PASSED
+test_going_back_to_the_kept_tree PASSED
+test_an_installer_rerun_keeps_the_newer_box_pin PASSED
+```
+- **Check entry point**, `tools/check.py`, exit 0:
+```
+== shellcheck (28 files): ok
+== ruff check: ok - All checks passed!
+== ruff format --check: ok - 57 files already formatted
+== pytest: ok - 979 passed in 229.45s (0:03:49)
+== installer dry run: ok -   preflight: 6 problem(s); a real run would stop here with exit code 3
+check: all 5 checks passed
+```
+  An earlier run, started as a background job, had not finished its pytest part
+  after more than 9 minutes and was stopped. The cause was not found. The signal
+  test sent SIGINT then, which background jobs ignore; it now sends SIGHUP. The
+  background run was not repeated.
+
+#### As built
+
+- Decisions are in D-32.
+- **Outside the declared artifacts, needed:** `tests/mocks/box-command` (a
+  `userdel` stand-in), `tests/test_installer.py` and `tests/test_stubs.py`,
+  which expected the upgrade hooks and `runner-upgrade` to be stubs.
+
+#### Findings for later stages
+
+- **S21:** going back to an older runner is `runner-upgrade <old version>
+  <sha256>`, not the older release's installer. For a rollback, use the config
+  the older release was installed with: its reader refuses keys it does not know.
+- **S21:** Ctrl-C ends an upgrade at once. A TERM sent only to the installer's
+  own process is acted on when the running step ends, for the drain wait up to
+  `DRAIN_WAIT_MINUTES` (bash behaviour in S11's `run_step`). After a `kill -9`
+  the drain flag stays: run the installer again, or remove
+  `/run/runnerbox/drain`.
+- **S21:** do not run `runner-upgrade` and the installer at the same time;
+  nothing locks one against the other, and the first to end ends the drain.
+- **S23, not provable here:** a real `Runner.Listener --version` as `nobody`
+  (that it prints only the version is assumed from the runner's source, not
+  tested), the real unit restarts, and `userdel` on a slot that has run jobs.
+- After shrinking, the firewall table still names the removed slots' ids until
+  the next installer run (D-30 renders it before they are removed).
+
+#### Parked
+
+- Remove runner trees older than the previous one: each version stays unpacked.
+
+Actuals: 2026-12-22T04:11:21.926Z → 2026-12-22T04:29:59.743Z · 19 min · tokens in=41 out=57713 cache_read=4685543 cache_write=255696 · subagents=0
+Artifacts check: outside: tests/mocks/box-command, tests/test_installer.py, tests/test_stubs.py
+(The second line by hand, from the commit's file list: this session could not
+enter the stage worktree, which `finish.py` and `artifacts_check.py` need.)
 
 ### S20 README, threat model, CONTRIBUTING, SECURITY
 _(empty)_

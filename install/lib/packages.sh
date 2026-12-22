@@ -14,6 +14,7 @@ RB_PACKAGES=(
 	uidmap slirp4netns xfsprogs nftables
 	python3-jwt python3-cryptography
 	jq git libicu74
+	keyutils # the slot reset clears the slot user's keyrings
 )
 
 # missing_packages <name...>: print the ones dpkg does not have installed.

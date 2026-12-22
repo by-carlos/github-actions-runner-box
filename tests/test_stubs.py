@@ -1,8 +1,6 @@
 """Every stub keeps its contract until the stage that owns it replaces it.
 
-Installer steps follow the step contract (install/lib/preflight.sh): with
-DRY_RUN=1 and without, a stub returns 20 and prints "skipped: not
-implemented". Slot scripts and CLI subcommands exit 20, "not implemented".
+CLI subcommands exit 20, "not implemented". Every installer step is built.
 """
 
 from __future__ import annotations
@@ -20,53 +18,22 @@ LIB = REPO / "install" / "lib"
 INSTALL = REPO / "install" / "install.sh"
 SAMPLE = REPO / "tests" / "box.env.sample"
 
-# Built steps are tested in test_installer.py and test_node_exporter.py; a stage
-# that builds one of the stubs below moves its name up.
-BUILT_STEPS = {"preflight", "packages", "users", "runner", "controller", "node_exporter", "units"}
-STEP_FUNCTIONS = {
-    "hardening": ["step_hardening"],
-    "upgrade": ["step_upgrade_begin", "step_upgrade_finish", "step_upgrade_abort"],
-}
-STUB_STEPS = [
-    (step, function, dry_run)
-    for step, functions in STEP_FUNCTIONS.items()
-    for function in functions
-    for dry_run in ("1", "0")
-]
+# Every step is built: tested in test_installer.py, or in a test file of its own
+# (test_hardening.py, test_node_exporter.py, test_upgrade.py).
+BUILT_STEPS = {
+    "preflight", "packages", "users", "runner", "controller", "hardening", "node_exporter", "units",
+    "upgrade",
+}  # fmt: skip
 
 
 def test_every_step_file_is_listed():
     on_disk = {path.stem for path in LIB.glob("*.sh")} - {"config", "common"}
-    assert on_disk == set(STEP_FUNCTIONS) | BUILT_STEPS
-
-
-@pytest.mark.parametrize(("step", "function", "dry_run"), STUB_STEPS)
-def test_installer_step_stub(step, function, dry_run):
-    proc = subprocess.run(
-        ["bash", "-c", 'set -euo pipefail; source "$1"; rc=0; "$2" || rc=$?; exit "$rc"', "d",
-         str(LIB / f"{step}.sh"), function],
-        capture_output=True,
-        text=True,
-        env={"PATH": "/usr/bin:/bin", "DRY_RUN": dry_run},
-        check=False,
-    )  # fmt: skip
-    assert proc.returncode == 20
-    assert proc.stdout == "skipped: not implemented\n"
-
-
-@pytest.mark.parametrize("script", ["reset-slot", "run-slot"])
-def test_slot_script_stub(script):
-    path = REPO / "install" / "libexec" / script
-    assert path.stat().st_mode & 0o111, f"{script} is not executable"
-    proc = subprocess.run([str(path), "1"], capture_output=True, text=True, check=False)
-    assert proc.returncode == 20
-    assert proc.stderr == f"{script}: not implemented\n"
+    assert on_disk == BUILT_STEPS
 
 
 SUBCOMMAND_STUBS = {
     "doctor": "runnerbox.cmd_doctor",
     "status": "runnerbox.cmd_status",
-    "runner-upgrade": "runnerbox.cmd_runner_upgrade",
 }
 
 
@@ -104,13 +71,11 @@ def run_install(*args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def test_installer_dry_run_skips_every_stub_step():
+def test_installer_dry_run_skips_no_step():
     # On this machine as it is, which need not pass preflight.
     proc = run_install("--config", str(SAMPLE), "--dry-run")
     assert proc.returncode == 0, proc.stderr
-    skipped = [line.split()[1] for line in proc.stdout.splitlines() if "[step]" in line
-               and line.endswith("skipped (not implemented)")]  # fmt: skip
-    assert skipped == [step for step in STEP_FUNCTIONS if step != "upgrade"]
+    assert "skipped (not implemented)" not in proc.stdout
     assert proc.stdout.endswith("install.sh: done (dry run, nothing changed)\n")
 
 

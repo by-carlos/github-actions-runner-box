@@ -23,9 +23,10 @@ import pytest
 REPO = Path(__file__).resolve().parents[1]
 MOCK = REPO / "tests" / "mocks" / "box-command"
 MOCKED = [
-    "apt-get", "chown", "curl", "df", "dpkg-query", "findmnt", "gpasswd", "gpg", "groupadd",
-    "id", "nft", "stat", "systemctl", "systemd-detect-virt", "systemd-tmpfiles", "uname",
-    "useradd", "usermod", "xfs_quota",
+    "apparmor_parser", "apt-get", "chown", "curl", "df", "dpkg-query", "findmnt", "gpasswd",
+    "gpg", "groupadd", "id", "nft", "sshd", "stat", "sudo", "sysctl", "systemctl",
+    "systemd-detect-virt", "systemd-tmpfiles", "uname", "useradd", "userdel", "usermod",
+    "xfs_quota",
 ]  # fmt: skip
 STEPS = [
     "preflight", "packages", "users", "runner", "controller", "hardening", "node_exporter", "units",
@@ -235,7 +236,7 @@ def test_dry_run_prints_every_step_and_changes_nothing(box):
         "users planned",
         "runner planned",
         "controller planned",
-        "hardening skipped (not implemented)",
+        "hardening planned",
         "node_exporter ok",
         "units planned",
     ]
@@ -270,7 +271,7 @@ def test_fresh_install_exits_0(box):
         "users changed",
         "runner changed",
         "controller changed",
-        "hardening skipped (not implemented)",
+        "hardening changed",
         "node_exporter ok",
         "units changed",
     ]
@@ -292,17 +293,22 @@ def test_second_run_changes_no_file(box):
     assert box.snapshot() == before
     assert step_lines(proc) == [
         "preflight ok",
-        "upgrade_begin skipped (not implemented)",
+        "upgrade_begin changed",
         "packages ok",
         "users ok",
         "runner ok",
         "controller ok",
-        "hardening skipped (not implemented)",
+        "hardening ok",
         "node_exporter ok",
-        "upgrade_finish skipped (not implemented)",
+        "upgrade_finish changed",
         "units changed",  # the units are restarted
     ]
-    assert box.log == ["systemctl restart runnerbox-controller.service"]
+    assert box.log == [
+        "systemctl try-restart runnerbox-controller.service",
+        "systemctl restart runnerbox-controller.service runnerbox-nft.service",
+        "systemctl restart runnerbox-slot@1.service",
+        "systemctl restart runnerbox-slot@2.service",
+    ]
 
 
 # --- Exit codes ---------------------------------------------------------------
@@ -339,6 +345,10 @@ def test_exit_1_names_the_failed_step(box, fails, step):
         ("SLOTS", "5"),  # above SLOTS_MAX
         ("SLOT_DISK_SHARED", "maybe"),
         ("HEARTBEAT_URL", ""),
+        ("SLOT_MEMORY_MAX", "2GB"),  # systemd would ignore it and leave no cap
+        ("SLOT_MEMORY_MAX", "infinity"),
+        ("IDLE_TIMEOUT", "5minutes"),
+        ("JOB_TIMEOUT_HOURS", "0"),
         ("ADMIN_USER", "root"),
         ("ADMIN_USER", "rbslot1"),
         ("GITHUB_APP_KEY_FILE", "app.pem"),
@@ -512,6 +522,8 @@ def test_preflight_failure_on_an_installed_box_calls_no_hook(box):
 
 def test_stub_hooks_restart_the_slots_plainly_and_say_so(box):
     (box.release / "install/systemd/runnerbox-slot@.service").write_text("[Service]\n[Install]\n")
+    stubs = "\n".join(f"step_upgrade_{hook}() {{ return 20; }}" for hook in ("begin", "finish"))
+    (box.release / "install/lib/upgrade.sh").write_text(stubs + "\n")
     assert box.install().returncode == 0
     proc = box.install()
     assert proc.returncode == 0, proc.stderr
@@ -533,12 +545,32 @@ def test_units_follow_from_their_files(box):
     enabled = (box.state / "enabled").read_text().split()
     assert enabled == [
         "runnerbox-controller.service",
+        "runnerbox-nft.service",
         "runnerbox-probe.timer",
         "runnerbox-slot@1.service",
         "runnerbox-slot@2.service",
     ]
     assert box.log[-1] == "systemctl start " + " ".join(enabled)
     assert box.mode("/etc/systemd/system/runnerbox-probe.service") == "644 root:root"
+
+
+def test_slot_drop_in_carries_the_cap_and_the_timeouts(box):
+    drop_in = "/etc/systemd/system/runnerbox-slot@.service.d/box.conf"
+    box.values.update(SLOT_MEMORY_MAX="3G", IDLE_TIMEOUT="10min", JOB_TIMEOUT_HOURS="2")
+    assert box.install().returncode == 0
+    assert box.mode(drop_in) == "644 root:root"
+    settings = box.read(drop_in).splitlines()[1:]
+    assert settings == [
+        "[Service]",
+        "MemoryMax=3G",
+        f"RuntimeMaxSec={86400 + 60 + 600 + 2 * 3600 + 3600}",
+        "Environment=IDLE_TIMEOUT=10min",
+        "Environment=JOB_TIMEOUT_HOURS=2",
+    ]
+    box.values["SLOT_MEMORY_MAX"] = "4G"
+    assert box.install().returncode == 0
+    assert "MemoryMax=4G" in box.read(drop_in)
+    assert "systemctl daemon-reload" in box.log
 
 
 # --- Packages -----------------------------------------------------------------

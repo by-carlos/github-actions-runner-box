@@ -8,6 +8,10 @@
 #   any other template (x@.y)     installed only
 #   a unit with an [Install] section   enabled and started
 #   a unit without one            installed only (a timer or a unit starts it)
+#
+# The slot unit also gets a drop-in with this box's memory cap and timeouts
+# (plan D-31): the slot user cannot read the box config, and must not, since
+# the config holds the heartbeat URL.
 
 # unit_names: the non-template units to enable, one per line.
 unit_names() {
@@ -16,6 +20,20 @@ unit_names() {
 		[[ $file != *@.* ]] || continue
 		if grep -qxF '[Install]' "$file"; then basename "$file"; fi
 	done
+}
+
+install_slot_drop_in() {
+	local runtime_max
+	runtime_max=$(slot_runtime_max)
+	cat >"$RB_TMP/slot.conf" <<-EOF
+		# Written by the installer from $RB_CONFIG_FILE.
+		[Service]
+		MemoryMax=$(config_get SLOT_MEMORY_MAX)
+		RuntimeMaxSec=$runtime_max
+		Environment=IDLE_TIMEOUT=$(config_get IDLE_TIMEOUT)
+		Environment=JOB_TIMEOUT_HOURS=$(config_get JOB_TIMEOUT_HOURS)
+	EOF
+	put_file "$RB_TMP/slot.conf" "$RB_UNIT_DIR/$RB_SLOT_UNIT@.service.d/box.conf" 644 root:root
 }
 
 # start_all: a plain start of everything on a fresh box.
@@ -62,16 +80,13 @@ step_units() {
 	for file in "$HERE"/systemd/*; do
 		put_file "$file" "$RB_UNIT_DIR/$(basename "$file")" 644 root:root
 	done
+	install_slot_drop_in
 	[[ $RB_CHANGED == "$before" ]] || run systemctl daemon-reload
 
 	mapfile -t units < <(unit_names)
-	if [[ -f $HERE/systemd/$RB_SLOT_UNIT@.service ]]; then
-		for ((slot = 1; slot <= $(config_get SLOTS); slot++)); do
-			slots+=("$RB_SLOT_UNIT@$slot.service")
-		done
-	else
-		say "no slot unit in this release yet: no slot is started"
-	fi
+	for ((slot = 1; slot <= $(config_get SLOTS); slot++)); do
+		slots+=("$RB_SLOT_UNIT@$slot.service")
+	done
 	for file in "${units[@]}" "${slots[@]}"; do
 		systemctl is-enabled --quiet "$file" 2>/dev/null || run systemctl enable "$file"
 	done
