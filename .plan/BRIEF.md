@@ -1,4 +1,4 @@
-Generated from PLAN.md @ 1045a5d24133 — do not edit
+Generated from PLAN.md @ 62c07d35bb3f — do not edit
 # Runner box — plan brief
 
 > One page to check this plan against what you expect. Feedback goes in chat
@@ -76,6 +76,7 @@ flowchart LR
 | D-31 | The installer passes each slot its memory cap and timeouts in a drop-in for the slot unit; a slot does not start without the firewall table; a quarantine stays until root clears it; job-written log lines in the journal carry a fixed untrusted mark | Decided | set by the slot units stage; `doctor`, the upgrade path and the operations guide build on it |
 | D-32 | An upgrade never cuts a job off: when the drain wait runs out it fails with nothing replaced; slots restart one by one, and slots above `SLOTS` are removed last; `runner-upgrade` starts a throwaway copy of the new runner once before pinning it, and is also the way back to an older runner | Decided | set by the upgrade stage; the operations guide and live verification build on it |
 | D-33 | `doctor` probes one trusted `<IPv4>:<port>` through the router and on-link, so on a VM it should be a port of the hypervisor; a timer repeats the root probes every six hours and owns the outside-layer flag; a borrowed slot is reset before it is given back; the controller runs in the admin group so the admin user can read the status file | Decided | set by the `doctor` and `status` stage; the operations guide and live verification build on it |
+| D-34 | On a VM the Proxmox provisioner built, the serial console is already logged in as root, without a password; so the right to open that console in Proxmox is root on the box | Needs you — answered | set by live verification; the guides and the release build on it |
 
 **Plan review lenses:** Simplicity — always on; Architect — installer, controller, provisioner and router script, and their interfaces (config file, CLI, state.json, status.json); Security — the GitHub App key, job network isolation, firewall rules; Operator — the controller, slot reset and heartbeat run unattended. Reviewed 2026-12-20: 30 findings changed the plan (28 directly, 3 after the operator's answers, one finding split in two), 4 accepted with a reason.
 

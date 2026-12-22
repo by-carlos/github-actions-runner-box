@@ -2405,7 +2405,10 @@ Artifacts check: match
   one for S24: it is rebuilt from the final commit of this stage.
 - Found before the first run: a VM the provisioner builds has no root login, so
   this stage's own root steps (root `doctor`, the reboot check, the drills)
-  cannot run on it. The operator picks the way in before the VM is built.
+  cannot run on it. Fixed on this branch in S16's files, with a test (D-34);
+  not yet tried on a real VM.
+- Read-only look at the hypervisor (2026-12-23): memory for a two-slot VM is
+  free with the spike VM still running, and every `rp_filter` reads 1.
 - The hypervisor accepts no key from the workstation, so root there needs the
   operator to type the password. The workstation's address differs from the one
   S2 recorded as trusted: read the router's rule before filling `box.env`.
