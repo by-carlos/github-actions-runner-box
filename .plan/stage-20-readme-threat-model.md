@@ -21,21 +21,21 @@ now live in the design and in the code. The operations and install guides
 
 ## Steps
 
-- [ ] README: the pitch and the cost and gap reasons, an "Is it for me?" table
+- [x] README: the pitch and the cost and gap reasons, an "Is it for me?" table
   that includes the VM-versus-LXC line, the architecture diagram as the hero,
   a threat-model summary, a quick start pointing at the install guide, and how
   to run the checks.
-- [ ] `docs/threat-model.md`: expand design §6 to what was built, one row per
+- [x] `docs/threat-model.md`: expand design §6 to what was built, one row per
   threat with the control that stops it and the residual risk, and state
   plainly why a VM is the supported guest.
-- [ ] `CONTRIBUTING.md`: how to run the check entry point, how tests are
+- [x] `CONTRIBUTING.md`: how to run the check entry point, how tests are
   written, how decisions are recorded.
-- [ ] `SECURITY.md`: how to report a problem privately and what is in scope.
-- [ ] Remove the spike scripts folder, and any link to it; keep any finding a
+- [x] `SECURITY.md`: how to report a problem privately and what is in scope.
+- [x] Remove the spike scripts folder, and any link to it; keep any finding a
   reader needs by moving it into the docs.
-- [ ] State that the licence is decided before the repository is published, and
+- [x] State that the licence is decided before the repository is published, and
   add no LICENSE file (out of scope).
-- [ ] Keep every file free of hostnames, addresses, account and repo names.
+- [x] Keep every file free of hostnames, addresses, account and repo names.
 
 <!-- Checkboxes are the resume mechanism: a session that stops mid-stage marks
 the row `doing`, ticks the boxes it finished, and writes a handoff note in the

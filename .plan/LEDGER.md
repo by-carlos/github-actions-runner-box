@@ -34,7 +34,7 @@ protocol, finish protocol).
 | S17 Controller metrics page and node_exporter option | done | yes | 2026-12-22 | Metrics page and node_exporter 1.13.1 step; names checked against OpenTelemetry; 1149 tests, not run on a real box |
 | S18 `doctor` and `status` | done | yes | 2026-12-22 | Passive and active doctor (root, slot user, slot namespace), 6-hourly root probes, status for the admin user; 164 tests with stubbed probes, not run on a real box |
 | S19 Upgrade, rollback, drain and `runner-upgrade` | done | yes | 2026-12-22 | Upgrade hooks: drain, slot-by-slot restart, surplus slots removed; `runner-upgrade` with automatic switch back; 32 new tests with stand-ins, not run on a real box |
-| S20 README, threat model, CONTRIBUTING, SECURITY | todo | — | — | — |
+| S20 README, threat model, CONTRIBUTING, SECURITY | doing | yes | 2026-12-23 | README, threat model, CONTRIBUTING, SECURITY written; spikes/ removed; check passes (1149 tests) |
 | S21 Operations guide, install guide, agent runbook | todo | — | — | — |
 | S22 Release automation | todo | — | — | — |
 | S23 Live verification on a fresh test VM | todo | — | — | — |
@@ -2235,7 +2235,64 @@ Artifacts check: outside: tests/mocks/box-command, tests/test_installer.py, test
 enter the stage worktree, which `finish.py` and `artifacts_check.py` need.)
 
 ### S20 README, threat model, CONTRIBUTING, SECURITY
-_(empty)_
+
+#### Acceptance evidence (2026-12-23, from the stage worktree, plan branch merged in)
+
+Relative links (throwaway script; files and `#` anchors checked):
+```
+README.md: 14 relative links, 0 broken
+docs/threat-model.md: 43 relative links, 0 broken
+CONTRIBUTING.md: 3 relative links, 0 broken
+SECURITY.md: 2 relative links, 0 broken
+docs/design.md: 3 relative links, 0 broken
+docs/dev/test-vm.md: 2 relative links, 0 broken
+```
+Every threat row names a file in the tree:
+```
+22 rows, 0 without a control file in the tree
+```
+README commands against the code: `install.sh --config <file> [--dry-run]` is
+the installer's own usage line; `runnerbox doctor [--passive]` and `runnerbox
+status` are in `cmd_doctor.py` and the status command; the `runs-on` line is
+design D16's.
+
+Spike scripts gone, nothing links to them:
+```
+$ ls spikes
+ls: cannot access 'spikes': No such file or directory
+$ git grep -n 'spikes/' -- . ':!.plan'
+(no output, exit 1)
+```
+Hostnames and addresses in the four new files: none found. Estate patterns:
+```
+.plan/LEDGER.md:674: matches pattern line 4
+check: estate patterns found in tracked files: 1 match(es)
+```
+That line is S5's evidence, there before this stage (parked already); no new
+file matches. Check entry point:
+```
+== shellcheck (19 files): ok
+== ruff check: ok - All checks passed!
+== ruff format --check: ok - 55 files already formatted
+== pytest: ok - 1149 passed in 278.63s (0:04:38)
+== installer dry run: ok
+check: all 5 checks passed
+```
+
+#### As built
+
+- README, `docs/threat-model.md`, CONTRIBUTING and SECURITY written from the built code; `spikes/` removed; `probes.sh` moved to `docs/dev/`; `docs/design.md` lost its spike links and records that the runner adds no OS or architecture label.
+- A first session (2026-12-22) wrote the files and stopped before committing; this one reviewed them, verified and finished.
+- **S21:** README links the install and operations guides by path as not yet written (`docs/guide/install.md`, `docs/operations.md`); turn them into links. The README also says a provisioner-built VM has no ready way to log in as root.
+
+Actuals: 2026-12-22T11:13:52.359Z → 2026-12-22T11:24:50.569Z · 11 min · tokens in=46 out=15315 cache_read=1785172 cache_write=142386 · subagents=0
+Artifacts check: outside: docs/design.md, docs/dev/probes.sh, docs/dev/test-vm.md
+
+#### Parked
+
+- Cap or move each slot's `/tmp` and `/var/tmp`.
+- Give a provisioner-built VM a way to run the root `doctor`.
+- Turn on private vulnerability reporting when the repository is published.
 
 ### S21 Operations guide, install guide, agent runbook
 _(empty)_

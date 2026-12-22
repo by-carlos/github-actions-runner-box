@@ -1,7 +1,7 @@
 # Test VM behind the router's CI segment
 
-How to stand up the test VM that the isolation, runner and OpenWrt spikes run
-on, behind the router's CI segment (design D8 layer 1, D13). Every specific
+How to stand up the test VM used for live testing, behind the router's CI
+segment (design D8 layer 1, D13). Every specific
 value (addresses, the VLAN id, the router port, the VM id, the MAC, the
 trusted hosts) lives only in the local-only handoff file, section "Test VM
 and CI VLAN". Nothing here names a host.
@@ -54,46 +54,31 @@ and guests still answer from the LAN.
 **RISKY**, in a quiet window: a switch driver that mishandles the VLAN can
 drop the test hypervisor's port and every guest on it.
 
-The batch is [`spikes/test-vm/ci-segment.uci`](../../spikes/test-vm/ci-segment.uci),
-with placeholders; fill them from the local-only file into a copy outside the
-repository. It adds a VLAN device on the test hypervisor's port only (the LAN
-bridge keeps VLAN filtering off), an IPv4-only interface, DHCP handing out
-public resolvers plus the test VM's reservation, a `ci` zone of family `any`
-(input: DHCP only; forward: WAN only, after a CI → WAN reject for the D8
-reject set), and trusted → CI on SSH and the metrics port.
+Build it with [`network/openwrt/`](../../network/openwrt/README.md): follow
+that README from finding the VLAN parent to checking the result, including its
+timed revert. Fill `network.env` from the local-only file and keep it outside
+the repository. The VLAN parent is the test hypervisor's port only, so the LAN
+bridge keeps VLAN filtering off, and `METRICS_PORTS` is `9100`.
 
-Apply with a timed auto-revert, from the workstation, copying the filled
-batch to the router's `/tmp` first:
+The script reserves no address, so add the test VM's reservation by hand:
 
 ```sh
-B=/tmp/ci-seg-backup; mkdir -p $B
-cp /etc/config/network /etc/config/dhcp /etc/config/firewall $B/
-( trap '' HUP; sleep 240; [ -f /tmp/ci-seg-cancel ] || {
-    cp $B/network $B/dhcp $B/firewall /etc/config/
-    /etc/init.d/network reload; /etc/init.d/dnsmasq reload
-    /etc/init.d/firewall reload; } ) </dev/null >/dev/null 2>&1 &
-uci batch < /tmp/ci-segment.filled.uci
-uci commit network; uci commit dhcp; uci commit firewall
-/etc/init.d/network reload; /etc/init.d/dnsmasq reload
-/etc/init.d/firewall reload
+uci set dhcp.ci_vm=host
+uci set dhcp.ci_vm.name='ci-test-vm'
+uci set dhcp.ci_vm.mac='<VM_MAC>'
+uci set dhcp.ci_vm.ip='<an address on the segment, outside the DHCP pool>'
+uci set dhcp.ci_vm.dns='0'
+uci commit dhcp
+/etc/init.d/dnsmasq reload
 ```
 
 Never `firewall restart` on a GL.iNet build (its VPN include can blackhole
 the LAN until a reboot); `firewall reload` prints vendor noise and may exit
-non-zero, so judge it by the rules, not the exit code.
+non-zero, so judge it by the rules, not the exit code. If the check fails, let
+the revert run and stop: an OpenWrt router VM is not a fallback to take
+without asking.
 
-Within the four minutes: the test hypervisor, its guests and the LAN's
-internet still answer; `iptables -S zone_ci_forward` (fw3) shows the reject
-set before the WAN forwarding; the CI device reads
-`/proc/sys/net/ipv6/conf/<device>/disable_ipv6` = `1`. Then
-`touch /tmp/ci-seg-cancel` on the router. If anything fails, let the timer
-revert, or restore the three files over the other path and reload, then
-stop: the fallback in D-27 is not taken by default.
-
-**Rollback later:** delete the `network.ci_dev`, `network.ci`, `dhcp.ci`,
-`dhcp.ci_vm`, `firewall.ci`, `firewall.ci_dhcp`, `firewall.ci_reject`,
-`firewall.ci_wan` and `firewall.ci_trusted` sections (`uci delete …`), commit
-and run the same three reloads.
+**Rollback later:** as in that README, plus `uci delete dhcp.ci_vm`.
 
 A GL.iNet build adds one mangle rule on its own
 (`VPN_LOCAL_POLICY_DROP -o <device> -j RETURN`): it exempts traffic towards
@@ -141,7 +126,8 @@ ip -6 addr show scope global; ip -6 route    # both print nothing
 
 ## 5. Root probes
 
-Copy [`spikes/test-vm/probes.sh`](../../spikes/test-vm/probes.sh) and a
+Before the box is installed there is no `doctor` to run, so copy
+[`probes.sh`](probes.sh) and a
 target file (kept outside the repository) to the test VM and run
 `sudo sh probes.sh targets.txt`. Each line of the target file is
 `label kind target [port]`. Cover at least:
@@ -172,4 +158,4 @@ qm snapshot <VMID> clean-base --description "clean base: Ubuntu 24.04, IPv6 off,
 qm listsnapshot <VMID>
 ```
 
-Later spikes restart from it with `qm rollback <VMID> clean-base`.
+Later test runs restart from it with `qm rollback <VMID> clean-base`.
