@@ -32,7 +32,7 @@ protocol, finish protocol).
 | S15 Heartbeat, health, status file, deprecation check | done | yes | 2026-12-22 | Heartbeat, health test, status file and daily deprecation check, wired into the daemon; 64 new tests, check passes |
 | S16 Proxmox VM provisioner | done | yes | 2026-12-22 | Proxmox provisioner: VM build, strict rp_filter gate, key streamed over SSH, installer and doctor in one session; 66 tests with mocks, not run on a real host |
 | S17 Controller metrics page and node_exporter option | done | yes | 2026-12-22 | Metrics page and node_exporter 1.13.1 step; names checked against OpenTelemetry; 1149 tests, not run on a real box |
-| S18 `doctor` and `status` | doing | yes | 2026-12-22 | Passive and active doctor (root, slot user, slot namespace), 6-hourly root probes, status for the admin user; 164 tests with stubbed probes, not run on a real box |
+| S18 `doctor` and `status` | done | yes | 2026-12-22 | Passive and active doctor (root, slot user, slot namespace), 6-hourly root probes, status for the admin user; 164 tests with stubbed probes, not run on a real box |
 | S19 Upgrade, rollback, drain and `runner-upgrade` | done | yes | 2026-12-22 | Upgrade hooks: drain, slot-by-slot restart, surplus slots removed; `runner-upgrade` with automatic switch back; 32 new tests with stand-ins, not run on a real box |
 | S20 README, threat model, CONTRIBUTING, SECURITY | todo | — | — | — |
 | S21 Operations guide, install guide, agent runbook | todo | — | — | — |
