@@ -27,7 +27,7 @@ protocol, finish protocol).
 | S10 OpenWrt CI-segment script | done | yes | 2026-12-22 | CI-segment script: dry run by default, one batch for fw3 and fw4, re-runnable; stub-tested under dash and BusyBox ash, not run on a router |
 | S11 Installer framework | done | yes | 2026-12-22 | Installer framework and first steps: dry run, exit codes 0-4, preflight, packages, users, runner, controller and key, units; 67 tests with stub commands, not run on a real box |
 | S12 Controller daemon | done | yes | 2026-12-22 | Daemon loop, slot state from files, atomic JIT hand-off, drain/disk/watchdog, controller unit; 62 tests |
-| S13 Box hardening step | todo | — | — | — |
+| S13 Box hardening step | doing | yes | 2026-12-22 | Hardening step: nftables table on slot ids loaded at boot, IPv6 off, journal cap, SSH for the admin only, provisioning access removed; 37 tests, table loaded in a real kernel namespace, not run on a real box |
 | S14 Slot units: reset, run, systemd hardening | todo | — | — | — |
 | S15 Heartbeat, health, status file, deprecation check | done | yes | 2026-12-22 | Heartbeat, health test, status file and daily deprecation check, wired into the daemon; 64 new tests, check passes |
 | S16 Proxmox VM provisioner | todo | — | — | — |
@@ -1464,7 +1464,150 @@ Artifacts check: outside: tests/test_stubs.py (by hand, from `git log --name-onl
 - The GitHub client's `runners()` uses no conditional request, so the daemon's per-cycle registration listing costs one quota call per served repository per poll; make it conditional (ETag) or list registrations less often once the live poll cost is measured.
 
 ### S13 Box hardening step
-_(empty)_
+
+#### Acceptance evidence (2026-12-22, from the stage worktree)
+
+Everything ran without root against a staged root with stub system commands,
+except where a line says "real". Nothing ran on a real box; that is S23's.
+
+- **Rendered rules** (`test_one_reject_rule_per_range_and_the_router_on_every_slot_id`;
+  sample config with 2 slots; comments cut here). Every rule is keyed on the
+  set of all slot uids and their subordinate ids:
+```
+table inet runnerbox {
+	set slot_ids {
+		type uid
+		flags interval
+		elements = { 997, 996, 1000000-1065535, 1065536-1131071 }
+	}
+	set trusted { type ipv4_addr; flags interval; auto-merge; elements = { 192.0.2.0/24 } }
+	chain output {
+		type filter hook output priority filter; policy accept;
+		meta skuid @slot_ids ip daddr 127.0.0.53 meta l4proto { tcp, udp } th dport 53 accept
+		meta skuid @slot_ids ct direction reply counter reject
+		meta skuid @slot_ids meta nfproto ipv6 counter reject
+		meta skuid @slot_ids ip daddr 127.0.0.0/8 counter reject
+		meta skuid @slot_ids fib daddr type local counter reject
+		meta skuid @slot_ids ip daddr 10.0.0.0/8 counter reject
+		meta skuid @slot_ids ip daddr 172.16.0.0/12 counter reject
+		meta skuid @slot_ids ip daddr 192.168.0.0/16 counter reject
+		meta skuid @slot_ids ip daddr 100.64.0.0/10 counter reject
+		meta skuid @slot_ids ip daddr 169.254.0.0/16 counter reject
+		meta skuid @slot_ids ip daddr 192.0.0.0/24 counter reject
+		meta skuid @slot_ids ip daddr 198.18.0.0/15 counter reject
+		meta skuid @slot_ids ip daddr 224.0.0.0/4 counter reject
+		meta skuid @slot_ids ip daddr 255.255.255.255 counter reject
+		meta skuid @slot_ids ip daddr 198.51.100.1 counter reject
+	}
+	chain input {
+		type filter hook input priority filter; policy drop;
+		iif "lo" accept
+		ct state established,related accept
+		ip saddr @trusted tcp dport 22 accept
+	}
+}
+```
+- **`nft -c`, real:** `test_the_kernel_accepts_the_table[all-values]` and
+  `[no-optional-values]` PASSED on the workstation: `nft -c`, then the table
+  loaded twice and listed, in a throwaway network namespace
+  (`unshare -rn`). The listing holds one table and all 14 (13 without the
+  router address) reject rules. Where a machine has no `nft` or no
+  unprivileged namespaces the test skips, and the tests on the rendered text
+  stand in.
+- **Idempotence** (`test_second_run_reports_no_change`), the step's lines of
+  the first and the second run:
+```
+  wrote /etc/sysctl.d/zz-runnerbox.conf (root:root 644)
+  wrote /etc/apparmor.d/usr.bin.rootlesskit (root:root 644)
+  wrote /etc/systemd/journald.conf.d/runnerbox.conf (root:root 644)
+  wrote /etc/runnerbox/runnerbox.nft (root:root 644)
+  wrote /etc/ssh/sshd_config.d/00-runnerbox.conf (root:root 644)
+[step] hardening changed
+--- second run
+[step] hardening ok
+```
+- **Input policy:** `test_input_admits_ssh_and_metrics_from_the_trusted_range_only`,
+  5 PASSED: no metrics rule when both sources are off, then 9101, 9100 and both,
+  each only from the trusted set.
+- **Order:** `test_slot_rejects_come_before_any_established_accept` and
+  `test_the_only_accept_for_slots_is_the_dns_stub` PASSED.
+- **Boot unit:** `test_boot_unit_is_enabled_and_loads_the_table_before_the_slots`
+  and `test_slot_units_keep_the_default_dependencies` PASSED. A unit cannot name
+  a template (`runnerbox-slot@.service`) in `Before=`, so it is ordered before
+  `sysinit.target`, which every unit with default dependencies starts after.
+  Real `systemd-analyze verify` on the unit: exit 0, no output.
+- **Access** (`test_provisioning_access_is_removed`; the admin user has no sudo
+  rule and is in no sudo group):
+```
+before:
+  /etc/sudoers.d/90-cloud-init-users
+  /home/boxadmin/.ssh/authorized_keys2
+  /home/ubuntu/.ssh/authorized_keys
+  /home/ubuntu/.ssh/authorized_keys2
+  /root/.ssh/authorized_keys
+after:
+  /home/boxadmin/.ssh/authorized_keys
+```
+- **sshd settings, real:** the drop-in in front of a file with
+  `PasswordAuthentication yes` and a main file with `PermitRootLogin yes`,
+  read by the workstation's `sshd -T`:
+```
+permitrootlogin no
+passwordauthentication no
+kbdinteractiveauthentication no
+allowagentforwarding no
+authorizedkeysfile .ssh/authorized_keys
+allowusers boxadmin
+authenticationmethods publickey
+```
+  With a second file's `AllowUsers ubuntu` it prints both users, which is what
+  the step's check refuses.
+- **Check entry point**, exit 0 (37 of the tests are this stage's):
+```
+== shellcheck (27 files): ok
+== ruff check: ok - All checks passed!
+== ruff format --check: ok - 47 files already formatted
+== pytest: ok - 747 passed in 113.30s (0:01:53)
+== installer dry run: ok -   preflight: 6 problem(s); a real run would stop here with exit code 3
+check: all 5 checks passed
+```
+
+#### As built
+
+- `install/lib/hardening.sh` checks the network values first, then writes each
+  file and runs the command that applies it. A file whose command failed is
+  taken out again, so the next run does not take it for applied.
+- The step ends on the effective state, not on its own files: `sshd -T` must
+  show the wanted settings and only the admin in `AllowUsers`, and
+  `sudo -l -U <admin>` must say no. Otherwise the step fails and says why.
+- `/proc` hiding is per unit (S3), so the step does nothing for it.
+- The AppArmor profile for rootlesskit is the spike's, in the step file.
+- Beyond the listed rules: `ct direction reply` refuses any answer from a slot,
+  which also covers a trusted range outside the reject set.
+- The paths, ports and access rules other stages need are in D-30.
+- `tests/test_installer.py`, `tests/test_stubs.py` and
+  `tests/mocks/box-command` changed as S11's notes said they would.
+
+#### Findings for later stages
+
+- **S16:** the installer runs `doctor` itself as its last step. A separate
+  `doctor` call over SSH from the provisioning account is refused after the
+  install: use the installer's exit code (4) and output, in one session. If
+  the installer fails after this step, the way back in is the console.
+- **S16, S23:** if the VM's cloud-init data changes later, cloud-init may run
+  again as for a new machine and bring back its user's key and sudo rule.
+  `AllowUsers` still keeps that account out. From memory, not tested.
+- **S18, S23:** check IPv6 per interface after a reboot
+  (`/proc/sys/net/ipv6/conf/<nic>/disable_ipv6`). systemd-networkd may turn it
+  back on for a link it gives a link-local address (from memory, not tested).
+  The table drops all inbound IPv6 either way.
+- **S23, not provable here:** the real `sysctl`, `apparmor_parser`, journald
+  restart and ssh reload, `sudo -l` on Ubuntu 24.04, and the boot order.
+
+Actuals: 2026-12-22T03:22:31.640Z → 2026-12-22T03:37:37.860Z · 15 min · tokens in=38 out=68820 cache_read=4446559 cache_write=266720 · subagents=0
+Artifacts check: outside: tests/mocks/box-command, tests/test_installer.py, tests/test_stubs.py
+(Written by hand from `git show --stat`: the unattended session could not enter the
+stage worktree, which `finish.py` and `artifacts_check.py` need.)
 
 ### S14 Slot units: reset, run, systemd hardening
 _(empty)_
