@@ -30,7 +30,7 @@ protocol, finish protocol).
 | S13 Box hardening step | todo | — | — | — |
 | S14 Slot units: reset, run, systemd hardening | doing | yes | 2026-12-22 | Slot reset with quarantine, run-slot, hardened unit that needs the firewall table, config drop-in; 75 new tests with stand-ins, not run on a real box |
 | S15 Heartbeat, health, status file, deprecation check | done | yes | 2026-12-22 | Heartbeat, health test, status file and daily deprecation check, wired into the daemon; 64 new tests, check passes |
-| S16 Proxmox VM provisioner | todo | — | — | — |
+| S16 Proxmox VM provisioner | doing | yes | 2026-12-22 | Proxmox provisioner: VM build, strict rp_filter gate, key streamed over SSH, installer and doctor in one session; 66 tests with mocks, not run on a real host |
 | S17 Controller metrics page and node_exporter option | blocked | no | 2026-12-22 | Metrics page and node_exporter step built and tested; waiting for the node_exporter pin and the OpenTelemetry name check (no web access) |
 | S18 `doctor` and `status` | todo | — | — | — |
 | S19 Upgrade, rollback, drain and `runner-upgrade` | todo | — | — | — |
@@ -1667,7 +1667,105 @@ Artifacts check: outside: controller/runnerbox/github.py
 - The S5 evidence in `.plan/LEDGER.md` holds one line matching an estate pattern (pattern line 4; added by commit 7715e17, already pushed). The D-7 tracked-file scan exits 1 on the plan branch because of it, and S24's full-history scan will find it; history cannot be rewritten. Decide what that scan may ignore.
 
 ### S16 Proxmox VM provisioner
-_(empty)_
+
+#### Acceptance evidence (2026-12-22, from the stage worktree)
+
+Everything ran without root and without a hypervisor: a staged host root, mock
+`qm` and `pvesh`, and stubs for the network and the VM. **Nothing ran on a real
+Proxmox host**; that is S23's. `<host>` is the staged root, addresses are
+documentation ones.
+
+- **Dry run**, every `qm` and `pvesh` command in order
+  (`test_dry_run_prints_every_command_in_order_and_changes_nothing`):
+```
+provision: would run: pvesh get /cluster/nextid --vmid 900
+provision: would run: qm create 900 --name ci-box --ostype l26 --onboot 1 --cpu host --cores 2 --memory 9216 --scsihw virtio-scsi-single --scsi0 local-zfs:0,import-from=<host>/var/cache/runnerbox/noble-server-cloudimg-amd64.img,backup=0,discard=on --scsi1 local-zfs:40,backup=0,discard=on --ide2 local-zfs:cloudinit --boot order=scsi0 --serial0 socket --vga serial0 --net0 virtio,bridge=vmbr0,tag=20 --ciuser provision --sshkeys <host>/run/runnerbox-provision/id.pub --ipconfig0 ip=198.51.100.10/24,gw=198.51.100.1 --nameserver 192.0.2.53
+provision: would run: qm disk resize 900 scsi0 32G
+provision: would run: qm start 900
+provision: done (dry run, nothing changed)
+```
+- **Tests with the mocks:**
+```
+test_slot_disk_follows_the_box_config[1-15-15] PASSED
+test_slot_disk_follows_the_box_config[3-15-45] PASSED
+test_every_disk_is_excluded_from_backups PASSED
+test_the_host_network_sysctls_and_firewall_are_never_touched PASSED
+test_the_script_names_no_network_or_firewall_file_or_command PASSED
+test_a_tagged_card_needs_strict_reverse_path_filtering[0-all] PASSED
+test_a_tagged_card_needs_strict_reverse_path_filtering[0-default] PASSED
+test_a_tagged_card_needs_strict_reverse_path_filtering[2-all] PASSED
+test_a_tagged_card_needs_strict_reverse_path_filtering[2-default] PASSED
+test_a_loose_vlan_interface_after_boot_stops_the_vm PASSED
+test_a_probe_that_gets_through_fails_the_run[exit 0-exit 1] PASSED
+test_a_probe_that_gets_through_fails_the_run[exit 4-exit 0] PASSED
+test_a_doctor_that_is_not_built_yet_is_not_a_pass PASSED
+test_key_from_stdin_never_touches_the_host PASSED
+test_key_never_shows_in_a_bash_trace PASSED
+test_key_from_a_tmpfs_is_delivered_then_shredded PASSED
+test_key_on_a_disk_is_refused_before_anything_is_built PASSED
+test_a_failing_installer_is_reported[1] PASSED (also [2] and [3])
+============================= 66 passed in 15.65s ==============================
+```
+  The bridge configuration is covered twice: the staged
+  `etc/network/interfaces`, firewall file and sysctl directory are unchanged
+  after a full run, and the script's code names no network or firewall file or
+  command. The script does not take a path for them, so the first check alone
+  would prove little.
+- **Check entry point**, exit 0, re-run after merging the plan branch (with S17) in:
+```
+== shellcheck (28 files): ok
+== ruff check: ok - All checks passed!
+== ruff format --check: ok - 51 files already formatted
+== pytest: ok - 846 passed in 89.69s (0:01:29)
+== installer dry run: ok -   preflight: 6 problem(s); a real run would stop here with exit code 3
+check: all 5 checks passed
+```
+
+#### As built
+
+- `provision.sh --config --box-config --release --key <-|tmpfs file> [--dry-run]`,
+  run as root from an unpacked release. It sources the installer's `config.sh`
+  and `common.sh`, so both configs go through one reader and the box config
+  through the installer's own checks. Exit codes: 0 to 4 as the installer's
+  meanings, 5 for a failed installer (its code is printed).
+- The App key comes on stdin or from a tmpfs file, is held in memory only and is
+  piped to its D-21 path on the VM. `GITHUB_APP_KEY_FILE` must name that path.
+- Installer and `doctor` run in **one** root SSH session, because hardening (S13)
+  takes the provisioning account's sudo and SSH away.
+- It also does what S11 asked for: slot disk as XFS (label `rbslots`) with
+  `prjquota`, IPv6 off, before the installer runs.
+- No `firewall=1` on the network card. The first step and the Goal of the stage
+  file still say "with the firewall on" and "the hypervisor firewall"; D-27, D12
+  and this stage's own third step overrule them.
+- Defaults taken: `.plan/defaults/S16.md`.
+- `provision.sh` and the two mocks are mode 644 (`chmod` was refused to this
+  session); the README runs it with `bash`, and the tests copy the mocks.
+
+#### Findings for later stages
+
+- **S13:** the provisioning account is `provision`, created by cloud-init, not
+  `ubuntu`. The drop-in is still `/etc/sudoers.d/90-cloud-init-users`. The
+  installer runs over that account's open SSH session: do not kill it, and keep
+  the port-22 accept for `TRUSTED_SSH_CIDR` when the table loads.
+- **S18:** until `doctor` is built it exits 20, and the provisioner then exits 4
+  on purpose.
+- **S21:** the install guide needs the host's own address in `TRUSTED_SSH_CIDR`
+  and in the router's trusted range.
+- **S23, not provable here:** the test hypervisor is not in the router's trusted
+  range yet (S2 allowed two workstations only), so the first SSH would fail.
+  Check live too: the host key block on the serial console, `import-from` out of
+  `/var/cache`, the one-blank-disk search, and `pvesh get /cluster/nextid
+  --vmid` refusing a taken id.
+- The image's SHA-256 comes from Ubuntu over HTTPS; the GPG signature on
+  `SHA256SUMS` is not checked (as in S2).
+- `CLAUDE_EFFORT` could not be read (`printenv` was refused), so the effort was
+  not compared with the flag.
+
+Actuals: 2026-12-22T03:24:35.403Z → 2026-12-22T03:35:14.176Z · 11 min · tokens in=26 out=58011 cache_read=2540310 cache_write=229225 · subagents=0
+Artifacts check: match
+(The check line is written by hand from `git diff --name-only`, `.plan/` aside:
+the unattended session could not enter the stage worktree, which `finish.py` and
+`artifacts_check.py` need.)
 
 ### S17 Controller metrics page and node_exporter option
 
