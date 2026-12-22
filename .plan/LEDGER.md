@@ -30,7 +30,7 @@ protocol, finish protocol).
 | S13 Box hardening step | todo | — | — | — |
 | S14 Slot units: reset, run, systemd hardening | todo | — | — | — |
 | S15 Heartbeat, health, status file, deprecation check | done | yes | 2026-12-22 | Heartbeat, health test, status file and daily deprecation check, wired into the daemon; 64 new tests, check passes |
-| S16 Proxmox VM provisioner | doing | — | — | — |
+| S16 Proxmox VM provisioner | doing | yes | 2026-12-22 | Proxmox provisioner: VM build, strict rp_filter gate, key streamed over SSH, installer and doctor in one session; 66 tests with mocks, not run on a real host |
 | S17 Controller metrics page and node_exporter option | todo | — | — | — |
 | S18 `doctor` and `status` | todo | — | — | — |
 | S19 Upgrade, rollback, drain and `runner-upgrade` | todo | — | — | — |
@@ -1661,6 +1661,12 @@ check: all 5 checks passed
   `SHA256SUMS` is not checked (as in S2).
 - `CLAUDE_EFFORT` could not be read (`printenv` was refused), so the effort was
   not compared with the flag.
+
+Actuals: 2026-12-22T03:24:35.403Z → 2026-12-22T03:35:14.176Z · 11 min · tokens in=26 out=58011 cache_read=2540310 cache_write=229225 · subagents=0
+Artifacts check: match
+(The check line is written by hand from `git diff --name-only`, `.plan/` aside:
+the unattended session could not enter the stage worktree, which `finish.py` and
+`artifacts_check.py` need.)
 
 ### S17 Controller metrics page and node_exporter option
 _(empty)_
