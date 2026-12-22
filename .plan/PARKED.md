@@ -107,6 +107,12 @@ per entry:
 - **Why parked:** the line belongs to S5.
 - **Duplicates:** Reword the estate-pattern match in S5's ledger evidence before the release scan
 
+### Remove runner trees older than the previous one
+- **From:** S19 · 2026-12-22
+- **What:** `runner-upgrade` and the installer unpack each GitHub Actions runner version into its own tree on the box, and nothing ever deletes one. Only the current tree and the previous one (the way back) are needed, so older trees use up disk with every upgrade. Delete trees older than the previous one after a successful upgrade, never the tree the box pin names or the one before it.
+- **Why parked:** the upgrade stage (S19) kept to its scope; the box works without it and disk use grows only with each runner version.
+- **Went to:**
+
 ## Proposed issue set
 
 <!-- Written by SF on its clean pass and rewritten from scratch each time; empty

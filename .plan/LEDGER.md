@@ -33,7 +33,7 @@ protocol, finish protocol).
 | S16 Proxmox VM provisioner | done | yes | 2026-12-22 | Proxmox provisioner: VM build, strict rp_filter gate, key streamed over SSH, installer and doctor in one session; 66 tests with mocks, not run on a real host |
 | S17 Controller metrics page and node_exporter option | doing | yes | 2026-12-22 | Metrics page and node_exporter 1.13.1 step; names checked against OpenTelemetry; 979 tests, not run on a real box |
 | S18 `doctor` and `status` | todo | — | — | — |
-| S19 Upgrade, rollback, drain and `runner-upgrade` | doing | yes | 2026-12-22 | Upgrade hooks: drain, slot-by-slot restart, surplus slots removed; `runner-upgrade` with automatic switch back; 32 new tests with stand-ins, not run on a real box |
+| S19 Upgrade, rollback, drain and `runner-upgrade` | done | yes | 2026-12-22 | Upgrade hooks: drain, slot-by-slot restart, surplus slots removed; `runner-upgrade` with automatic switch back; 32 new tests with stand-ins, not run on a real box |
 | S20 README, threat model, CONTRIBUTING, SECURITY | todo | — | — | — |
 | S21 Operations guide, install guide, agent runbook | todo | — | — | — |
 | S22 Release automation | todo | — | — | — |
