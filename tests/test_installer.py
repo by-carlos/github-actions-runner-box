@@ -25,7 +25,8 @@ MOCK = REPO / "tests" / "mocks" / "box-command"
 MOCKED = [
     "apparmor_parser", "apt-get", "chown", "curl", "df", "dpkg-query", "findmnt", "gpasswd",
     "gpg", "groupadd", "id", "nft", "sshd", "stat", "sudo", "sysctl", "systemctl",
-    "systemd-detect-virt", "systemd-tmpfiles", "uname", "useradd", "usermod", "xfs_quota",
+    "systemd-detect-virt", "systemd-tmpfiles", "uname", "useradd", "userdel", "usermod",
+    "xfs_quota",
 ]  # fmt: skip
 STEPS = [
     "preflight", "packages", "users", "runner", "controller", "hardening", "node_exporter", "units",
@@ -294,20 +295,22 @@ def test_second_run_changes_no_file(box):
     assert box.snapshot() == before
     assert step_lines(proc) == [
         "preflight ok",
-        "upgrade_begin skipped (not implemented)",
+        "upgrade_begin changed",
         "packages ok",
         "users ok",
         "runner ok",
         "controller ok",
         "hardening ok",
         "node_exporter ok",
-        "upgrade_finish skipped (not implemented)",
+        "upgrade_finish changed",
         "units changed",  # the units are restarted
     ]
     assert box.log == [
+        "systemctl try-restart runnerbox-controller.service",
         "systemctl restart runnerbox-controller.service runnerbox-nft.service"
         " runnerbox-probe.timer",
-        "systemctl restart runnerbox-slot@1.service runnerbox-slot@2.service",
+        "systemctl restart runnerbox-slot@1.service",
+        "systemctl restart runnerbox-slot@2.service",
     ]
 
 
@@ -527,6 +530,8 @@ def test_preflight_failure_on_an_installed_box_calls_no_hook(box):
 
 def test_stub_hooks_restart_the_slots_plainly_and_say_so(box):
     (box.release / "install/systemd/runnerbox-slot@.service").write_text("[Service]\n[Install]\n")
+    stubs = "\n".join(f"step_upgrade_{hook}() {{ return 20; }}" for hook in ("begin", "finish"))
+    (box.release / "install/lib/upgrade.sh").write_text(stubs + "\n")
     assert box.install().returncode == 0
     proc = box.install()
     assert proc.returncode == 0, proc.stderr

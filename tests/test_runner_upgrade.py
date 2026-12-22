@@ -1,0 +1,254 @@
+"""``runnerbox runner-upgrade`` on a staged box, without root (plan stage S19).
+
+The box is installed by the real installer (see ``test_installer.py``). Every
+fixture runner is a tarball whose ``bin/Runner.Listener`` is a small script, so
+its first start really runs. The stand-in ``setpriv`` runs the command as the
+caller and notes the state of the box at that moment.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import os
+import signal
+import subprocess
+import tarfile
+
+import pytest
+
+from test_installer import REPO, VERSION, Box
+
+NEW = "2.301.0"
+FLAG = "/run/runnerbox/drain"
+PIN = "/etc/runnerbox/runner.pin"
+LINK = "/opt/runnerbox/runner/current"
+
+SETPRIV = """#!/usr/bin/env bash
+root=$(cd "$(dirname "$0")/../root" && pwd)
+drain=off args=$*
+[[ ! -f $root/run/runnerbox/drain ]] || drain=on
+{
+	echo "options=${args%% -- *}"
+	echo "drain=$drain current=$(readlink "$root/opt/runnerbox/runner/current")"
+	grep VERSION "$root/etc/runnerbox/runner.pin"
+} >"$(dirname "$0")/../state/first-start"
+while [[ $1 != -- ]]; do shift; done
+shift
+exec "$@"
+"""
+GOOD = '#!/bin/sh\nmkdir _diag || exit 9\n[ "$1" = --version ] && echo {version}\n'
+
+
+def runner_tarball(box: Box, version: str, listener: str = GOOD) -> str:
+    """Put a runner in the download folder; return its SHA-256."""
+    data = io.BytesIO()
+    with tarfile.open(fileobj=data, mode="w:gz") as tar:
+        for name, body in (("run.sh", "#!/bin/sh\n"), ("bin/Runner.Listener", listener)):
+            content = body.replace("{version}", version).encode()
+            info = tarfile.TarInfo(name)
+            info.size, info.mode = len(content), 0o775
+            tar.addfile(info, io.BytesIO(content))
+    name = f"actions-runner-linux-x64-{version}.tar.gz"
+    (box.state / "downloads" / name).write_bytes(data.getvalue())
+    return hashlib.sha256(data.getvalue()).hexdigest()
+
+
+@pytest.fixture
+def box(tmp_path) -> Box:
+    box = Box(tmp_path)
+    old = runner_tarball(box, VERSION)
+    (box.release / "install/runner.pin").write_text(f"VERSION={VERSION}\nSHA256={old}\n")
+    proc = box.install()
+    assert proc.returncode == 0, proc.stderr
+    (box.state / "log").write_text("")
+    (box.bin / "setpriv").write_text(SETPRIV)
+    (box.bin / "setpriv").chmod(0o755)
+    return box
+
+
+def start(box: Box, *args: str, **env: str) -> subprocess.Popen[str]:
+    return subprocess.Popen(
+        ["python3", "-m", "runnerbox", "runner-upgrade", *args],
+        cwd=REPO / "controller",
+        env={
+            "PATH": f"{box.bin}:/usr/bin:/bin",
+            "RB_ROOT": str(box.root),
+            "MOCK_STATE": str(box.state),
+            **env,
+        },
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+
+
+def upgrade(box: Box, *args: str, **env: str) -> subprocess.CompletedProcess[str]:
+    proc = start(box, *args, **env)
+    out, err = proc.communicate(timeout=60)
+    print(out, err, sep="\n")
+    return subprocess.CompletedProcess(args, proc.returncode, out, err)
+
+
+def current(box: Box) -> str:
+    return os.readlink(box.path(LINK))
+
+
+def assert_unchanged(box: Box, pin: str) -> None:
+    assert current(box) == VERSION
+    assert box.read(PIN) == pin
+    assert not box.path(FLAG).exists()
+    left = [p.name for p in box.path("/opt/runnerbox/runner").glob(".partial.*")]
+    assert left == []
+
+
+def test_good_runner_is_switched_to_and_then_pinned(box):
+    release_pin = (box.release / "install/runner.pin").read_text()
+    sha256 = runner_tarball(box, NEW)
+    proc = upgrade(box, NEW, sha256)
+    assert proc.returncode == 0, proc.stderr
+    # At the first start: drained, switched, and the box pin still the old one.
+    assert (box.state / "first-start").read_text().splitlines() == [
+        "options=--reuid=65534 --regid=65534 --clear-groups --no-new-privs",
+        f"drain=on current={NEW}",
+        f"VERSION={VERSION}",
+    ]
+    assert proc.stdout.splitlines() == [
+        f"runner {NEW} downloaded, SHA-256 verified",
+        "drain on: no new jobs",
+        "every slot is idle",
+        f"runner {NEW} unpacked",
+        f"current runner is {NEW}",
+        f"runner {NEW} started",
+        "drain off",
+        f"runner {NEW} is installed and pinned",
+        f"runner {VERSION} is kept for a rollback",
+    ]
+    assert current(box) == NEW
+    assert box.read(PIN) == f"VERSION={NEW}\nSHA256={sha256}\n"
+    assert box.path(PIN).stat().st_mode & 0o777 == 0o644
+    assert box.path(f"/opt/runnerbox/runner/{VERSION}/run.sh").exists()
+    tree = box.path(f"/opt/runnerbox/runner/{NEW}")
+    for path in (tree, *tree.rglob("*")):
+        assert not path.stat().st_mode & 0o222, f"{path} is writable"
+    assert (box.release / "install/runner.pin").read_text() == release_pin
+    assert "systemctl try-restart runnerbox-controller.service" in box.log
+    assert not box.path(FLAG).exists()
+
+
+def test_wrong_checksum_is_refused_before_the_drain(box):
+    pin = box.read(PIN)
+    runner_tarball(box, NEW)
+    proc = upgrade(box, NEW, "0" * 64)
+    assert proc.returncode == 1
+    assert "does not match the SHA-256 given; nothing was changed" in proc.stderr
+    assert "drain on" not in proc.stdout
+    assert not box.path(f"/opt/runnerbox/runner/{NEW}").exists()
+    assert_unchanged(box, pin)
+
+
+@pytest.mark.parametrize(
+    ("listener", "cause"),
+    [
+        ("#!/bin/sh\necho 'libicu is missing' >&2\nexit 131\n", "exit 131: libicu is missing"),
+        ("#!/bin/sh\necho 1.0.0\n", "exit 0: 1.0.0"),
+        ("#!/bin/sh\n", "exit 0: no output"),
+    ],
+    ids=["crash", "another-version", "silent"],
+)
+def test_runner_that_fails_its_first_start_is_switched_back(box, listener, cause):
+    pin = box.read(PIN)
+    proc = upgrade(box, NEW, runner_tarball(box, NEW, listener))
+    assert proc.returncode == 1
+    assert proc.stderr == (
+        f"runner-upgrade: runner {NEW} failed its first start ({cause});"
+        f" back on runner {VERSION}, box pin unchanged\n"
+    )
+    assert f"current={NEW}" in (box.state / "first-start").read_text()  # it was switched
+    assert_unchanged(box, pin)
+
+
+def test_busy_slot_times_out_and_the_drain_ends(box):
+    pin = box.read(PIN)
+    config = box.path("/etc/runnerbox/box.env")
+    config.write_text(config.read_text().replace("DRAIN_WAIT_MINUTES=30", "DRAIN_WAIT_MINUTES=0"))
+    box.write("/run/runnerbox/drop/2/jit", "x")
+    proc = upgrade(box, NEW, runner_tarball(box, NEW))
+    assert proc.returncode == 1
+    assert "still busy after 0 min: slot 2" in proc.stderr
+    assert_unchanged(box, pin)
+
+
+def test_signal_during_the_wait_ends_the_drain(box):
+    pin = box.read(PIN)
+    box.write("/run/runnerbox/drop/2/jit", "x")
+    proc = start(box, NEW, runner_tarball(box, NEW))
+    for line in proc.stdout:
+        if "waiting for slot 2" in line:
+            break
+    assert box.path(FLAG).exists()
+    proc.send_signal(signal.SIGTERM)
+    _, err = proc.communicate(timeout=20)
+    assert proc.returncode == 1
+    assert err == "runner-upgrade: stopped by SIGTERM\n"
+    assert_unchanged(box, pin)
+
+
+def test_waits_for_the_job_to_end(box):
+    jit = box.write("/run/runnerbox/drop/2/jit", "x")
+    proc = start(box, NEW, runner_tarball(box, NEW))
+    for line in proc.stdout:
+        if "waiting for slot 2" in line:
+            break
+    assert current(box) == VERSION
+    jit.unlink()
+    proc.communicate(timeout=30)
+    assert proc.returncode == 0
+    assert current(box) == NEW
+
+
+def test_going_back_to_the_kept_tree(box):
+    old_sha = box.read(PIN).split("SHA256=")[1].strip()
+    assert upgrade(box, NEW, runner_tarball(box, NEW)).returncode == 0
+    proc = upgrade(box, VERSION, old_sha)
+    assert proc.returncode == 0, proc.stderr
+    assert f"runner {VERSION} is already unpacked" in proc.stdout
+    assert current(box) == VERSION
+    assert box.read(PIN) == f"VERSION={VERSION}\nSHA256={old_sha}\n"
+    assert box.path(f"/opt/runnerbox/runner/{NEW}/run.sh").exists()
+
+
+def test_an_installer_rerun_keeps_the_newer_box_pin(box):
+    assert upgrade(box, NEW, runner_tarball(box, NEW)).returncode == 0
+    pin = box.read(PIN)
+    proc = box.install()
+    assert proc.returncode == 0, proc.stderr
+    assert f"keeping runner {NEW} from the box pin" in proc.stdout
+    assert box.read(PIN) == pin
+    assert current(box) == NEW
+
+
+def test_the_installed_version_again_does_nothing(box):
+    sha256 = box.read(PIN).split("SHA256=")[1].strip()
+    proc = upgrade(box, VERSION, sha256)
+    assert proc.returncode == 0
+    assert "already installed and pinned" in proc.stdout
+    assert box.log == []
+
+
+@pytest.mark.parametrize(
+    "args",
+    [[], [NEW], ["2.301", "0" * 64], ["../2.301.0", "0" * 64], [NEW, "abc"]],
+    ids=["none", "no-checksum", "short-version", "path", "short-checksum"],
+)
+def test_usage_errors_exit_2(box, args):
+    before = box.snapshot()
+    assert upgrade(box, *args).returncode == 2
+    assert box.snapshot() == before
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root may run it")
+def test_needs_root(box):
+    proc = upgrade(box, NEW, "0" * 64, RB_ROOT="")
+    assert proc.returncode == 2
+    assert proc.stderr == "runner-upgrade: run as root\n"

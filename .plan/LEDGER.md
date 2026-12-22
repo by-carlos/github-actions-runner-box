@@ -33,7 +33,7 @@ protocol, finish protocol).
 | S16 Proxmox VM provisioner | done | yes | 2026-12-22 | Proxmox provisioner: VM build, strict rp_filter gate, key streamed over SSH, installer and doctor in one session; 66 tests with mocks, not run on a real host |
 | S17 Controller metrics page and node_exporter option | blocked | no | 2026-12-22 | Metrics page and node_exporter step built and tested; waiting for the node_exporter pin and the OpenTelemetry name check (no web access) |
 | S18 `doctor` and `status` | doing | yes | 2026-12-22 | Passive and active doctor (root, slot user, slot namespace), 6-hourly root probes, status for the admin user; 164 tests with stubbed probes, not run on a real box |
-| S19 Upgrade, rollback, drain and `runner-upgrade` | todo | — | — | — |
+| S19 Upgrade, rollback, drain and `runner-upgrade` | doing | yes | 2026-12-22 | Upgrade hooks: drain, slot-by-slot restart, surplus slots removed; `runner-upgrade` with automatic switch back; 32 new tests with stand-ins, not run on a real box |
 | S20 README, threat model, CONTRIBUTING, SECURITY | todo | — | — | — |
 | S21 Operations guide, install guide, agent runbook | todo | — | — | — |
 | S22 Release automation | todo | — | — | — |
@@ -2073,7 +2073,7 @@ check: all 5 checks passed
 
 #### As built
 
-- Decisions are in D-32, defaults in `.plan/defaults/S18.md`; design D8 says how
+- Decisions are in D-33, defaults in `.plan/defaults/S18.md`; design D8 says how
   the hypervisor is probed and that each set has a control.
 - `controller/runnerbox/probes.py` (new, outside `## Artifacts`) makes the
   attempts. It is also a stand-alone script, so doctor can run it as the slot
@@ -2111,7 +2111,109 @@ The `Artifacts check:` line was written by hand from the stage commit: this sess
 All steps and Acceptance are done, and the check on PR #28 was green. The merge did not happen: this session's permission mode refused `gh pr merge`. Left to do: squash-merge PR #28, then the after-merge bookkeeping (row `done`, no parked entries, worktree `-s18` and its branch removed). The next stage session's preflight records the row by itself once the PR is merged.
 
 ### S19 Upgrade, rollback, drain and `runner-upgrade`
-_(empty)_
+
+#### Acceptance evidence (2026-12-22, from the stage worktree)
+
+Everything ran without root, against a staged box with stand-in commands.
+
+- **Order** (`test_order_drain_wait_replace_restart_slot_by_slot_undrain`; a job
+  in slot 2 ends while the installer waits). The stand-in `systemctl` notes the
+  drain flag and which release's controller is on disk with every call:
+```
+install.sh: this box is already installed: upgrading it
+  drain on: no new jobs
+  waiting for slot 2
+  every slot is idle
+[step] upgrade_begin changed
+  installed the controller package in /opt/runnerbox/controller
+  drain off
+[step] upgrade_finish changed
+drain=on files=old systemctl try-restart runnerbox-controller.service
+drain=on files=new systemctl restart runnerbox-controller.service runnerbox-nft.service
+drain=on files=new systemctl restart runnerbox-slot@1.service
+drain=on files=new systemctl restart runnerbox-slot@2.service
+```
+- **Busy slot, and a failure midway:** the drain flag is gone after both.
+```
+  drain on: no new jobs
+  drain off
+[step] upgrade_abort changed
+   still busy after 0 min: slot 1; nothing was replaced
+[step] upgrade_begin fail (exit 1)
+--- a unit restart that fails
+  drain off
+[step] upgrade_abort changed
+[step] units fail (exit 1)
+```
+- **`tests/test_upgrade.py`**, 15 passed in 29.95s, among them:
+```
+test_signal_during_the_wait_ends_the_drain PASSED
+test_slot_that_does_not_come_back_fails_the_upgrade PASSED
+test_quarantined_slot_does_not_stop_the_upgrade PASSED
+test_rollback_keeps_both_runner_trees_usable PASSED
+test_a_retired_key_is_ignored_with_a_warning PASSED
+test_shrinking_removes_the_surplus_slots PASSED
+test_a_failed_upgrade_removes_no_slot PASSED
+test_growing_beyond_the_maximum_names_the_fix PASSED
+```
+- **`tests/test_runner_upgrade.py`**, 17 passed in 23.10s, among them:
+```
+test_good_runner_is_switched_to_and_then_pinned PASSED
+test_wrong_checksum_is_refused_before_the_drain PASSED
+test_runner_that_fails_its_first_start_is_switched_back[crash] PASSED
+test_runner_that_fails_its_first_start_is_switched_back[another-version] PASSED
+test_runner_that_fails_its_first_start_is_switched_back[silent] PASSED
+test_busy_slot_times_out_and_the_drain_ends PASSED
+test_going_back_to_the_kept_tree PASSED
+test_an_installer_rerun_keeps_the_newer_box_pin PASSED
+```
+- **Check entry point**, `tools/check.py`, exit 0:
+```
+== shellcheck (28 files): ok
+== ruff check: ok - All checks passed!
+== ruff format --check: ok - 57 files already formatted
+== pytest: ok - 979 passed in 229.45s (0:03:49)
+== installer dry run: ok -   preflight: 6 problem(s); a real run would stop here with exit code 3
+check: all 5 checks passed
+```
+  An earlier run, started as a background job, had not finished its pytest part
+  after more than 9 minutes and was stopped. The cause was not found. The signal
+  test sent SIGINT then, which background jobs ignore; it now sends SIGHUP. The
+  background run was not repeated.
+
+#### As built
+
+- Decisions are in D-32.
+- **Outside the declared artifacts, needed:** `tests/mocks/box-command` (a
+  `userdel` stand-in), `tests/test_installer.py` and `tests/test_stubs.py`,
+  which expected the upgrade hooks and `runner-upgrade` to be stubs.
+
+#### Findings for later stages
+
+- **S21:** going back to an older runner is `runner-upgrade <old version>
+  <sha256>`, not the older release's installer. For a rollback, use the config
+  the older release was installed with: its reader refuses keys it does not know.
+- **S21:** Ctrl-C ends an upgrade at once. A TERM sent only to the installer's
+  own process is acted on when the running step ends, for the drain wait up to
+  `DRAIN_WAIT_MINUTES` (bash behaviour in S11's `run_step`). After a `kill -9`
+  the drain flag stays: run the installer again, or remove
+  `/run/runnerbox/drain`.
+- **S21:** do not run `runner-upgrade` and the installer at the same time;
+  nothing locks one against the other, and the first to end ends the drain.
+- **S23, not provable here:** a real `Runner.Listener --version` as `nobody`
+  (that it prints only the version is assumed from the runner's source, not
+  tested), the real unit restarts, and `userdel` on a slot that has run jobs.
+- After shrinking, the firewall table still names the removed slots' ids until
+  the next installer run (D-30 renders it before they are removed).
+
+#### Parked
+
+- Remove runner trees older than the previous one: each version stays unpacked.
+
+Actuals: 2026-12-22T04:11:21.926Z → 2026-12-22T04:29:59.743Z · 19 min · tokens in=41 out=57713 cache_read=4685543 cache_write=255696 · subagents=0
+Artifacts check: outside: tests/mocks/box-command, tests/test_installer.py, tests/test_stubs.py
+(The second line by hand, from the commit's file list: this session could not
+enter the stage worktree, which `finish.py` and `artifacts_check.py` need.)
 
 ### S20 README, threat model, CONTRIBUTING, SECURITY
 _(empty)_
