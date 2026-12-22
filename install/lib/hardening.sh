@@ -13,16 +13,9 @@ RB_JOURNAL_MAX=1G
 
 # --- Config values this step puts into the firewall file ----------------------
 
-is_ipv4() {
-	local octet='(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])'
-	[[ $1 =~ ^$octet\.$octet\.$octet\.$octet$ ]]
-}
-
 is_ipv4_range() { # an address, with or without a prefix length
 	is_ipv4 "${1%%/*}" && [[ $1 != */* || ${1#*/} =~ ^(3[0-2]|[12]?[0-9])$ ]]
 }
-
-is_port() { [[ $1 =~ ^[1-9][0-9]{0,4}$ ]] && (($1 <= 65535)); }
 
 bad_value() { # <key> <problem>
 	warn "config error: $1: $2"

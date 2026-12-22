@@ -1,16 +1,176 @@
-"""``runnerbox status``: show slots, jobs and health at a glance (design D15).
+"""``runnerbox status``: slots, polls, quota, key and runner at a glance (design D14, D15).
 
-Stub: not implemented yet. The stage that builds this command replaces the
-whole file; keep the ``main(argv) -> int`` signature that ``cli`` calls.
+Everything comes from the controller's secret-free status file, so the admin
+user needs no privilege. The checks on that file that ``doctor`` makes too
+(the heartbeat's age, the drain flag, the controller's own silence) live here.
+
+Exit codes: 0 shown (whatever the box's health), 1 no usable status file,
+2 usage.
 """
 
 from __future__ import annotations
 
+import argparse
+import json
 import sys
+import time
+from dataclasses import dataclass
+from pathlib import Path
 
-NOT_IMPLEMENTED = 20
+from runnerbox.daemon import BoxPaths, box_name, fmt_age
+from runnerbox.health import ANCHORS, DEGRADED, DRAIN_STALE, HEARTBEAT_SILENT, section
+
+OK, INFO, SKIP, WARN, FAIL = "ok", "info", "skip", "warn", "FAIL"
+
+# A ping or a status file older than this many poll intervals is too old; the
+# floor covers a cycle that takes longer than a short interval.
+STALE_POLLS = 5
+STALE_FLOOR = 120.0
+
+
+@dataclass(frozen=True)
+class Finding:
+    level: str
+    name: str
+    text: str
+    section: str | None = None
+
+    def __str__(self) -> str:
+        see = f"; see {self.section}" if self.section else ""
+        return clean(f"{self.level:<4} {self.name}: {self.text}{see}")
+
+
+class StatusUnreadable(Exception):
+    """There is no status file this user can use."""
+
+
+def clean(text: str) -> str:
+    """One harmless line: a control character could rewrite the terminal."""
+    return "".join(c if c.isprintable() else "?" for c in text)
+
+
+def load(path: Path) -> dict:
+    try:
+        status = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise StatusUnreadable(f"{path} does not exist: the controller has not run") from None
+    except PermissionError:
+        raise StatusUnreadable(
+            f"{path} is not readable: run this as root or in the group runnerbox-admin"
+        ) from None
+    except (OSError, ValueError) as exc:
+        raise StatusUnreadable(f"{path} is unusable: {type(exc).__name__}") from None
+    if not isinstance(status, dict) or status.get("version") != 1:
+        raise StatusUnreadable(f"{path} has another format than this command reads")
+    return status
+
+
+def too_old(status: dict, at: float, now: float) -> bool:
+    """Older than a few poll intervals; a rate-limited controller waits longer."""
+    limit = max(STALE_FLOOR, STALE_POLLS * status["poll_interval_seconds"])
+    due = at + limit
+    if status["last_poll"]["github"] == "rate-limited":
+        due = max(due, (status["quota"].get("reset_at") or 0) + limit)
+    return now > due
+
+
+def controller_finding(status: dict, now: float) -> Finding:
+    age = fmt_age(now - status["written_at"])
+    if too_old(status, status["written_at"], now):
+        text = f"the controller last wrote its status {age} ago: it is stopped or hung"
+        return Finding(FAIL, "controller", text, section(HEARTBEAT_SILENT))
+    return Finding(OK, "controller", f"wrote its status {age} ago")
+
+
+def ping_finding(status: dict, now: float) -> Finding:
+    ping = status["heartbeat"]
+    silent = section(HEARTBEAT_SILENT)
+    if not ping["configured"]:
+        return Finding(WARN, "heartbeat", "no HEARTBEAT_URL: nothing notices a dead box", silent)
+    if ping["at"] is None:
+        return Finding(WARN, "heartbeat", "no ping has been sent yet", silent)
+    when = f"{fmt_age(now - ping['at'])} ago"
+    if ping["result"] != "ok":
+        text = f"the last ping, {when}, was not delivered ({ping['error']})"
+        return Finding(WARN, "heartbeat", text, silent)
+    if too_old(status, ping["at"], now):
+        return Finding(WARN, "heartbeat", f"the last ping was {when}, too long ago", silent)
+    return Finding(OK, "heartbeat", f"last ping delivered {when} ({ping['kind']})")
+
+
+def drain_finding(status: dict, now: float) -> Finding:
+    drain = status["drain"]
+    if not drain["set"]:
+        return Finding(OK, "drain flag", "not set")
+    age = fmt_age(drain["age_seconds"] + max(0, now - status["written_at"]))
+    if drain["stale"]:
+        text = f"set for {age}, longer than the drain wait cap: no job starts until it is removed"
+        return Finding(WARN, "drain flag", text, section(DRAIN_STALE))
+    return Finding(INFO, "drain flag", f"set for {age}: the box takes no new job")
+
+
+def health_findings(status: dict) -> list[Finding]:
+    """The controller's own verdict, with the sections of plan decision D-10."""
+    health = status["health"]
+    found = []
+    for level, listed in ((FAIL, health["failing"]), (WARN, health["warnings"])):
+        for item in listed:
+            reason = str(item["reason"])
+            where = section(reason) if reason in ANCHORS else None
+            found.append(Finding(level, "health", reason, where))
+    if status["last_poll"]["github"] == DEGRADED:
+        text = "GitHub was not reachable at the last poll"
+        found.append(Finding(WARN, "health", text, section(DEGRADED)))
+    return found or [Finding(OK, "health", "the controller reports no problem")]
+
+
+def day(at: float | None) -> str:
+    return "none known" if at is None else time.strftime("%Y-%m-%d", time.gmtime(at))
+
+
+def lines(status: dict, now: float, box: str) -> list[str]:
+    poll, quota, key, runner = (status[k] for k in ("last_poll", "quota", "key", "runner"))
+    out = [f"box {box}: {status['health']['state']}"]
+    for slot in status["slots"]:
+        lasting = f" for {fmt_age(slot['age_seconds'])}" if slot["age_seconds"] else ""
+        out.append(f"slot {slot['slot']}: {slot['state']}{lasting}")
+    out.append(f"queued jobs: {sum(status['queued'].values())}")
+    out.append(f"last poll: {fmt_age(now - poll['at'])} ago, GitHub {poll['github']}")
+    if quota.get("limit") is None:
+        out.append("API quota: not known yet")
+    else:
+        text = f"API quota: {quota['remaining']} of {quota['limit']} left"
+        if quota.get("reset_at"):
+            text += f", resets in {fmt_age(quota['reset_at'] - now)}"
+        out.append(text)
+    age = key["file_age_seconds"]
+    out.append(
+        f"App key: {key['fingerprint'] or 'fingerprint not available'}, "
+        + ("file age unknown" if age is None else f"file {age // 86400} days old")
+    )
+    text = f"runner: {runner['version'] or 'version unknown'}"
+    text += f", registration ends {day(runner['registration_deprecates_at'])}"
+    text += f", runtime ends {day(runner['runtime_deprecates_at'])}"
+    if runner["days_left"] is not None:
+        text += f" ({runner['days_left']:g} days left)"
+    out.append(text)
+    findings = [controller_finding(status, now), ping_finding(status, now)]
+    findings += [drain_finding(status, now), *health_findings(status)]
+    return [clean(line) for line in out] + [str(finding) for finding in findings]
 
 
 def main(argv: list[str]) -> int:
-    print("status: not implemented", file=sys.stderr)
-    return NOT_IMPLEMENTED
+    parser = argparse.ArgumentParser(prog="runnerbox status", description="the box at a glance")
+    parser.add_argument("--status-file", type=Path, default=BoxPaths().status)
+    args = parser.parse_args(argv)
+    try:
+        shown = lines(load(args.status_file), time.time(), box_name())
+    except StatusUnreadable as exc:
+        print(f"runnerbox status: {exc}", file=sys.stderr)
+        return 1
+    except (KeyError, TypeError) as exc:
+        name = type(exc).__name__
+        print(f"runnerbox status: {args.status_file} is incomplete ({name})", file=sys.stderr)
+        return 1
+    print("\n".join(shown))
+    return 0

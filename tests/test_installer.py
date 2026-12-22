@@ -60,6 +60,7 @@ VALUES = {
     "DNS_RESOLVER": "192.0.2.53",
     "ROUTER_WAN_IP": "198.51.100.1",
     "TRUSTED_SSH_CIDR": "192.0.2.0/24",
+    "PROBE_TRUSTED_TARGET": "192.0.2.20:443",
     "ADMIN_USER": "boxadmin",
     "ADMIN_SSH_KEYS_FILE": "/run/runnerbox-staged/admin-keys.pub",
     "HEARTBEAT_URL": "https://hc.example.invalid/ping/test",
@@ -106,6 +107,7 @@ class Box:
         shutil.copytree(REPO / "install", self.release / "install", ignore=ignore)
         shutil.copytree(REPO / "controller", self.release / "controller", ignore=ignore)
         self.pin("install/runner.pin", VERSION)
+        self.doctor(0)  # the real one is test_doctor.py's
 
         self.write("/etc/os-release", 'NAME="Ubuntu"\nVERSION_ID="24.04"\nID=ubuntu\n')
         self.write("/etc/passwd", "root:x:0:0:root:/root:/bin/bash\n")
@@ -303,7 +305,8 @@ def test_second_run_changes_no_file(box):
         "units changed",  # the units are restarted
     ]
     assert box.log == [
-        "systemctl restart runnerbox-controller.service runnerbox-nft.service",
+        "systemctl restart runnerbox-controller.service runnerbox-nft.service"
+        " runnerbox-probe.timer",
         "systemctl restart runnerbox-slot@1.service runnerbox-slot@2.service",
     ]
 
@@ -311,10 +314,11 @@ def test_second_run_changes_no_file(box):
 # --- Exit codes ---------------------------------------------------------------
 
 
-def test_exit_0_when_doctor_is_still_a_stub(box):
+def test_a_doctor_that_did_not_run_is_not_a_pass(box):
+    box.doctor(20)  # the command's "not implemented"
     proc = box.install()
-    assert proc.returncode == 0, proc.stderr
-    assert "doctor skipped (not implemented)" in proc.stdout
+    assert proc.returncode == 4
+    assert "not proven sound" in proc.stderr
 
 
 @pytest.mark.parametrize(
@@ -349,6 +353,10 @@ def test_exit_1_names_the_failed_step(box, fails, step):
         ("ADMIN_USER", "root"),
         ("ADMIN_USER", "rbslot1"),
         ("GITHUB_APP_KEY_FILE", "app.pem"),
+        ("PROBE_TRUSTED_TARGET", ""),
+        ("PROBE_TRUSTED_TARGET", "192.0.2.20"),
+        ("PROBE_TRUSTED_TARGET", "nas.example:443"),
+        ("PROBE_TRUSTED_TARGET", "192.0.2.20:70000"),
     ],
 )
 def test_exit_2_names_the_bad_config_key(box, key, value):

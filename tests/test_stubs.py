@@ -57,8 +57,6 @@ def test_installer_step_stub(step, function, dry_run):
 
 
 SUBCOMMAND_STUBS = {
-    "doctor": "runnerbox.cmd_doctor",
-    "status": "runnerbox.cmd_status",
     "runner-upgrade": "runnerbox.cmd_runner_upgrade",
 }
 

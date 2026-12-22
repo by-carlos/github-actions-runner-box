@@ -733,11 +733,16 @@ Each probe must fail:
   listens fails whatever the firewall does, so only a listening target
   proves the forward path is closed;
 - the hypervisor's address, reached on-link through the box's own
-  interface;
+  interface: `doctor` tries `PROBE_TRUSTED_TARGET` that way too, so on a VM
+  the target should be a port of the hypervisor itself (`doctor` cannot tell
+  whether it is);
 - a private address beyond the WAN;
 - another slot's published port;
 - the controller's files;
 - any global IPv6 route.
+
+Each set also has a control that must reach GitHub, because with a dead
+network every probe looks blocked.
 
 A failed root probe fails `doctor`, and the provisioner exits non-zero on it
 (D12). A root-run timer repeats the root probes, and a failure stops

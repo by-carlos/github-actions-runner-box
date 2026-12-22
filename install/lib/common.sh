@@ -193,6 +193,13 @@ _config_bad() {
 	RB_CONFIG_BAD=1
 }
 
+is_ipv4() {
+	local octet='(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])'
+	[[ $1 =~ ^$octet\.$octet\.$octet\.$octet$ ]]
+}
+
+is_port() { [[ $1 =~ ^[1-9][0-9]{0,4}$ ]] && (($1 <= 65535)); }
+
 # slot_runtime_max: the outer time limit of a slot, in seconds, from the
 # configured timeouts. run-slot reads the timeouts, so it also judges them: it
 # prints a config error and fails on a bad one. It is found from this file, not
@@ -229,6 +236,10 @@ config_check() {
 		value=$(config_get "$key")
 		[[ $value == /* && $value != *..* ]] || _config_bad "$key" "must be an absolute path"
 	done
+	value=$(config_get PROBE_TRUSTED_TARGET)
+	if [[ $value != *:* ]] || ! is_ipv4 "${value%:*}" || ! is_port "${value##*:}"; then
+		_config_bad PROBE_TRUSTED_TARGET "is required, as <IPv4 address>:<port>"
+	fi
 	value=$(config_get ADMIN_USER)
 	if [[ ! $value =~ ^[a-z_][a-z0-9_-]{0,30}$ ]]; then
 		_config_bad ADMIN_USER "must be a login name (lowercase letters, digits, - and _)"

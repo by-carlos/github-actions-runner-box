@@ -55,6 +55,7 @@ KNOWN_KEYS: tuple[str, ...] = (
     "DNS_RESOLVER",
     "ROUTER_WAN_IP",
     "TRUSTED_SSH_CIDR",
+    "PROBE_TRUSTED_TARGET",
     "ADMIN_USER",
     "ADMIN_SSH_KEYS_FILE",
     "HEARTBEAT_URL",
