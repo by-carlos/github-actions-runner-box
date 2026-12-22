@@ -1,16 +1,16 @@
 # Run review — plan-runner-box
 
 RUN: stopped:run-blocked
-UPDATED 2026-12-22T04:57:45Z
+UPDATED 2026-12-22T11:02:40Z
 
 ## Blockers
 
-- **Controller metrics page and node_exporter option (S17)** — in-flight: S17 was in flight when an earlier run stopped: plan-runner-box-s17 holds work no run saw end; finish or discard it (its branch and any open PR), then resume the run
-  - Where to look: `.plan/LEDGER.md` › notes of S17, and `.plan/BLOCKED.md` › S17 if present
-- **Upgrade, rollback, drain and `runner-upgrade` (S19)** — in-flight: S19 was in flight when an earlier run stopped: plan-runner-box-s19 holds work no run saw end; finish or discard it (its branch and any open PR), then resume the run
-  - Where to look: `.plan/LEDGER.md` › notes of S19, and `.plan/BLOCKED.md` › S19 if present
+- **README, threat model, CONTRIBUTING, SECURITY (S20)** — stage-dead: S20 ended with its row still `todo`; nothing was written on its behalf; its session's last words: "**The README, threat model, CONTRIBUTING and SECURITY stage (S20) is not finished, and I did no work on it.** The preflight check stopped it: an earlier attempt already has a worktree at `/home/carlos/GitHub/github-actions-runner-box-s20`, while the plan still lists the stage as `todo`. Running unattended, I can't choose between resuming and discarding that work, so I left it as it was. I didn't mark the stage blocked or commit anything. **What the earlier attempt left** (staged, never committe"
+  - Where to look: `.plan/LEDGER.md` › notes of S20, and `.plan/BLOCKED.md` › S20 if present
+- **Operations guide, install guide, agent runbook (S21)** — stage-dead: S21 ended with its row still `todo`; nothing was written on its behalf; its session's last words: "**The operations guide, install guide and agent runbook stage (S21) did not start.** Preflight stopped because an earlier attempt's work is still in its worktree, and I changed nothing. > STOP: drift: this session's stage S21 reads `todo` but already has worktree /home/carlos/GitHub/github-actions-runner-box-s21 **What's in that worktree** (branch `plan-runner-box-s21`): - It has no commits beyond the plan branch. - Five files are staged but not committed, matching the stage's list of delivera"
+  - Where to look: `.plan/LEDGER.md` › notes of S21, and `.plan/BLOCKED.md` › S21 if present
 
-Not started because they wait on a blocker: README, threat model, CONTRIBUTING, SECURITY (S20) (waits on S17, S18), Operations guide, install guide, agent runbook (S21) (waits on S17, S18), Live verification on a fresh test VM (S23) (waits on S17, S18, S20, S21, S22), Release v0.1.0 and teardown (S24) (waits on S20, S21, S23), Carry decisions out of `.plan/` (S25) (waits on S17, S18, S20, S21, S22, S23, S24), Plan review (SF) (waits on S25).
+Not started because they wait on a blocker: Live verification on a fresh test VM (S23) (waits on S20, S21, S22), Release v0.1.0 and teardown (S24) (waits on S20, S21, S23), Carry decisions out of `.plan/` (S25) (waits on S20, S21, S22, S23, S24), Plan review (SF) (waits on S25).
 
 To carry on once each blocker is cleared: a fresh `/plan-run-local` (`driver run --resume`). To close only what is done, run `/plan-staged-rollout:plan-close` (a partial close).
 
@@ -33,17 +33,16 @@ To carry on once each blocker is cleared: a fresh `/plan-run-local` (`driver run
 - **Slot units: reset, run, systemd hardening (S14)** — Slot reset with quarantine, run-slot, hardened unit that needs the firewall table, config drop-in; 75 new tests with stand-ins, not run on a real box
 - **Heartbeat, health, status file, deprecation check (S15)** — Heartbeat, health test, status file and daily deprecation check, wired into the daemon; 64 new tests, check passes
 - **Proxmox VM provisioner (S16)** — Proxmox provisioner: VM build, strict rp_filter gate, key streamed over SSH, installer and doctor in one session; 66 tests with mocks, not run on a real host
+- **Controller metrics page and node_exporter option (S17)** — Metrics page and node_exporter 1.13.1 step; names checked against OpenTelemetry; 1149 tests, not run on a real box
+- **`doctor` and `status` (S18)** — Passive and active doctor (root, slot user, slot namespace), 6-hourly root probes, status for the admin user; 164 tests with stubbed probes, not run on a real box
 - **Upgrade, rollback, drain and `runner-upgrade` (S19)** — Upgrade hooks: drain, slot-by-slot restart, surplus slots removed; `runner-upgrade` with automatic switch back; 32 new tests with stand-ins, not run on a real box
 
 ## What was not verified
 
-- **`doctor` and `status` (S18)** — not run (doing).
-- **README, threat model, CONTRIBUTING, SECURITY (S20)** — not run (waits on S17, S18).
-- **Operations guide, install guide, agent runbook (S21)** — not run (waits on S17, S18).
 - **Release automation (S22)** — not run (todo; gate human, which a driver never starts).
-- **Live verification on a fresh test VM (S23)** — not run (waits on S17, S18, S20, S21, S22; gate live, which a driver never starts).
+- **Live verification on a fresh test VM (S23)** — not run (waits on S20, S21, S22; gate live, which a driver never starts).
 - **Release v0.1.0 and teardown (S24)** — not run (waits on S20, S21, S23; gate human, which a driver never starts).
-- **Carry decisions out of `.plan/` (S25)** — not run (waits on S17, S18, S20, S21, S22, S23, S24).
+- **Carry decisions out of `.plan/` (S25)** — not run (waits on S20, S21, S22, S23, S24).
 - **Plan review (SF)** — not run (waits on S25).
 
 ## Defaults taken
