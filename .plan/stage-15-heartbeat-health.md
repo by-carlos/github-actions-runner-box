@@ -20,7 +20,7 @@ the `status` command (S18) read what this stage produces.
 
 ## Steps
 
-- [ ] Health test each cycle: authenticated to GitHub, at least one slot ready
+- [x] Health test each cycle: authenticated to GitHub, at least one slot ready
   or busy, and the oldest queued matching job younger than the alert age in
   the extra-config-keys entry (D-22). The test also evaluates `disk-low` (free
   space or inodes on the slot filesystem below the D-22 thresholds) and
@@ -29,25 +29,25 @@ the `status` command (S18) read what this stage produces.
   alert: a slot quarantined longer than the quarantine alert time in D-22
   gives the reason the D-10 table maps to `slot-quarantined` (D-26), even
   while other slots are usable.
-- [ ] Heartbeat: success ping when healthy; a fail ping with a reason from the
+- [x] Heartbeat: success ping when healthy; a fail ping with a reason from the
   fixed set in design D15 when not; GitHub outage is "degraded" and does not
   fail. Each fail ping carries a link to the matching operations section, taken
   from the reason-to-anchor table in Frozen decisions (D-10), never mapped
   here. Log every failed ping at warning level and record the last ping's
   result and time for the status file.
-- [ ] While the outside-layer flag exists (path in the box-paths entry,
+- [x] While the outside-layer flag exists (path in the box-paths entry,
   D-21; written by the root probe timer, S18), send the fail reason
   `outside-layer-open` (design D15, D-10).
-- [ ] Status file: write a secret-free status JSON atomically each cycle (slot
+- [x] Status file: write a secret-free status JSON atomically each cycle (slot
   states, last poll, quota, key fingerprint and file age, runner version and
   deprecation dates, the last heartbeat ping's result and time, and whether the
   drain flag is set with its age), readable by the admin group and by no slot.
   Its path and group come from D-21 and design D14.
-- [ ] Daily deprecation check of the runner version through the endpoint the
+- [x] Daily deprecation check of the runner version through the endpoint the
   GitHub spike confirmed: warn 14 days before the cut-off and fail 3 days
   before.
-- [ ] Wire these into the daemon's loop without changing its other behaviour.
-- [ ] Test with the fake GitHub server and a fake heartbeat receiver; no live
+- [x] Wire these into the daemon's loop without changing its other behaviour.
+- [x] Test with the fake GitHub server and a fake heartbeat receiver; no live
   calls.
 
 <!-- Checkboxes are the resume mechanism: a session that stops mid-stage marks
