@@ -8,8 +8,8 @@ and operate a runner box.
 - Layout: `install/` (the installer, slot scripts, units, firewall),
   `controller/` (the Python package `runnerbox`), `provisioners/`, `network/`,
   `docs/`, `tests/`, `tools/`.
-- Decisions and their reasons are in `docs/design.md`. Read the matching
-  decision before changing behaviour.
+- **Decisions in force live in [`DECISIONS.md`](DECISIONS.md).** Read the area covering a path before changing it, and add or edit an entry in the same pull request when a change settles something future work must respect.
+- The options weighed for the design's decisions are in `docs/design.md`.
 - One check for everything: `python3 tools/check.py` (ShellCheck, ruff, pytest,
   installer dry run). Shell is tested through pytest.
 - The controller uses the standard library plus `python3-jwt` and
