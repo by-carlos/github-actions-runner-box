@@ -404,6 +404,19 @@ mkdir -p /srv/runnerbox/slots
 echo "LABEL=rbslots /srv/runnerbox/slots xfs defaults,prjquota,nodev,nosuid 0 2" >>/etc/fstab
 mount /srv/runnerbox/slots'
 
+# Root logs in on the serial console without a password: no other way in is
+# left once the installer has run. So the right to open this VM's console on
+# the host is root on the VM.
+# shellcheck disable=SC2016 # $TERM is for systemd on the VM
+CONSOLE='set -eu
+dir=/etc/systemd/system/serial-getty@ttyS0.service.d
+mkdir -p "$dir"
+printf "%s\n" "[Service]" "ExecStart=" \
+  "ExecStart=-/sbin/agetty --autologin root --keep-baud 115200,57600,38400,9600 - \$TERM" \
+  >"$dir/runnerbox-autologin.conf"
+systemctl daemon-reload
+systemctl restart serial-getty@ttyS0.service'
+
 copy_files() {
 	local key_script
 	on_vm "unpack the release in /root/$TOP" "tar -xzf - -C /root --no-same-owner" <"$RELEASE"
@@ -510,6 +523,7 @@ create_vm
 wait_for_vm
 check_vlan_interfaces
 on_vm "turn IPv6 off and prepare the slot disk" "$PREPARE" </dev/null
+on_vm "log root in on the serial console" "$CONSOLE" </dev/null
 copy_files
 install_box
 

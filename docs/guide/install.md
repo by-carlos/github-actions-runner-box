@@ -240,9 +240,8 @@ has no sudo. **Have console access before you run it.**
 
 ## 5. Check
 
-On the box's console, as root. **Known gap:** no console password is set, so a
-VM the provisioner built has no ready way to log in as root yet; there you rely
-on the provisioner's own `doctor` run and the six-hourly root probes.
+On the box's console, as root. On a VM the provisioner built, run
+`qm terminal <VMID>` on the hypervisor: it is already logged in as root.
 
 ```sh
 runnerbox doctor

@@ -95,7 +95,10 @@ key. The key exists only on the host's tmpfs during the run. The installer's
 hardening step takes away the account's sudo and its SSH access.
 
 After that, only `ADMIN_USER` can log in over SSH, without sudo. Root work goes
-through the Proxmox console. The release stays in `/root` on the VM.
+through the Proxmox console: `qm terminal <VMID>` is already logged in as root,
+without a password (leave it with Ctrl+O). So anyone who may open this VM's
+console in Proxmox (`VM.Console`) is root on the box: grant that to nobody else.
+The release stays in `/root` on the VM.
 
 Before the script sends anything, it reads the VM's SSH host key from the
 serial console, not from the network. Another machine on the segment therefore

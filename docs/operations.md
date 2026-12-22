@@ -10,9 +10,9 @@ status` and `runnerbox doctor` point at the sections of this page.
 | admin | SSH to the box as `ADMIN_USER`, without agent forwarding | `runnerbox status`, `runnerbox doctor --passive`, `journalctl` |
 | root | the hypervisor's console (`qm terminal <VMID>` on Proxmox) | everything below marked **root** |
 
-**Known gap:** neither the installer nor the provisioner sets a console
-password, so a VM the provisioner built has no ready way to log in as root yet.
-Steps marked **root** need a root login you already have.
+On a VM the provisioner built, that console is already logged in as root: no
+password. Leave it with Ctrl+O. On a VM you built yourself, use the root login
+you set up.
 
 The admin user has no sudo, on purpose. Do not give it one: `doctor` fails if
 you do.

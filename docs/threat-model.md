@@ -79,6 +79,7 @@ overrides that, and the result is unsupported.
 | Threat | Control | Where | Residual risk |
 |---|---|---|---|
 | A job escapes to the hypervisor | The VM is the supported setup, and the installer refuses a container | [preflight.sh](../install/lib/preflight.sh) | A VM escape, rare and far harder. An LXC install forced past the check likely reaches the host and every guest |
+| Someone else with a login on the hypervisor opens the box's console | The console is logged in as root on a VM the provisioner built, so the right to open it (`VM.Console`) is root on the box | [provision.sh](../provisioners/proxmox-vm/provision.sh) | Anyone granted that right, or root on the hypervisor, can read the App key |
 | A download is tampered with | The runner and node_exporter are pinned by SHA-256, Docker's apt key by fingerprint and the CI's actions by commit | [runner.pin](../install/runner.pin), [node_exporter.sh](../install/lib/node_exporter.sh), [packages.sh](../install/lib/packages.sh), [ci.yml](../.github/workflows/ci.yml) | The provisioner takes the cloud image's checksum from Ubuntu over HTTPS and does not check its signature. apt packages are whatever the repositories ship |
 
 ## What the box does not stop

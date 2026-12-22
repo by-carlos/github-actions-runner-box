@@ -51,6 +51,7 @@ STUBS = {
     "findmnt": 'case "$5" in "$RB_ROOT"/run*) echo tmpfs ;; *) echo ext4 ;; esac',
     "wget": 'cp "$MOCK_STATE/web/$(basename "$4")" "$3"',
     "ssh-keygen": 'while [ "$1" != -f ]; do shift; done; echo private >"$2"; echo public >"$2.pub"',
+    "systemctl": 'echo "systemctl $*" >>"$MOCK_STATE/log"',
     "socat": 'cp "$MOCK_STATE/console" "${3#CREATE:}"',
     "ssh": 'echo "$*" >>"$MOCK_STATE/ssh"; for last; do :; done; exec bash -c "$last"',
 }
@@ -471,6 +472,17 @@ def test_no_host_key_on_the_console_means_no_connection(host):
     assert proc.returncode == 1
     assert "no SSH host key on its console" in proc.stderr
     assert not (host.state / "ssh").exists()
+
+
+@pytest.mark.parametrize("installer", ["exit 0", "exit 1"])
+def test_root_logs_in_on_the_serial_console_even_when_the_installer_fails(host, installer):
+    host.installer = installer
+    host.run()
+    unit = "serial-getty@ttyS0.service"
+    dropin = host.vm / f"etc/systemd/system/{unit}.d/runnerbox-autologin.conf"
+    agetty = "/sbin/agetty --autologin root --keep-baud 115200,57600,38400,9600 - $TERM"
+    assert dropin.read_text() == f"[Service]\nExecStart=\nExecStart=-{agetty}\n"
+    assert host.calls("systemctl") == ["systemctl daemon-reload", f"systemctl restart {unit}"]
 
 
 @pytest.mark.parametrize("code", [1, 2, 3])
