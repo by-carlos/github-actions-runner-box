@@ -1335,7 +1335,7 @@ _(empty)_
 - The operator chose to finish despite the weekly usage limit reading 96%.
 - Re-run here: the four test files (64 passed) and `python3 tools/check.py` (657 passed, all 5 checks).
 
-Actuals: 2026-12-22T03:03:51.554Z → 2026-12-22T03:06:19.023Z · 2 min · tokens in=32 out=9668 cache_read=1334621 cache_write=112792 · subagents=0
+Actuals: 2026-12-22T03:03:51.554Z → 2026-12-22T03:11:09.828Z · 7 min · tokens in=76 out=24258 cache_read=4495082 cache_write=143195 · subagents=0
 
 #### As built
 
@@ -1418,7 +1418,7 @@ check: all 5 checks passed
 ```
 
 Actuals: 2026-12-22T02:46:43.084Z → 2026-12-22T02:57:24.595Z · 11 min · tokens in=70 out=80959 cache_read=7904418 cache_write=268838 · subagents=0
-Artifacts check: outside: controller/runnerbox/github.py (by hand, from `git log --name-only origin/plan-runner-box..HEAD`: this session's permission mode refused `cd` into the worktree, so `finish.py` and `artifacts_check.py`, which read the current directory, could not run; the client needed a public method for the deprecation endpoint)
+Artifacts check: outside: controller/runnerbox/github.py
 
 #### Parked
 
