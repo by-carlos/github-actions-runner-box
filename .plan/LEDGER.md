@@ -37,7 +37,7 @@ protocol, finish protocol).
 | S20 README, threat model, CONTRIBUTING, SECURITY | done | yes | 2026-12-23 | README, threat model, CONTRIBUTING, SECURITY written; spikes/ removed; check passes (1149 tests) |
 | S21 Operations guide, install guide, agent runbook | done | yes | 2026-12-23 | Operations guide, install guide, AGENTS.md and changelog written; anchor test added; check passes (1158 tests) |
 | S22 Release automation | done | yes | 2026-12-23 | Deterministic tarball builder, release and runner-bump workflows, Dependabot; bump workflow tried on GitHub, release workflow not run (needs a tag) |
-| S23 Live verification on a fresh test VM | doing | — | — | — |
+| S23 Live verification on a fresh test VM | doing | yes | 2026-12-23 | Fresh VM passed root doctor before and after a reboot, private job ran, public job refused, three drills done; six defects fixed; silence alert not confirmed by the operator yet |
 | S24 Release v0.1.0 and teardown | todo | — | — | — |
 | S25 Carry decisions out of `.plan/` | todo | — | — | — |
 | SF Plan review | todo | — | — | — |
@@ -2657,6 +2657,9 @@ Every fix has a test, except the two documentation lines.
   repositories, the App and its key, and in root's home on the hypervisor the
   release, `box.env` (it holds the heartbeat URL), `provisioner.env` and the
   administrator's public key.
+
+Actuals: 2026-12-22T12:27:02.819Z → 2026-12-22T14:08:59.622Z · 102 min · tokens in=296 out=106056 cache_read=28511696 cache_write=470818 · subagents=0
+Artifacts check: outside: AGENTS.md, README.md, controller/runnerbox/cmd_status.py, docs/design.md, docs/guide/install.md, docs/operations.md, docs/threat-model.md, install/libexec/reset-slot, install/systemd/runnerbox-slot@.service, provisioners/proxmox-vm/README.md, provisioners/proxmox-vm/provision.sh, tests/test_provision_proxmox.py, tests/test_reset_slot.py, tests/test_slot_unit.py, tests/test_status.py
 
 #### Parked
 
