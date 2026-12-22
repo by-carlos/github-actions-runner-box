@@ -2413,6 +2413,19 @@ Artifacts check: match
   operator to type the password. The workstation's address differs from the one
   S2 recorded as trusted: read the router's rule before filling `box.env`.
 
+#### Progress (second session)
+
+- With the operator's yes, the test hypervisor was added to the CI segment's
+  trusted SSH sources on the router, next to the trusted client range that was
+  already there. Checked: SSH into the segment opens from the workstation and
+  from the hypervisor, and the LAN and the internet still answer.
+- The new workstation address is inside that trusted range, which explains why
+  it already had access. `box.env` trusts the same range plus the hypervisor.
+- The configs are written outside the repository; the box config passes the
+  installer's own check. The heartbeat URL is still to be filled in by the
+  operator. The router's uplink address is in the shared range the reject set
+  already covers, so `ROUTER_WAN_IP` stays empty.
+
 ### S24 Release v0.1.0 and teardown
 _(empty)_
 
