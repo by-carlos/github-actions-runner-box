@@ -1271,6 +1271,7 @@ check: all 5 checks passed
 #### Parked
 
 - Nothing refuses a box config with no `HEARTBEAT_URL` line or an empty value, though design D11 calls it required: the controller only logs an error. Decide whether the installer or the controller should refuse it.
+- The S5 evidence in `.plan/LEDGER.md` holds one line matching an estate pattern (pattern line 4; added by commit 7715e17, already pushed). The D-7 tracked-file scan exits 1 on the plan branch because of it, and S24's full-history scan will find it; history cannot be rewritten. Decide what that scan may ignore.
 
 ### S16 Proxmox VM provisioner
 _(empty)_
