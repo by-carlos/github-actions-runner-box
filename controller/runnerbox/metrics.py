@@ -60,6 +60,7 @@ MIN_QUOTA_SHARE = 0.2  # below this share of the quota left, no lookups
 # Kept here so a change in the conventions touches one place.
 WORKER_COUNT = "cicd_worker_count"
 WORKER_STATE = "cicd_worker_state"
+OWNER_LABEL = "vcs_owner_name"
 REPO_LABEL = "vcs_repository_name"
 JOB_LABEL = "cicd_pipeline_task_name"
 _WORKER_STATES = {
@@ -99,6 +100,12 @@ def parse_listen(value: str) -> tuple[str, int] | None:
 
 _REPO = re.compile(r"[A-Za-z0-9._-]{1,100}/[A-Za-z0-9._-]{1,100}")
 _NOT_IN_JOB_LABEL = re.compile(r"[^A-Za-z0-9 ._,/()-]+")
+
+
+def repo_labels(repo: str) -> dict[str, str]:
+    """OpenTelemetry keeps the owner out of the repository name."""
+    owner, _, name = repo.partition("/")
+    return {OWNER_LABEL: owner, REPO_LABEL: name}
 
 
 def repo_label(repo: str, served: Collection[str]) -> str | None:
@@ -303,7 +310,7 @@ def render(
     labels = sorted(filter(None, (repo_label(repo, served) for repo in served)))
     if queued is not None:
         page.family("runnerbox_jobs_queued", "gauge", "Queued jobs this box could run.",
-                    [("", {REPO_LABEL: repo}, queued.get(repo, 0)) for repo in labels])  # fmt: skip
+                    [("", repo_labels(repo), queued.get(repo, 0)) for repo in labels])  # fmt: skip
     series = sorted((k, s) for k, s in times.series.items() if k[0] in labels)
     for name, help_text, totals in (
         ("runnerbox_job_queue_seconds", "Time from a job's creation to its start on this box.",
@@ -314,8 +321,8 @@ def render(
         page.family(name, "summary", help_text, [
             sample
             for (repo, job), total in totals
-            for sample in (("_sum", {REPO_LABEL: repo, JOB_LABEL: job}, total.seconds),
-                           ("_count", {REPO_LABEL: repo, JOB_LABEL: job}, total.count))
+            for sample in (("_sum", {**repo_labels(repo), JOB_LABEL: job}, total.seconds),
+                           ("_count", {**repo_labels(repo), JOB_LABEL: job}, total.count))
         ])  # fmt: skip
 
     page.gauge("runnerbox_github_rate_limit", "Requests allowed per window.", rate.limit)

@@ -10,8 +10,8 @@
 # The pin: a release of https://github.com/prometheus/node_exporter and the
 # SHA-256 its sha256sums.txt gives for the linux-amd64 tarball. While it is
 # empty the step refuses to install anything.
-NODE_EXPORTER_VERSION=""
-NODE_EXPORTER_SHA256=""
+NODE_EXPORTER_VERSION="1.13.1"
+NODE_EXPORTER_SHA256="5c00c5234f1ee45900b25539a5a0ab82146a098c15c16a4ec3bc855b597a6477"
 
 NODE_EXPORTER_URL=https://github.com/prometheus/node_exporter/releases/download
 NODE_EXPORTER_USER=node_exporter
