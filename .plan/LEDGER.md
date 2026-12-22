@@ -2106,6 +2106,10 @@ Artifacts check: outside: controller/runnerbox/config.py, controller/runnerbox/p
 
 The `Artifacts check:` line was written by hand from the stage commit: this session could not run `finish.py` inside the worktree, so it did the finish steps with `git -C` and the PR adapter.
 
+#### Handoff (2026-12-22)
+
+All steps and Acceptance are done, and the check on PR #28 was green. The merge did not happen: this session's permission mode refused `gh pr merge`. Left to do: squash-merge PR #28, then the after-merge bookkeeping (row `done`, no parked entries, worktree `-s18` and its branch removed). The next stage session's preflight records the row by itself once the PR is merged.
+
 ### S19 Upgrade, rollback, drain and `runner-upgrade`
 _(empty)_
 
