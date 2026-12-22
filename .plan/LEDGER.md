@@ -39,7 +39,7 @@ protocol, finish protocol).
 | S22 Release automation | done | yes | 2026-12-23 | Deterministic tarball builder, release and runner-bump workflows, Dependabot; bump workflow tried on GitHub, release workflow not run (needs a tag) |
 | S23 Live verification on a fresh test VM | done | yes | 2026-12-23 | Fresh VM passed root doctor before and after a reboot, private job ran, public job refused, three drills done; six defects fixed; silence alert not confirmed by the operator yet |
 | S24 Release v0.1.0 and teardown | done | yes | 2026-12-23 | v0.1.0 released from the verified commit, checksum equal; test VMs, test repos, App and key deleted; owner's account name accepted in history; silence alert never confirmed |
-| S25 Carry decisions out of `.plan/` | todo | — | — | — |
+| S25 Carry decisions out of `.plan/` | doing | yes | 2026-12-23 | DECISIONS.md written from the approved map (51 entries); AGENTS.md points to it; check passes |
 | SF Plan review | todo | — | — | — |
 
 ## Notes
@@ -2807,6 +2807,9 @@ estate scan, account-name pattern left out: check: no estate patterns in tracked
 ```
 
 `SF`'s triage and the closeout steps were not changed.
+
+Actuals: 2026-12-22T21:31:28.984Z → 2026-12-22T21:41:20.084Z · 10 min · tokens in=50 out=23505 cache_read=2884862 cache_write=178165 · subagents=0
+Artifacts check: outside: AGENTS.md
 
 #### Parked
 - `DECISIONS.md` holds 51 entries, past the format's "roughly 40": consider moving the Installer area to `install/DECISIONS.md` with a `Moved:` line. Kept as one file here so it matches the approved map.
