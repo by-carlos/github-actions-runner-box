@@ -1,18 +1,11 @@
 # Run review — plan-runner-box
 
-RUN: stopped:run-blocked
-UPDATED 2026-12-22T11:02:40Z
+RUN: stopped:gated
+UPDATED 2026-12-22T12:13:30Z
 
 ## Blockers
 
-- **README, threat model, CONTRIBUTING, SECURITY (S20)** — stage-dead: S20 ended with its row still `todo`; nothing was written on its behalf; its session's last words: "**The README, threat model, CONTRIBUTING and SECURITY stage (S20) is not finished, and I did no work on it.** The preflight check stopped it: an earlier attempt already has a worktree at `/home/carlos/GitHub/github-actions-runner-box-s20`, while the plan still lists the stage as `todo`. Running unattended, I can't choose between resuming and discarding that work, so I left it as it was. I didn't mark the stage blocked or commit anything. **What the earlier attempt left** (staged, never committe"
-  - Where to look: `.plan/LEDGER.md` › notes of S20, and `.plan/BLOCKED.md` › S20 if present
-- **Operations guide, install guide, agent runbook (S21)** — stage-dead: S21 ended with its row still `todo`; nothing was written on its behalf; its session's last words: "**The operations guide, install guide and agent runbook stage (S21) did not start.** Preflight stopped because an earlier attempt's work is still in its worktree, and I changed nothing. > STOP: drift: this session's stage S21 reads `todo` but already has worktree /home/carlos/GitHub/github-actions-runner-box-s21 **What's in that worktree** (branch `plan-runner-box-s21`): - It has no commits beyond the plan branch. - Five files are staged but not committed, matching the stage's list of delivera"
-  - Where to look: `.plan/LEDGER.md` › notes of S21, and `.plan/BLOCKED.md` › S21 if present
-
-Not started because they wait on a blocker: Live verification on a fresh test VM (S23) (waits on S20, S21, S22), Release v0.1.0 and teardown (S24) (waits on S20, S21, S23), Carry decisions out of `.plan/` (S25) (waits on S20, S21, S22, S23, S24), Plan review (SF) (waits on S25).
-
-To carry on once each blocker is cleared: a fresh `/plan-run-local` (`driver run --resume`). To close only what is done, run `/plan-staged-rollout:plan-close` (a partial close).
+None.
 
 ## What was built
 
@@ -36,13 +29,15 @@ To carry on once each blocker is cleared: a fresh `/plan-run-local` (`driver run
 - **Controller metrics page and node_exporter option (S17)** — Metrics page and node_exporter 1.13.1 step; names checked against OpenTelemetry; 1149 tests, not run on a real box
 - **`doctor` and `status` (S18)** — Passive and active doctor (root, slot user, slot namespace), 6-hourly root probes, status for the admin user; 164 tests with stubbed probes, not run on a real box
 - **Upgrade, rollback, drain and `runner-upgrade` (S19)** — Upgrade hooks: drain, slot-by-slot restart, surplus slots removed; `runner-upgrade` with automatic switch back; 32 new tests with stand-ins, not run on a real box
+- **README, threat model, CONTRIBUTING, SECURITY (S20)** — README, threat model, CONTRIBUTING, SECURITY written; spikes/ removed; check passes (1149 tests)
+- **Operations guide, install guide, agent runbook (S21)** — Operations guide, install guide, AGENTS.md and changelog written; anchor test added; check passes (1158 tests)
+- **Release automation (S22)** — Deterministic tarball builder, release and runner-bump workflows, Dependabot; bump workflow tried on GitHub, release workflow not run (needs a tag)
 
 ## What was not verified
 
-- **Release automation (S22)** — not run (todo; gate human, which a driver never starts).
-- **Live verification on a fresh test VM (S23)** — not run (waits on S20, S21, S22; gate live, which a driver never starts).
-- **Release v0.1.0 and teardown (S24)** — not run (waits on S20, S21, S23; gate human, which a driver never starts).
-- **Carry decisions out of `.plan/` (S25)** — not run (waits on S20, S21, S22, S23, S24).
+- **Live verification on a fresh test VM (S23)** — not run (todo; gate live, which a driver never starts).
+- **Release v0.1.0 and teardown (S24)** — not run (waits on S23; gate human, which a driver never starts).
+- **Carry decisions out of `.plan/` (S25)** — not run (waits on S23, S24).
 - **Plan review (SF)** — not run (waits on S25).
 
 ## Defaults taken
@@ -113,6 +108,15 @@ To carry on once each blocker is cleared: a fresh `/plan-run-local` (`driver run
 - **how often the timer runs the root probes** — `doctor` and `status` (S18) took: two minutes after boot and every six hours
   - Alternatives: hourly, which finds an open router sooner and adds probe traffic
   - Where to look: install/systemd/runnerbox-probe.timer
+- **where the spike probe script went** — README, threat model, CONTRIBUTING, SECURITY (S20) took: moved to `docs/dev/probes.sh`, because the test VM guide still needs it before the box is installed
+  - Alternatives: delete it and rely on `doctor` alone
+  - Where to look: docs/dev/test-vm.md section 5
+- **how the test VM guide builds the CI segment** — README, threat model, CONTRIBUTING, SECURITY (S20) took: it follows `network/openwrt/` and adds only the test VM's DHCP reservation by hand
+  - Alternatives: keep a copy of the spike's uci batch under `docs/dev/`
+  - Where to look: docs/dev/test-vm.md section 2
+- **how to report a security problem privately** — README, threat model, CONTRIBUTING, SECURITY (S20) took: GitHub private vulnerability reporting, with a no-detail issue as the fallback
+  - Alternatives: a contact address in SECURITY.md, which the no-estate-details rule argues against
+  - Where to look: SECURITY.md
 
 ## Side-by-side decisions
 
