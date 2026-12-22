@@ -1,7 +1,7 @@
 # Run review — plan-runner-box
 
-RUN: running
-UPDATED 2026-12-22T04:57:41Z
+RUN: stopped:run-blocked
+UPDATED 2026-12-22T04:57:45Z
 
 ## Blockers
 
@@ -37,7 +37,7 @@ To carry on once each blocker is cleared: a fresh `/plan-run-local` (`driver run
 
 ## What was not verified
 
-- **`doctor` and `status` (S18)** — not run (todo).
+- **`doctor` and `status` (S18)** — not run (doing).
 - **README, threat model, CONTRIBUTING, SECURITY (S20)** — not run (waits on S17, S18).
 - **Operations guide, install guide, agent runbook (S21)** — not run (waits on S17, S18).
 - **Release automation (S22)** — not run (todo; gate human, which a driver never starts).
@@ -105,6 +105,15 @@ To carry on once each blocker is cleared: a fresh `/plan-run-local` (`driver run
 - **where node_exporter listens** — Controller metrics page and node_exporter option (S17) took: port 9100 on the METRICS_LISTEN address, or on the address of the default route when there is no metrics page; setting NODE_EXPORTER back to no removes its unit
   - Alternatives: a config key of its own (would change the config contract)
   - Where to look: `install/lib/node_exporter.sh`
+- **which address stands for the hypervisor in the on-link probe** — `doctor` and `status` (S18) took: `PROBE_TRUSTED_TARGET` is tried a second time straight over the wire; the config example asks for a port of the hypervisor itself
+  - Alternatives: a config key of its own for the hypervisor, which D-27 and design D11 do not have
+  - Where to look: install/box.env.example, controller/runnerbox/cmd_doctor.py `root_probes`
+- **a doctor that finds no free slot** — `doctor` and `status` (S18) took: it waits 180 s (`--wait`), then fails, because unproven is not sound; on a busy box the operator runs it again
+  - Alternatives: skip the slot probes with a warning
+  - Where to look: controller/runnerbox/cmd_doctor.py `held_slot`
+- **how often the timer runs the root probes** — `doctor` and `status` (S18) took: two minutes after boot and every six hours
+  - Alternatives: hourly, which finds an open router sooner and adds probe traffic
+  - Where to look: install/systemd/runnerbox-probe.timer
 
 ## Side-by-side decisions
 
