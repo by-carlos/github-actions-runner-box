@@ -40,7 +40,7 @@ protocol, finish protocol).
 | S23 Live verification on a fresh test VM | done | yes | 2026-12-23 | Fresh VM passed root doctor before and after a reboot, private job ran, public job refused, three drills done; six defects fixed; silence alert not confirmed by the operator yet |
 | S24 Release v0.1.0 and teardown | done | yes | 2026-12-23 | v0.1.0 released from the verified commit, checksum equal; test VMs, test repos, App and key deleted; owner's account name accepted in history; silence alert never confirmed |
 | S25 Carry decisions out of `.plan/` | done | yes | 2026-12-23 | DECISIONS.md written from the approved map (51 entries); AGENTS.md points to it; check passes |
-| SF Plan review | todo | — | — | — |
+| SF Plan review | doing | yes | 2026-12-23 | 32 findings (3 high), none fixed: over the limit; 39 entries parked, 23 issues proposed, README updated |
 
 ## Notes
 
@@ -2865,4 +2865,210 @@ Artifacts check: outside: AGENTS.md
 -->
 
 ### SF Plan review
-_(empty)_
+
+First pass, 2026-12-23, attended. No stage was added and no product code was changed.
+
+#### Loose ends and their outcomes
+
+**Already parked by earlier stages** (20 entries, not resolved again).
+
+**Parked by this stage** (39 entries in `.plan/PARKED.md`):
+
+- The "treat the box as compromised" instructions put the new App key on the compromised box
+- An upgrade that waited for a job can quarantine that job's slot
+- A suspended or uninstalled App is reported as a GitHub outage, with healthy pings for ever
+- A truncated or non-JSON answer from GitHub crashes the controller, and five crashes stop it for good
+- One repository's 4xx stops hand-outs for every repository
+- A reload with a damaged key reports success, then the controller crash-loops and stays down
+- With the drain flag set, stuck jobs never raise an alert
+- Bad config values are found only after the box has been changed
+- The holder of the admin key can become root during an installer run
+- The third installer re-run within ten minutes leaves the controller stopped
+- The documented upgrade fails when the admin key file is gone
+- Key rotation loses the new key: systemd deletes it from /dev/shm about ten seconds after the copy
+- A job can start a user manager outside its slot's sandbox and memory cap
+- A job can write straight to the journal, without the untrusted mark
+- A reboot clears the outside-layer flag, and jobs can run for 2 to 17 minutes before the next probe
+- A slow GitHub makes the watchdog kill the controller in the middle of a cycle
+- Restarting runnerbox-nft restarts every slot at once
+- The per-slot free-space guard measures the slot's own quota, not the disk
+- A killed doctor takes a slot out of service unseen, and the next doctor can return it without a reset
+- The reset does not see a process whose main thread has ended
+- A second signal can cut the abort short and leave the drain flag set
+- Failover misses jobs that wait inside a run already in progress
+- The printed "cancel && rerun" line re-runs before the cancel has finished
+- Failover prints workflow names raw inside lines the operator is told to run
+- doctor writes the outside-layer flag through a symbolic link, as root
+- The conditional-request cache is never emptied
+- On a busy one-slot box the metrics page gets no job durations until the queue is empty
+- DNS_RESOLVER does nothing on a box the provisioner did not build
+- The documents that ship in v0.1.0 say there is no release and that nothing ran on a real machine
+- CONTRIBUTING sends decisions to the design document and forbids the file AGENTS.md requires
+- The estate scan of commits does not see what a merge commit changes
+- Exercise upgrade, rollback, runner-upgrade and slot removal on a real box
+- Exercise the metrics page and node_exporter on a real box
+- Run the OpenWrt segment script with --apply on a real router
+- Require the CI check on main
+- Choose the licence and publish the repository
+- Confirm on the first real deployment that a silent box raises an alert
+- Stop runner-upgrade and the installer from running at the same time
+- Correct two places where the design document contradicts the code
+
+**Accepted, won't fix:**
+
+- `Artifacts check: outside` lines of S0, S2, S7, S11, S12, S13, S14, S15, S18, S19, S20, S21 and S25: routine touches (shared tests and stand-ins, one client method each, the design section a stage's own finding changed, the approved pointer line). None is work of another kind.
+- S23's `outside` line: six defects the live run found, each fixed with a test. That is what the stage was for.
+- S24 declares no artifact paths: a release and a teardown have none.
+- Ubuntu's `SHA256SUMS` is fetched over HTTPS and its GPG signature is not checked (S2, S16): the same trust as the image download.
+- The isolation spike left `Delegate=`, pasta and planted keyrings untested (S3): the live run proved the built unit without them.
+- OpenWrt 22.03 to 24.10 were not run (S4): both firewall generations were, with one result.
+- cloud-init might run again and bring back its user's key and sudo rule (S13, from memory): `AllowUsers` still keeps that account out.
+- `doctor` cannot tell a trusted target that is down, and fails when no slot is free within 180 s (S18): both are documented, and an unproven box must not pass.
+- After slots are removed, the firewall table names their ids until the next installer run (S19): it only refuses more.
+- One background pytest run that hung, and `test_node_exporter.py` failing when the temp folder's name contains "node" (S18, S19): not seen again; CI passes.
+- Metrics count only jobs seen queued, and times restart with the controller (S17): documented limits.
+- Slot sizing with real consumer jobs, and the test network's temporary trusted range (S2, D-20): the estate deployment, tracked outside this repository.
+- Left on the hypervisor: the cached Ubuntu image, and the CI segment and `rp_filter` on purpose (S24, D-27).
+- The estate-pattern match in this ledger and in history: the owner's account name, an accepted exception (D-24). While the local pattern file still lists it, the opt-in pre-push hook would refuse every push; it is a line in a local file, not work on the repository.
+- S4 and S25 left step boxes unticked: their evidence is in this ledger.
+- 12 merged or replaced stage branches are still on the remote: closeout removes the plan's branches.
+- Two misleading decision cards (finding below): `.plan/` is deleted at closeout.
+
+#### Fixes
+
+None (0 of 3).
+
+#### Risk evidence
+
+Every stage whose artifacts match a risk path has targeted evidence: S0 (both config readers on one table), S5 (seeded violations fail the check), S6 (refused repositories never reach the mint), S8 (runner checksum, jobs run), S10 (batch against the golden file, two shells), S11 (exit codes, key handling), S12 (atomic hand-off, `systemd-analyze verify`), S13 (table loaded in a real kernel namespace), S14 (reset and quarantine tests), S16 (disk, key and probe tests), S17 (step run twice), S19 (drain order, abort, switch back), S22 (same bytes twice, bump run on GitHub). S23 then ran S11 to S16 and S18's units on a real VM. S10, S17 and S19 have never run on a real machine: parked.
+
+#### Review of the whole diff (`run: to-end`)
+
+`.plan/findings.md`: 32 findings (3 high, 13 medium, 16 low), each with an `Outcome:` line. The high ones: the operations guide's key rotation gives the new key to a compromised box; a suspended App reads as a GitHub outage with healthy pings; an upgrade can quarantine the slot it waited for.
+
+`fix-round`, exit 3:
+```
+needs rework: 27 fixable findings, over the rework limit of 5; no fix was made
+```
+No fix was made, so there is no diff for `fix-check` and no fixes for `second-review` to read: neither was run.
+
+Decision cards: `run_review.py check` prints `cards: every one passes`. A cold reader read 25 cards and missed one ("the VM after a failed run"); this review found a second that is out of date. Both are one finding.
+
+#### Coverage
+
+Read at: 486f4cc
+
+- S0 — 2 loose ends found
+- S1 — 2 loose ends found
+- S2 — 4 loose ends found
+- S3 — 1 loose end found
+- S4 — 2 loose ends found
+- S5 — 2 loose ends found
+- S6 — 1 loose end found
+- S7 — 1 loose end found
+- S8 — 2 loose ends found
+- S9 — none
+- S10 — 3 loose ends found
+- S11 — 1 loose end found
+- S12 — 2 loose ends found
+- S13 — 2 loose ends found
+- S14 — 1 loose end found
+- S15 — 3 loose ends found
+- S16 — 1 loose end found
+- S17 — 2 loose ends found
+- S18 — 3 loose ends found
+- S19 — 6 loose ends found
+- S20 — 4 loose ends found
+- S21 — 1 loose end found
+- S22 — 1 loose end found
+- S23 — 3 loose ends found
+- S24 — 3 loose ends found
+- S25 — 3 loose ends found
+
+#### Kept decisions
+
+No frozen decision changed after the carry stage (S25), so its map stands. The design's D1 to D18 are in that map too, all as entries.
+
+- D-1 — drop — only mattered while the plan ran
+- D-2 — drop — only mattered while the plan ran
+- D-3 — drop — `spikes/` is already removed
+- D-4 — drop — spike is done
+- D-5 — drop — lasted until teardown
+- D-6 — entry — `DECISIONS.md`: "not bats"
+- D-7 — entry — `DECISIONS.md`: "one check entry point"
+- D-8 — entry — `DECISIONS.md`: "Step files keep one contract"
+- D-9 — entry — `DECISIONS.md`: "Two runner pins"
+- D-10 — entry — `DECISIONS.md`: "Operations anchors are fixed"
+- D-11 — entry — `DECISIONS.md`: "built deterministically" (tag detail for v0.1.0 dropped)
+- D-12 — drop — done by this stage
+- D-13 — drop — only mattered while the plan ran
+- D-14 — drop — only mattered while the plan ran
+- D-15 — drop — covered by the no-estate-details rule (D-24 entry)
+- D-16 — drop — only mattered while the plan ran
+- D-17 — drop — test setup, torn down
+- D-18 — entry — `DECISIONS.md`: "licence and making the repository public"
+- D-19 — drop — only mattered while the plan ran
+- D-20 — drop — carried once, in the design D6 and D7 entries
+- D-21 — entry — `DECISIONS.md`: "Box paths are fixed"
+- D-22 — entry — `DECISIONS.md`: "Alert and drain thresholds"
+- D-23 — entry — `DECISIONS.md`: "one top directory"
+- D-24 — entry — `DECISIONS.md`: "No estate details"
+- D-25 — drop — live verification is done
+- D-26 — drop — carried once, in the design D15 entry
+- D-27 — drop — carried once, in the design D8 entry
+- D-28 — entry — `DECISIONS.md`: "daemon.box_name"
+- D-29 — entry — `DECISIONS.md`: "subordinate ids from"; "Runtime directories come from"; "Installer inputs" (drop dir 2750 replaces design D4's 0750)
+- D-30 — entry — `DECISIONS.md`: "Box firewall:"; "only `ADMIN_USER` can open SSH"
+- D-31 — entry — `DECISIONS.md`: "Quarantine stays until root"; "Job log tails" (64 KiB cap replaces design D6's 256 KB)
+- D-32 — entry — `DECISIONS.md`: "Drain never cuts a job off"; "Runner changes:"
+- D-33 — entry — `DECISIONS.md`: "`doctor` runs root and slot probes"
+- D-34 — entry — `DECISIONS.md`: "serial console logs root in"
+
+Approved by the operator on 2026-12-23, as one list, in the carry stage (S25). No ADRs.
+
+Two entries say more than the code does ("before any change", "one by one"); both are in the findings, to be settled with the code.
+
+#### Cold reader
+
+A fresh reader (Sonnet) with only the repository, told never to open `.plan/`. It broke that once: a search over the repository root printed lines from `.plan/`; it said so, and none of its answers rests on them.
+
+| Question | First answer | Fixed |
+|---|---|---|
+| How do I test this, all or one part; root or a box? | right, from the README | — |
+| Where is the code that wipes a slot, and who runs it? | right: `install/libexec/reset-slot`, by systemd as root | — |
+| Where is health decided, and where does an alert link? | right: `health.py`, `docs/operations.md` | — |
+| Why wipe before a job and not after? | rule found, reason not written down | the reason added to that entry of `DECISIONS.md` |
+| Why poll and not webhooks? | right, from `DECISIONS.md` | — |
+| Why two runner pins, and which does `runner-upgrade` change? | right, from `DECISIONS.md` | — |
+| Why does the provisioner write no firewall file? | right, from `DECISIONS.md` | — |
+| How do I cut a release, and why is its checksum comparable? | no document gave the steps | "Cut a release" added to `README.md`, completed after a second pass |
+| What do I read before changing `install/`, and where does a decision go? | right; `CONTRIBUTING.md` says otherwise | in the findings |
+| What was proven on a real machine; what not to do with a compromised box? | right, from the README; other documents say otherwise | in the findings |
+
+Asked again after the fixes: both answered without inference, no miss left.
+
+It also listed documents that contradict each other. New ones, not in the findings: `docs/design.md` D1 says a provisioner applies the outside filtering (D12 and the code say it does not), and D15's list of fail reasons lacks the long quarantine. Parked as "Correct two places where the design document contradicts the code".
+
+#### Acceptance evidence (2026-12-23)
+
+`python3 tools/check.py`, on this branch before the last README wording edit (CI runs it again on the final commit):
+```
+== shellcheck (19 files): ok
+== ruff check: ok - All checks passed!
+== ruff format --check: ok - 63 files already formatted
+== pytest: ok - 1180 passed in 224.45s (0:03:44)
+== installer dry run: ok -   preflight: 6 problem(s); a real run would stop here with exit code 3
+check: all 5 checks passed
+```
+
+- Links, after the last edit: `pytest tests/test_docs_anchors.py` prints `9 passed`.
+- `parked.py check`: exit 0. All 59 entries are in the proposed issue set: 52 in the 23 proposed issues, 7 under "Not proposed".
+- `.plan/findings.md`: 32 `## Finding:` headings, 32 `Outcome:` lines.
+- Estate scan of tracked files: `1 match(es)`, the accepted account name (D-24).
+- No issue was filed: the repository has only issue 1, the plan's own.
+- `AGENTS.md`, line 11, has the pointer to `DECISIONS.md`.
+
+Not exercised: nothing ran on a real box or a real router in this stage, and no defect was fixed.
+
+Actuals: 2026-12-22T21:48:13.055Z → 2026-12-22T22:17:54.866Z · 30 min · tokens in=248 out=257994 cache_read=20325839 cache_write=1737952 · subagents=6
+Artifacts check: match

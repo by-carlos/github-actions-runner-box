@@ -8,11 +8,26 @@ included, can run any code on the box. The box is built so that this reaches
 nothing else: not your network, not the GitHub credential, not the next job and
 not the job running beside it.
 
-**Status: before the first release.** The automated tests run the installer,
-controller, provisioner and router script against stand-ins, not on a real
-machine or router. The isolation and runner approach was proven by hand on a
-test VM. [What has been verified](docs/threat-model.md#what-has-been-verified)
-has the detail.
+**Status: v0.1.0, the first release.** Before the release, the Proxmox
+provisioner built a fresh VM behind a router segment, and on that VM `doctor`
+passed as root before and after a reboot, a job from a private repository ran,
+and a job from a public repository got no runner. A killed runner, a forced
+quarantine and a silent controller were tried too. Upgrades, rollback,
+`runner-upgrade`, slot removal, the metrics page, node_exporter and the OpenWrt
+script have only been tested against stand-ins.
+
+**Known problems in v0.1.0**, found by a review after the release:
+
+- **If you think the box is compromised, do not follow the key rotation steps
+  in the operations guide.** They put the new App key on that same box. Delete
+  the old key on GitHub, destroy the VM, and give a newly generated key only to
+  the new box.
+- A suspended or uninstalled GitHub App shows as a GitHub outage, and the
+  heartbeat keeps reporting a healthy box that serves nothing.
+- An upgrade that waited for a running job can leave that job's slot
+  quarantined. `runnerbox status` shows it, and
+  [the operations guide](docs/operations.md#slot-quarantined) says how to clear
+  it.
 
 ```mermaid
 flowchart LR
@@ -159,12 +174,59 @@ python3 tools/check.py
 It runs ShellCheck, ruff (lint and format), pytest and an installer dry run.
 [CONTRIBUTING](CONTRIBUTING.md) lists what you need installed.
 
+The hosted CI job `check` runs the same command, then actionlint and gitleaks.
+The tests need no root and no box: they run the shell scripts through pytest
+against stand-in commands in `tests/mocks/` and a fake GitHub in `tests/fakes/`.
+To run one part: `python3 -m pytest tests/test_daemon.py`.
+
+## Where things live
+
+| Path | What it holds |
+|---|---|
+| `install/` | The installer: `install.sh`, one file per step in `lib/`, the config example and the runner pin (`runner.pin`) |
+| `install/libexec/` | `reset-slot` (wipes and verifies a slot, as root) and `run-slot` (starts Docker and the runner, as the slot user) |
+| `install/systemd/`, `install/nftables/` | The units and timers, and the box's own firewall table |
+| `controller/runnerbox/` | The controller (`daemon.py`), its GitHub client, health and heartbeat, metrics, and the `runnerbox` commands (`cmd_*.py`) |
+| `provisioners/proxmox-vm/` | Builds the VM on a Proxmox host and runs the installer in it |
+| `network/openwrt/` | The router's CI segment |
+| `tools/` | `check.py` (every check) and `dist.py` (the release tarball) |
+
+## Cut a release
+
+1. Merge a `## [<x.y.z>]` section into `CHANGELOG.md` on `main`; it becomes the
+   release notes, and the release fails without it. The commit you release is
+   that one or a later one on `main`. Run `python3 tools/check.py` on it: the
+   release workflow does not run the checks.
+2. Build the tarball from that commit, and install that file on a fresh VM with
+   the [install guide](docs/guide/install.md):
+
+   ```sh
+   python3 tools/dist.py --version <x.y.z> --ref <commit> --out <folder>
+   ```
+
+   It passes when `runnerbox doctor` as root exits 0 and a job from a private
+   repository runs. If the installer changed, also
+   [upgrade a box](docs/operations.md#upgrading-the-box) from the last release.
+3. Tag that same commit `v<x.y.z>` (`git tag v<x.y.z> <commit>`) and push the
+   tag. The release workflow builds the tarball and publishes it with its
+   SHA-256.
+4. Compare the published SHA-256 with your own file's. The same commit and
+   version always give the same bytes; another commit gives other bytes, even
+   with the same files. If they differ, the published file is not the one you
+   tried: delete the release and find out why before anyone installs it.
+
 ## Documents
 
+- [Install guide](docs/guide/install.md) and
+  [operations guide](docs/operations.md)
+- [Decisions in force](DECISIONS.md): read the area that covers a file before
+  you change it
 - [Threat model](docs/threat-model.md)
-- [Design](docs/design.md): every decision, with what was weighed against it
+- [Design](docs/design.md): the options weighed for each decision
 - [Proxmox provisioner](provisioners/proxmox-vm/README.md)
 - [OpenWrt CI segment](network/openwrt/README.md)
+- [AGENTS.md](AGENTS.md): the runbook for agents, and for people
+- [Changelog](CHANGELOG.md)
 - [Contributing](CONTRIBUTING.md)
 - [Security: how to report a problem](SECURITY.md)
 

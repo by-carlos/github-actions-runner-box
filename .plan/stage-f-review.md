@@ -41,7 +41,7 @@ and it never adds a stage — the one exception is a capped, user-approved
 
 ### Loose ends
 
-- [ ] **First pass:** read every ledger row's notes end to end; list every
+- [x] **First pass:** read every ledger row's notes end to end; list every
   loose end, gotcha, shortcut, and known gap surfaced across all stages.
   **Redo:** carry the first pass's loose-end list and outcomes forward, and
   read only the redo scope in the header — the fix stages' notes blocks and any
@@ -49,15 +49,15 @@ and it never adds a stage — the one exception is a capped, user-approved
   since its `Read at` commit (the header gives the `git diff` test; ignore
   this stage's own block in the diff). Add the new loose ends and extend the `Coverage` list for the blocks
   read.
-- [ ] Read `PLAN.md` › Requirements › Out of scope as well: a **dated
+- [x] Read `PLAN.md` › Requirements › Out of scope as well: a **dated
   follow-up** recorded there at bootstrap (a wait measured in days, which is
   never a stage) is a loose end to list here.
-- [ ] Every `Artifacts check: outside: <paths>` line in the notes is a loose
+- [x] Every `Artifacts check: outside: <paths>` line in the notes is a loose
   end too. Judge it against that stage's Goal and the Outcome: a routine
   touch (a shared helper, a fixture) is **accepted, won't fix** with its
   one-line reason; work of a different kind than the stage was for is drift,
   and is parked like any other loose end.
-- [ ] **Risk evidence.** List each stage whose `## Artifacts` backticked paths
+- [x] **Risk evidence.** List each stage whose `## Artifacts` backticked paths
   match a risk path, as `references/risk-paths.md` defines it (the plugin's
   `skills/staged-rollout/references/risk-paths.md`, plus any `Risk paths:` line
   in `PLAN.md`; the list is not restated here). For each, read its ledger
@@ -70,13 +70,13 @@ and it never adds a stage — the one exception is a capped, user-approved
   missing from the `Coverage` list or changed since it was written. A missing
   check is resolved like any loose end; it becomes a `Fix:` stage only under
   the fix rule below.
-- [ ] Run `python3 .plan/parked.py repair`: it moves back any entry that
+- [x] Run `python3 .plan/parked.py repair`: it moves back any entry that
   landed under `## Proposed issue set`, which the analysis below overwrites.
   Then read `.plan/PARKED.md` › `## Entries`: the work earlier stages parked.
   An entry, and the `#### Parked` line in a stage's notes block it came
   from, is already recorded, so it is not a loose end to resolve again; the
   analysis below reads it.
-- [ ] For each loose end, resolve it into exactly one outcome:
+- [x] For each loose end, resolve it into exactly one outcome:
   - **Parked** — work that belongs in its own ticket or in a later plan of
     the programme (the programme index, `PROGRAMME.md` at the repository root,
     names it), including a **dated follow-up** for a wait measured in days,
@@ -116,7 +116,7 @@ and it never adds a stage — the one exception is a capped, user-approved
     - *Unattended.* Unattended, this stage stops and asks: it records a block
       through the plan's *Recording a block* path instead of adding the fix —
       unless the plan runs to the end (the next step).
-- [ ] **`run: to-end` — one fix round.** Only when `PLAN.md`'s plan flags line
+- [x] **`run: to-end` — one fix round.** Only when `PLAN.md`'s plan flags line
   carries `run: to-end`; it then replaces the fix exception above, unattended
   included, and adds no stage. A plan without it skips this step and keeps the
   rule above. The scripts are the plugin's
@@ -152,18 +152,18 @@ and it never adds a stage — the one exception is a capped, user-approved
      `raised: <why>`, and commit `.plan/findings.md`. The driver's run review
      lists them under *Review findings*. A raised finding is resolved like any
      loose end (parked or accepted, won't fix).
-- [ ] Write one coverage line per stage notes block into this stage's own
+- [x] Write one coverage line per stage notes block into this stage's own
   ledger notes, under a `Coverage` heading: `<stage id> — <n loose ends found |
   none>`. A stage whose notes you did not read has no line, so the lines are
   the proof the first pass read every block. Start the list with a
   `Read at: <short commit SHA>` line, the plan branch's `HEAD` when the ledger
   was read, so a redo can tell which blocks changed since.
-- [ ] Confirm no loose end was dropped: every item from the first step maps
+- [x] Confirm no loose end was dropped: every item from the first step maps
   to exactly one of the outcomes above, and every stage with a notes block has
   a coverage line. A missing line is a failure: read that stage's notes, add
   its line, and resolve what it surfaces before moving on.
 
-- [ ] **`cold-read: decision cards`** — only when `.plan/RUN-REVIEW.md`
+- [x] **`cold-read: decision cards`** — only when `.plan/RUN-REVIEW.md`
   exists (a `run: to-end` plan). Run the plugin's
   `skills/staged-rollout/scripts/run_review.py check --plan-dir .plan`, then
   dispatch a fresh subagent given only `.plan/RUN-REVIEW.md` and this rule:
@@ -187,7 +187,7 @@ loose-end step added a fix, skip this section and the two after it, record the
 fix and stop at the finish protocol. The `run: to-end` fix round adds no fix
 stage: its pass carries on here once the second review is done.
 
-- [ ] **Find the target.** Adopt what the repository already has, per the
+- [x] **Find the target.** Adopt what the repository already has, per the
   spec's *Where it lives*: an existing ADR folder takes the ADRs, an existing
   current-decisions document takes the entries, and `DECISIONS.md` at the
   repository root is created only when neither exists. If `PLAN.md`'s
@@ -195,7 +195,7 @@ stage: its pass carries on here once the second review is done.
   the choice is ambiguous, it joins the batch below as one more question —
   unattended, it is a hard stop for this step only: record it as a loose end
   and write no decisions.
-- [ ] **Propose an outcome for every frozen decision** in `PLAN.md`, applying
+- [x] **Propose an outcome for every frozen decision** in `PLAN.md`, applying
   the spec's keep rule (kept when someone could plausibly undo it unknowingly,
   when it took a spike, review or real alternatives to settle, or when the code
   does not make it obvious): **drop**, **an entry** in the target, or **an
@@ -204,15 +204,15 @@ stage: its pass carries on here once the second review is done.
   method, not the project: leave them out. Write each proposal as one line:
   decision id, outcome, target path, and for an entry or ADR the rule as it
   will read.
-- [ ] **Get the list approved — in one batch.** Attended: put the whole list to
+- [x] **Get the list approved — in one batch.** Attended: put the whole list to
   the user in a single ask, recommended outcomes first, and apply their
   answer. Unattended: apply your own proposals; the list goes into the
   plan→main PR body at closeout, and merging that PR is the approval.
-- [ ] **Write the approved outcomes**, to the spec's shapes: entries under the
+- [x] **Write the approved outcomes**, to the spec's shapes: entries under the
   area whose `Paths:` cover them (adding an area when none does), ADRs in the
   target folder's own format and numbering. Edit or delete an existing entry
   a decision replaces — never mark it superseded.
-- [ ] **Record the list in this stage's ledger notes** under a heading that
+- [x] **Record the list in this stage's ledger notes** under a heading that
   reads exactly `#### Kept decisions`, one line per frozen decision:
   `<id> — <drop | entry | ADR> — <target path, or the reason it was dropped>`,
   then one line saying how it was approved (`approved by <who> on <date>`, or
@@ -225,7 +225,7 @@ Clean pass only, beside the decision triage: a pass that adds a fix skips
 it, so a `Fix:` redo does not run it twice. It proposes; it files nothing.
 Skip it when the plan has no `.plan/PARKED.md`.
 
-- [ ] **Dispatch one subagent** on this stage's own `model` and `effort` from
+- [x] **Dispatch one subagent** on this stage's own `model` and `effort` from
   the stage index, never a heavier one for a long list. Its brief is
   `.plan/parked-analysis.md` (the plugin's
   `skills/staged-rollout/references/templates/parked-analysis.md` when the
@@ -235,7 +235,7 @@ Skip it when the plan has no `.plan/PARKED.md`.
   links, a parent carries its design in full, and a plan-sized cluster is a
   tracking issue for a later plan with its draft `/plan-stages` outcome
   line.
-- [ ] **Commit `.plan/PARKED.md`** on this stage's branch, parents' designs
+- [x] **Commit `.plan/PARKED.md`** on this stage's branch, parents' designs
   and all, in one commit. Its `### For the closeout Lessons` lines are read
   by `/plan-close` as Lessons evidence.
 
@@ -243,16 +243,16 @@ Skip it when the plan has no `.plan/PARKED.md`.
 
 Clean pass only, as above.
 
-- [ ] **Update the README** — the repository's, or the module's own doc when
+- [x] **Update the README** — the repository's, or the module's own doc when
   the plan changed one module — so it describes what the plan built: how to
   use it, how to test it, where its parts live. Only what a reader needs once
   `.plan/` is gone; no stage history.
-- [ ] **Add the pointer line** to the repository's agent instructions file
+- [x] **Add the pointer line** to the repository's agent instructions file
   (`CLAUDE.md`, `AGENTS.md` or the equivalent), worded as in the spec's *The
   pointer line* and naming the adopted document when that is the target. Skip
   it when the file already carries one, or when the triage kept nothing and
   no decisions document exists.
-- [ ] **Run the cold-reader check.** Dispatch a fresh subagent with only the
+- [x] **Run the cold-reader check.** Dispatch a fresh subagent with only the
   repository, told never to open `.plan/`, and ask it at least: *how do I
   test this*, *where is \<a part the plan built\>*, and *why \<a decision the
   triage kept\>*. Name real parts and decisions from this plan. Every
