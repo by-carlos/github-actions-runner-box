@@ -33,7 +33,7 @@ protocol, finish protocol).
 | S16 Proxmox VM provisioner | done | yes | 2026-12-22 | Proxmox provisioner: VM build, strict rp_filter gate, key streamed over SSH, installer and doctor in one session; 66 tests with mocks, not run on a real host |
 | S17 Controller metrics page and node_exporter option | blocked | no | 2026-12-22 | Metrics page and node_exporter step built and tested; waiting for the node_exporter pin and the OpenTelemetry name check (no web access) |
 | S18 `doctor` and `status` | doing | yes | 2026-12-22 | Passive and active doctor (root, slot user, slot namespace), 6-hourly root probes, status for the admin user; 164 tests with stubbed probes, not run on a real box |
-| S19 Upgrade, rollback, drain and `runner-upgrade` | doing | yes | 2026-12-22 | Upgrade hooks: drain, slot-by-slot restart, surplus slots removed; `runner-upgrade` with automatic switch back; 32 new tests with stand-ins, not run on a real box |
+| S19 Upgrade, rollback, drain and `runner-upgrade` | done | yes | 2026-12-22 | Upgrade hooks: drain, slot-by-slot restart, surplus slots removed; `runner-upgrade` with automatic switch back; 32 new tests with stand-ins, not run on a real box |
 | S20 README, threat model, CONTRIBUTING, SECURITY | todo | — | — | — |
 | S21 Operations guide, install guide, agent runbook | todo | — | — | — |
 | S22 Release automation | todo | — | — | — |
@@ -2061,15 +2061,19 @@ ok   drain flag: not set
 ok   health: the controller reports no problem
 doctor: FAILED - 1 failed, 0 warning(s)
 ```
-- **Check entry point**, exit 0:
+- **Every check of `tools/check.py`, on the result of merging S19 in**
+  (2026-12-22). Run part by part in parallel, one pytest process per file; the
+  entry point itself is what CI runs on PR #28:
 ```
-== shellcheck (28 files): ok
-== ruff check: ok - All checks passed!
-== ruff format --check: ok - 58 files already formatted
-== pytest: ok - 1119 passed in 170.02s (0:02:50)
-== installer dry run: ok -   preflight: 6 problem(s); a real run would stop here with exit code 3
-check: all 5 checks passed
+shellcheck (28 files): ok
+ruff check: ok - All checks passed!
+ruff format --check: ok - 60 files already formatted
+installer dry run: ok
+pytest: 1149 passed in 26 files (test_doctor.py 147, test_status.py 17)
 ```
+  `test_node_exporter.py` first failed 2 of its 11 tests there, because the
+  temp folder's name held "node", which the test searches for in the command
+  log; with another folder name all 11 passed.
 
 #### As built
 
@@ -2106,9 +2110,13 @@ Artifacts check: outside: controller/runnerbox/config.py, controller/runnerbox/p
 
 The `Artifacts check:` line was written by hand from the stage commit: this session could not run `finish.py` inside the worktree, so it did the finish steps with `git -C` and the PR adapter.
 
-#### Handoff (2026-12-22)
+#### Re-sync with S19 (2026-12-22, a second session)
 
-All steps and Acceptance are done, and the check on PR #28 was green. The merge did not happen: this session's permission mode refused `gh pr merge`. Left to do: squash-merge PR #28, then the after-merge bookkeeping (row `done`, no parked entries, worktree `-s18` and its branch removed). The next stage session's preflight records the row by itself once the PR is merged.
+The first session could not merge PR #28 (its permission mode refused it), and
+S19 landed meanwhile. This session merged the plan branch in: S18's decision is
+now D-33, since S19 took D-32; the upgrade and installer tests expect
+`runnerbox-probe.timer` in the unit restart; and `tests/test_stubs.py` checks
+that every subcommand is built, as no stub is left.
 
 ### S19 Upgrade, rollback, drain and `runner-upgrade`
 
