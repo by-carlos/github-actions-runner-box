@@ -2732,7 +2732,7 @@ Artifacts check: undeclared
 
 ### S25 Carry decisions out of `.plan/`
 
-Decision map (waiting for the operator's yes). No ADRs: `docs/design.md` stays and keeps the alternatives. D-numbers with a dash are the plan's frozen decisions; "Design D" rows are `docs/design.md`.
+Decision map (approved by the operator, 2026-12-23, with the `AGENTS.md` pointer line). No ADRs: `docs/design.md` stays and keeps the alternatives. D-numbers with a dash are the plan's frozen decisions; "Design D" rows are `docs/design.md`.
 
 | Decision | Outcome | Target | Entry title, or why dropped |
 |---|---|---|---|
@@ -2741,53 +2741,75 @@ Decision map (waiting for the operator's yes). No ADRs: `docs/design.md` stays a
 | D-3 spike scripts location | drop | — | `spikes/` is already removed |
 | D-4 GitHub spike scope | drop | — | spike is done |
 | D-5 the test App | drop | — | lasted until teardown |
-| D-6 shell testing | entry | DECISIONS.md | Workflows: "Shell is tested through pytest" |
-| D-7 one check entry point | entry | DECISIONS.md | Workflows: "One check entry point" |
-| D-8 step contract | entry | DECISIONS.md | Installer: "Step files keep one contract" |
-| D-9 runner pin file | entry | DECISIONS.md | Installer: "Two runner pins" |
-| D-10 anchor slugs and reason map | entry | DECISIONS.md | Docs: "Operations anchors are fixed" |
-| D-11 deterministic tarball | entry | DECISIONS.md | Workflows: "Release tarballs are deterministic" (tag detail for v0.1.0 dropped) |
+| D-6 shell testing | entry | DECISIONS.md | "not bats" |
+| D-7 one check entry point | entry | DECISIONS.md | "one check entry point" |
+| D-8 step contract | entry | DECISIONS.md | "Step files keep one contract" |
+| D-9 runner pin file | entry | DECISIONS.md | "Two runner pins" |
+| D-10 anchor slugs and reason map | entry | DECISIONS.md | "Operations anchors are fixed" |
+| D-11 deterministic tarball | entry | DECISIONS.md | "built deterministically" (tag detail for v0.1.0 dropped) |
 | D-12 this stage writes DECISIONS.md | drop | — | done by this stage |
 | D-13 review lenses | drop | — | only mattered while the plan ran |
 | D-14 one plan, no starting state | drop | — | only mattered while the plan ran |
 | D-15 runbook wording | drop | — | covered by the no-estate-details rule (D-24 entry) |
 | D-16 closeout flags | drop | — | only mattered while the plan ran |
 | D-17 live test repos | drop | — | test setup, torn down |
-| D-18 publishing and licence are out | entry | DECISIONS.md | Docs: "Publishing and the licence wait for the owner" |
+| D-18 publishing and licence are out | entry | DECISIONS.md | "licence and making the repository public" |
 | D-19 run mode | drop | — | only mattered while the plan ran |
 | D-20 slot sizing and mirror defaults | drop | — | carried once, in the design D6 and D7 entries |
-| D-21 box paths | entry | DECISIONS.md | Installer: "Box paths are fixed" |
-| D-22 extra config keys | entry | DECISIONS.md | Controller: "Alert and drain thresholds" |
-| D-23 tarball layout | entry | DECISIONS.md | Workflows: "One top directory in the tarball" |
-| D-24 estate scan (with the account-name exception) | entry | DECISIONS.md | Workflows: "No estate details" |
+| D-21 box paths | entry | DECISIONS.md | "Box paths are fixed" |
+| D-22 extra config keys | entry | DECISIONS.md | "Alert and drain thresholds" |
+| D-23 tarball layout | entry | DECISIONS.md | "one top directory" |
+| D-24 estate scan (with the account-name exception) | entry | DECISIONS.md | "No estate details" |
 | D-25 failure drills | drop | — | live verification is done |
 | D-26 quarantine alert | drop | — | carried once, in the design D15 entry |
 | D-27 network layers | drop | — | carried once, in the design D8 entry |
-| D-28 durations and box name | entry | DECISIONS.md | Controller: "Durations and runner names" |
-| D-29 ids, runtime dirs, installer inputs | entry | DECISIONS.md | Installer: "Subordinate ids", "Runtime directory modes", "Installer inputs" (drop dir 2750 replaces design D4's 0750) |
-| D-30 firewall file, metrics ports, lockdown | entry | DECISIONS.md | Installer: "Box firewall", "Only the admin logs in over SSH" |
-| D-31 slot unit settings, quarantine, log marks | entry | DECISIONS.md | Controller: "Slot quarantine", "Job output in the journal" (64 KiB cap replaces design D6's 256 KB) |
-| D-32 drain, removal, runner changes | entry | DECISIONS.md | Installer: "Drain never cuts a job off", "Runner upgrade and rollback" |
-| D-33 doctor, probes, status file group | entry | DECISIONS.md | Controller: "Doctor and its probes" |
-| D-34 root login on a provisioned VM | entry | DECISIONS.md | Provisioners: "Root login on the serial console" |
-| Design D1 layout and platform seam | entry | DECISIONS.md | Installer: "Core plus platform add-ons" (its bats mention is replaced by D-6) |
-| Design D2 isolation model | entry | DECISIONS.md | Controller: "Unprivileged controller, one user per slot"; Provisioners: "A VM is the supported guest" |
-| Design D3 GitHub credential | entry | DECISIONS.md | Controller: "GitHub App with two permissions" |
-| Design D4 controller | entry | DECISIONS.md | Controller: "Poll, no webhooks", "Private, non-fork repos only", "Reset before every use" |
-| Design D5 runner form | entry | DECISIONS.md | Installer: "Official runner tarball" |
-| Design D6 clean slate and caching | entry | DECISIONS.md | Controller: "Nothing survives a job"; Installer: "Slot disk is capped" |
-| Design D7 sizing | entry | DECISIONS.md | Controller: "Default slot size" |
-| Design D8 network hardening | entry | DECISIONS.md | Network: "Box rules plus one outside layer", "IPv6 off", "Root probes are the gate" |
-| Design D9 box OS | entry | DECISIONS.md | Installer: "Ubuntu 24.04 for v1" |
-| Design D10 installer | entry | DECISIONS.md | Installer: "Bash installer with fixed exit codes" |
-| Design D11 configuration | entry | DECISIONS.md | Installer: "Config is KEY=VALUE" |
-| Design D12 Proxmox provisioner | entry | DECISIONS.md | Provisioners: "qm and pvesh", "No firewall or bridge changes" |
-| Design D13 OpenWrt segment | entry | DECISIONS.md | Network: "One UCI script for fw3 and fw4" |
-| Design D14 access | entry | DECISIONS.md | Network: "SSH only, no sudo, no tunnel" |
-| Design D15 operations (as amended by D-26) | entry | DECISIONS.md | Controller: "Heartbeat and alerts", "Metrics are pull only" |
-| Design D16 consumer side | entry | DECISIONS.md | Docs: "Consumers switch by a repository variable" |
-| Design D17 releases | entry | DECISIONS.md | Workflows: "Semver releases, consumers pin a tag" |
-| Design D18 public-repo basics | entry | DECISIONS.md | Docs: "Docs set and one agent file"; Workflows: "CI on hosted runners" (bats replaced by D-6) |
+| D-28 durations and box name | entry | DECISIONS.md | "daemon.box_name" |
+| D-29 ids, runtime dirs, installer inputs | entry | DECISIONS.md | "subordinate ids from"; "Runtime directories come from"; "Installer inputs" (drop dir 2750 replaces design D4's 0750) |
+| D-30 firewall file, metrics ports, lockdown | entry | DECISIONS.md | "Box firewall:"; "only `ADMIN_USER` can open SSH" |
+| D-31 slot unit settings, quarantine, log marks | entry | DECISIONS.md | "Quarantine stays until root"; "Job log tails" (64 KiB cap replaces design D6's 256 KB) |
+| D-32 drain, removal, runner changes | entry | DECISIONS.md | "Drain never cuts a job off"; "Runner changes:" |
+| D-33 doctor, probes, status file group | entry | DECISIONS.md | "`doctor` runs root and slot probes" |
+| D-34 root login on a provisioned VM | entry | DECISIONS.md | "serial console logs root in" |
+| Design D1 layout and platform seam | entry | DECISIONS.md | "Core plus platform add-ons" |
+| Design D2 isolation model | entry | DECISIONS.md | "each slot is its own user"; "A VM is the supported way" |
+| Design D3 GitHub credential | entry | DECISIONS.md | "GitHub App with Administration" |
+| Design D4 controller | entry | DECISIONS.md | "Poll the GitHub API"; "private and not a fork"; "reset as root before every use" |
+| Design D5 runner form | entry | DECISIONS.md | "official tarball" |
+| Design D6 clean slate and caching | entry | DECISIONS.md | "Nothing survives a job"; "XFS filesystem" |
+| Design D7 sizing | entry | DECISIONS.md | "Default slot is" |
+| Design D8 network hardening | entry | DECISIONS.md | "plus one outside layer"; "IPv6 is off"; "Root probes are the gate" |
+| Design D9 box OS | entry | DECISIONS.md | "Ubuntu 24.04 LTS" |
+| Design D10 installer | entry | DECISIONS.md | "Bash installer" |
+| Design D11 configuration | entry | DECISIONS.md | "Config files are `KEY=VALUE`" |
+| Design D12 Proxmox provisioner | entry | DECISIONS.md | "`qm` and `pvesh`"; "writes no firewall file" |
+| Design D13 OpenWrt segment | entry | DECISIONS.md | "One UCI script" |
+| Design D14 access | entry | DECISIONS.md | "key-only SSH" |
+| Design D15 operations (as amended by D-26) | entry | DECISIONS.md | "Healthy, failing and silent"; "Metrics are pull only" |
+| Design D16 consumer side | entry | DECISIONS.md | "variable `CI_RUNNER`" |
+| Design D17 releases | entry | DECISIONS.md | "Releases are semver tags" |
+| Design D18 public-repo basics | entry | DECISIONS.md | "One agent file"; "CI runs on GitHub-hosted runners" |
+
+Acceptance (2026-12-23):
+
+```
+format line first: True
+areas with Paths: 6 of 6
+entry rows whose phrases grep in DECISIONS.md: 36
+map rows: 52
+== shellcheck (19 files): ok
+== ruff check: ok - All checks passed!
+== ruff format --check: ok - 63 files already formatted
+== pytest: ok - 1180 passed in 219.72s (0:03:39)
+== installer dry run: ok
+check: all 5 checks passed
+estate scan, all patterns: 1 match, .plan/LEDGER.md:674, from an earlier commit: the owner's account name (D-24 exception)
+estate scan, account-name pattern left out: check: no estate patterns in tracked files (5 patterns)
+```
+
+`SF`'s triage and the closeout steps were not changed.
+
+#### Parked
+- `DECISIONS.md` holds 51 entries, past the format's "roughly 40": consider moving the Installer area to `install/DECISIONS.md` with a `Moved:` line. Kept as one file here so it matches the approved map.
 
 <!-- One ### S<N> block per stage. Templates for the states you'll hit:
 
