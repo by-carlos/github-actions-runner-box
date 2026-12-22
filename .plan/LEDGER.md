@@ -1517,12 +1517,13 @@ run-slot: slot 1: job build___test of example-owner/example-api started
 <3>run-slot: slot 1: job build___test of example-owner/example-api reached the limit of 3 s: stopping it
 [untrusted job=build___test repo=example-owner/example-api log=runner.log] 2026-12-22 02:04:29Z: Running job: build & test
 ```
-- **Check entry point**, exit 0:
+- **Check entry point**, exit 0, after merging the plan branch in (only S17's
+  block record had landed):
 ```
 == shellcheck (27 files): ok
 == ruff check: ok - All checks passed!
 == ruff format --check: ok - 49 files already formatted
-== pytest: ok - 786 passed in 96.42s (0:01:36)
+== pytest: ok - 786 passed in 98.29s (0:01:38)
 == installer dry run: ok -   preflight: 6 problem(s); a real run would stop here with exit code 3
 check: all 5 checks passed
 ```
@@ -1559,7 +1560,8 @@ check: all 5 checks passed
 - `tools/check.py --estate-patterns` over the tracked files reports 4 matches
   that were on the plan branch before this stage: `.plan/LEDGER.md` line 674 (S5's
   notes) and `.plan/RUN-REVIEW.md` lines 9, 11 and 29. None is in this
-  stage's files. S24's scan will hit them.
+  stage's files. S24's scan will hit them. The commit scan's only hit on this
+  branch is the author identity (S1's parked question).
 
 Actuals: 2026-12-22T03:23:33.501Z → 2026-12-22T03:40:03.595Z · 17 min · tokens in=30 out=82476 cache_read=3699194 cache_write=301334 · subagents=0
 Artifacts check: outside: docs/design.md, install/lib/common.sh, install/lib/packages.sh, install/lib/units.sh, tests/test_installer.py, tests/test_stubs.py
