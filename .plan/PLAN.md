@@ -367,6 +367,25 @@ same commit; feedback on the brief is applied here, never to the brief.
     name> repo=<owner/name> log=<file>]`; at most 64 KiB of each of four files.
   - **Idle renewal:** a slot that gets no `jit` file for 24 h exits and is
     reset.
+- **D-32 — Drain, slot removal and runner changes** *(Decided by S19,
+  2026-12-22)*.
+  - **Drain:** the installer and `runner-upgrade` set the drain flag, then run
+    `systemctl try-restart` on the controller, so a poll that began before the
+    flag has ended before they look for `jit` files. Neither cuts a job off:
+    when `DRAIN_WAIT_MINUTES` runs out, they fail and nothing is replaced. The
+    flag is removed on every way out, one an operator had set before included.
+  - **Slots after an upgrade:** they restart one by one, and the first that
+    does not come back fails the upgrade, except a quarantined one, which is
+    only reported. Slots above `SLOTS` are removed after that, so a failed
+    upgrade removes none.
+  - **`runner-upgrade`** checks the download before the drain. The "first
+    start" of a runner is `bin/Runner.Listener --version` on a throwaway copy,
+    as `nobody`: it proves the program runs on the box, not that it registers.
+    Slots are not restarted, since each job looks up the `current` link.
+  - **Going back to an older runner** is `runner-upgrade <old version>
+    <sha256>`; an older release's installer keeps a newer box pin (D-9). An
+    older release's config reader refuses keys added after it, so a rollback
+    uses a config without them.
 - **Git strategy:** branch-per-stage (fixed — the only supported model).
   `.plan/` is **tracked** on the plan branch and the plan branch has an
   **upstream** — both are load-bearing, not housekeeping (preflight step 0.0).

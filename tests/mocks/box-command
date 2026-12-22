@@ -136,6 +136,12 @@ useradd)
 	[[ $create == 0 ]] || mkdir -p "$RB_ROOT$home"
 	;;
 groupadd) echo "${*: -1}:x:$(next_id 999 -1):" >>"$etc/group" ;;
+userdel) # with the user's own group, as Ubuntu's login.defs has it
+	for file in passwd group; do
+		awk -F: -v user="$1" '$1 != user' "$etc/$file" >"$state/$file"
+		cat "$state/$file" >"$etc/$file"
+	done
+	;;
 usermod)
 	[[ $1 != --append ]] || add_member "$3" "$4"
 	;;
