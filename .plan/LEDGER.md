@@ -34,7 +34,7 @@ protocol, finish protocol).
 | S17 Controller metrics page and node_exporter option | done | yes | 2026-12-22 | Metrics page and node_exporter 1.13.1 step; names checked against OpenTelemetry; 1149 tests, not run on a real box |
 | S18 `doctor` and `status` | done | yes | 2026-12-22 | Passive and active doctor (root, slot user, slot namespace), 6-hourly root probes, status for the admin user; 164 tests with stubbed probes, not run on a real box |
 | S19 Upgrade, rollback, drain and `runner-upgrade` | done | yes | 2026-12-22 | Upgrade hooks: drain, slot-by-slot restart, surplus slots removed; `runner-upgrade` with automatic switch back; 32 new tests with stand-ins, not run on a real box |
-| S20 README, threat model, CONTRIBUTING, SECURITY | doing | yes | 2026-12-23 | README, threat model, CONTRIBUTING, SECURITY written; spikes/ removed; check passes (1149 tests) |
+| S20 README, threat model, CONTRIBUTING, SECURITY | done | yes | 2026-12-23 | README, threat model, CONTRIBUTING, SECURITY written; spikes/ removed; check passes (1149 tests) |
 | S21 Operations guide, install guide, agent runbook | todo | — | — | — |
 | S22 Release automation | todo | — | — | — |
 | S23 Live verification on a fresh test VM | todo | — | — | — |

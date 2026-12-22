@@ -113,6 +113,22 @@ per entry:
 - **Why parked:** the upgrade stage (S19) kept to its scope; the box works without it and disk use grows only with each runner version.
 - **Went to:**
 
+### Cap or move each slot's temporary directories
+- **From:** S20 · 2026-12-23
+- **What:** The slot unit (`install/systemd/runnerbox-slot@.service`) uses `PrivateTmp=yes`, so a job's `/tmp` and `/var/tmp` are on the root filesystem with no quota. A job can fill the root filesystem, which stops the controller's records and the journal from being written. Read from the unit file, not tried on a box. Put them on the slot's quota filesystem or a size-capped tmpfs, then update the disk row in `docs/threat-model.md`. Trying it on the live test VM (S23) would confirm it.
+- **Why parked:** a documentation stage changes no unit files.
+
+### Give a provisioner-built VM a way to run the root doctor
+- **From:** S20 · 2026-12-23
+- **What:** Neither `install/install.sh` nor `provisioners/proxmox-vm/provision.sh` sets a console password, and the admin user has no sudo, so on a VM the provisioner built there is no ready way to log in as root and run `runnerbox doctor` with its break-out probes (the timer still runs them) or `runner-upgrade`. Decide the supported way, implement or document it, and update the note in `README.md`.
+- **Why parked:** a documentation stage changes no provisioner behaviour.
+
+### Turn on private vulnerability reporting when the repository is published
+- **From:** S20 · 2026-12-23
+- **What:** `SECURITY.md` tells reporters to use GitHub's private vulnerability reporting (Security tab). It is a repository setting and has to be on when the repository is made public, together with the licence decision.
+- **Why parked:** publishing is out of this plan's scope.
+- **Dated:** 2027-01-22 · check: `gh api repos/<owner>/<repo>/private-vulnerability-reporting` · pass: `enabled` is true once the repository is public · on failure: enable it in the repository's security settings
+
 ## Proposed issue set
 
 <!-- Written by SF on its clean pass and rewritten from scratch each time; empty
