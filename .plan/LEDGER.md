@@ -1194,8 +1194,12 @@ check: all 5 checks passed
 
 #### Parked
 
-- Check whether a host on the CI segment can register its DHCP hostname in the router's DNS.
-- Reword the estate-pattern match in S5's ledger evidence before the release scan.
+- Check whether a host on the CI segment can register its DHCP hostname in the router's DNS. Design D8 layer 1 says handing out a public resolver prevents it, but the resolver a client uses and the name it sends in its DHCP request are separate: dnsmasq normally adds its DHCP clients' names to its own DNS, so a rooted box might give itself a name that LAN clients resolve. Not tested. On a router with the segment, request a lease from the box with a made-up hostname and look it up from a LAN host. If it resolves, make dnsmasq ignore names from the CI pool (`dhcp-ignore-names` with a tag; find how OpenWrt sets it), add that to `network/openwrt/ci-segment.sh` and correct D8; if not, record that in D8. Parked because it needs a live router, which S10 may not touch.
+- Reword the estate-pattern match in S5's ledger evidence before the release scan: `.plan/LEDGER.md` line 674, pattern line 4, already on the plan branch, so the full-history scan in S24 will flag it. Parked because the line is S5's. Suspected duplicate of "Reword the estate-pattern match in the plan's run review before the release scan".
+
+#### Handoff (2026-12-22)
+
+All steps and Acceptance are done, and the check on PR #19 was green. The merge did not happen: this session's permission mode refused `gh pr merge`. Left to do: squash-merge PR #19, then the after-merge bookkeeping (row `done`, the two parked entries above into `PARKED.md`, worktree `-s10` and its branch removed).
 
 Actuals: 2026-12-22T02:44:39.391Z → 2026-12-22T02:50:22.691Z · 6 min · tokens in=19 out=39231 cache_read=1504229 cache_write=164909 · subagents=0
 Artifacts check: match (by hand: this session's permission mode refused `EnterWorktree`, so `finish.py` and `artifacts_check.py`, which read the current directory, could not run; the stage commit touches exactly the six `## Artifacts` paths besides `.plan/`)
