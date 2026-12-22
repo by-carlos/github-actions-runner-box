@@ -209,7 +209,7 @@ them is theirs.
    it owns (D4). *Verified in a Proxmox VM (Ubuntu 24.04, Docker 29) by
    spike §7-S1, 2026-12-22: rootless Docker per slot, the per-slot network
    namespace, `/proc` hiding, the memory and disk caps and the reset all
-   held (`spikes/isolation/`). Ubuntu 24.04 restricts unprivileged user
+   held. Ubuntu 24.04 restricts unprivileged user
    namespaces through AppArmor, so the installer adds a profile granting
    `userns` to `/usr/bin/rootlesskit`. Option 9 is not needed.*
 2. **Controller as root (hardened systemd unit), slots as above** — fallback
@@ -332,8 +332,9 @@ given, all of type `read-only`: GitHub adds **no** label itself, not even
 `self-hosted`, and no OS or architecture label at registration (*verified by
 spike S2, 2026-12-20*). So the controller always passes `self-hosted` plus
 `RUNNER_LABELS` explicitly, and matches a job's `runs-on` against exactly that
-set. Whether the runner adds OS and architecture labels once it connects is
-checked in spike S3; until then `RUNNER_LABELS` carries them if jobs need them.
+set. The runner adds no OS or architecture label when it connects either
+(*verified* by spike §7-S3, 2026-12-22), so `RUNNER_LABELS` carries them if
+jobs need them.
 
 **Registration call.** `POST /repos/{o}/{r}/actions/runners/generate-jitconfig`
 with `runner_group_id: 1` — a repo on a personal account uses the default
@@ -482,8 +483,7 @@ crashes only.
    jobs. Container jobs reach the slot's rootless daemon through
    `DOCKER_HOST`. *Verified on the test VM by spike §7-S3, 2026-12-22, with
    runner 2.339.1: a plain job, a `container:` job, a `services:` job,
-   `setup-python` and `docker build` all pass (`spikes/runner/`). Option 2 is
-   not needed.*
+   `setup-python` and `docker build` all pass. Option 2 is not needed.*
 2. **Official image `ghcr.io/actions/actions-runner` pinned by digest, run on
    the slot's rootless daemon** — fallback if S3 fails: Dependabot can bump the
    digest, but the image must be loaded into a freshly wiped daemon every job,
@@ -882,8 +882,8 @@ it is a documented, separately confirmed step with a rollback. So is the
    by §7-S5, 2026-12-22: applied unchanged to OpenWrt 21.02.7 and 25.12.7,
    every command exited 0, and the loaded rulesets match rule for rule in
    what they accept and reject; only the rule text differs, as fw4 uses sets
-   and one `inet` table. The rulesets were compared, no packets were sent;
-   `spikes/openwrt/RESULTS.md`). Both matter: the first deployment's router
+   and one `inet` table. The rulesets were compared, no packets were
+   sent). Both matter: the first deployment's router
    runs fw3; current OpenWrt ships fw4.
 2. **Documentation only** — rejected: an agent must be able to carry it out.
 3. **fw4 only** — rejected: would not serve the first deployment's fw3 router.
