@@ -96,6 +96,17 @@ per entry:
 - **Why parked:** the line belongs to S5, not S10.
 - **Duplicates:** Reword the estate-pattern match in the plan's run review before the release scan
 
+### Refuse a box config with no heartbeat URL
+- **From:** S15 · 2026-12-22
+- **What:** Nothing refuses a box config with no `HEARTBEAT_URL` line or an empty value, though design D11 calls it required: the controller only logs an error and runs with no heartbeat. Decide whether the installer or the controller should refuse it.
+- **Why parked:** changes config validation outside the heartbeat stage's scope.
+
+### Decide what the history scan may ignore for the estate match in S5's ledger evidence
+- **From:** S15 · 2026-12-22
+- **What:** One line of the S5 evidence in `.plan/LEDGER.md` matches line 4 of the local estate-pattern file (commit 7715e17, already pushed). The tracked-file scan exits 1 on `plan-runner-box` because of it, and the full-history scan before release (S24) will find it; history cannot be rewritten. Decide what that scan may ignore.
+- **Why parked:** the line belongs to S5.
+- **Duplicates:** Reword the estate-pattern match in S5's ledger evidence before the release scan
+
 ## Proposed issue set
 
 <!-- Written by SF on its clean pass and rewritten from scratch each time; empty

@@ -29,7 +29,7 @@ protocol, finish protocol).
 | S12 Controller daemon | done | yes | 2026-12-22 | Daemon loop, slot state from files, atomic JIT hand-off, drain/disk/watchdog, controller unit; 62 tests |
 | S13 Box hardening step | todo | — | — | — |
 | S14 Slot units: reset, run, systemd hardening | todo | — | — | — |
-| S15 Heartbeat, health, status file, deprecation check | doing | yes | 2026-12-22 | Heartbeat, health test, status file and daily deprecation check, wired into the daemon; 64 new tests, check passes |
+| S15 Heartbeat, health, status file, deprecation check | done | yes | 2026-12-22 | Heartbeat, health test, status file and daily deprecation check, wired into the daemon; 64 new tests, check passes |
 | S16 Proxmox VM provisioner | todo | — | — | — |
 | S17 Controller metrics page and node_exporter option | todo | — | — | — |
 | S18 `doctor` and `status` | todo | — | — | — |
