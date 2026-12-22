@@ -78,6 +78,13 @@ per entry:
 - **What:** `python3 tools/check.py --estate-patterns .git/info/estate-patterns` matches `.plan/RUN-REVIEW.md` line 17 (pattern line 4 of the local pattern file), committed in e5ca902 on `plan-runner-box`. `.plan/` is deleted at closeout, but the commit stays in history, so the full-history scan before release (`--commits -- --all`, S24) will flag it. Reword that line now, or plan the history finding into S24.
 - **Why parked:** outside S5's files (`ci.yml`, `.gitleaks.toml`); the plan-review file belongs to the run review, not this stage.
 
+### Record in design D4 that GitHub removes an unused JIT registration after about a day
+- **From:** S8 · 2026-12-22
+- **What:** The unused JIT registration kept by the GitHub spike (minted 2026-12-20T20:44Z) was still listed at 2026-12-22T01:46Z and gone at 02:06Z, about 29 hours after minting; `spike.py runner` printed `GET runner 404`. Nothing in this plan deleted it. Design D4, "Offline registrations", should say that GitHub removes them after about a day, so the controller's deletion after the idle timeout is what keeps the list clean in the short term and GitHub's is the safety net. D4 can also say that the runner adds no OS or architecture label when it connects.
+- **Why parked:** the runner spike may only change D5, D6 and D7 of the design. One observation, not a documented limit.
+- **Duplicates:** Find out whether GitHub removes an unused JIT runner registration on its own
+- **Went to:**
+
 ## Proposed issue set
 
 <!-- Written by SF on its clean pass and rewritten from scratch each time; empty
