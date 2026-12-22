@@ -193,6 +193,14 @@ _config_bad() {
 	RB_CONFIG_BAD=1
 }
 
+# slot_runtime_max: the outer time limit of a slot, in seconds, from the
+# configured timeouts. run-slot reads the timeouts, so it also judges them: it
+# prints a config error and fails on a bad one.
+slot_runtime_max() {
+	IDLE_TIMEOUT=$(config_get IDLE_TIMEOUT) JOB_TIMEOUT_HOURS=$(config_get JOB_TIMEOUT_HOURS) \
+		bash "$HERE/libexec/run-slot" --print-runtime-max
+}
+
 # config_check: the values the installer itself relies on. Prints every
 # problem and returns 2 when there is one.
 config_check() {
@@ -208,6 +216,10 @@ config_check() {
 	if [[ $RB_CONFIG_BAD == 0 ]] && (($(config_get SLOTS) > $(config_get SLOTS_MAX))); then
 		_config_bad SLOTS "is above SLOTS_MAX; size the box for more slots first (provisioner)"
 	fi
+	# systemd ignores a cap it cannot read, so it is checked here.
+	[[ $(config_get SLOT_MEMORY_MAX) =~ ^([1-9][0-9]*[KMGT])?$ ]] ||
+		_config_bad SLOT_MEMORY_MAX "must be a size with a unit, such as 2G or 1536M"
+	slot_runtime_max >/dev/null || RB_CONFIG_BAD=1
 	for key in SLOT_DISK_SHARED NODE_EXPORTER; do
 		value=$(config_get "$key")
 		[[ $value =~ ^(yes|no)?$ ]] || _config_bad "$key" "must be yes or no"

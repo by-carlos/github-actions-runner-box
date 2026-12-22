@@ -2,7 +2,7 @@
 
 Installer steps follow the step contract (install/lib/preflight.sh): with
 DRY_RUN=1 and without, a stub returns 20 and prints "skipped: not
-implemented". Slot scripts and CLI subcommands exit 20, "not implemented".
+implemented". CLI subcommands exit 20, "not implemented".
 """
 
 from __future__ import annotations
@@ -53,15 +53,6 @@ def test_installer_step_stub(step, function, dry_run):
     )  # fmt: skip
     assert proc.returncode == 20
     assert proc.stdout == "skipped: not implemented\n"
-
-
-@pytest.mark.parametrize("script", ["reset-slot", "run-slot"])
-def test_slot_script_stub(script):
-    path = REPO / "install" / "libexec" / script
-    assert path.stat().st_mode & 0o111, f"{script} is not executable"
-    proc = subprocess.run([str(path), "1"], capture_output=True, text=True, check=False)
-    assert proc.returncode == 20
-    assert proc.stderr == f"{script}: not implemented\n"
 
 
 SUBCOMMAND_STUBS = {

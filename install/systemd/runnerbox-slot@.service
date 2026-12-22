@@ -1,0 +1,59 @@
+# One job slot: reset, then one job, then again (design D4, "Slot units and
+# files"). The installer adds a drop-in, runnerbox-slot@.service.d/box.conf,
+# with the box's memory cap and timeouts (plan D-30); the values here are the
+# defaults behind it.
+[Unit]
+Description=Runner box slot %i
+# No firewall table, no slot: Requires= and the first ExecStartPre=.
+Requires=runnerbox-nft.service
+After=runnerbox-nft.service network-online.target
+Wants=network-online.target
+# Restart for ever: a slot must not end in the start-limit "failed" state.
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+User=rbslot%i
+Group=rbslot%i
+# "+": as root, outside the sandbox below.
+ExecStartPre=+/opt/runnerbox/libexec/reset-slot --check-table %i
+ExecStartPre=+/opt/runnerbox/libexec/reset-slot %i
+ExecStart=/opt/runnerbox/libexec/run-slot %i
+# No WorkingDirectory=: it applies to the reset too, which recreates the home.
+
+# After every job as after a failure. systemd counts both as restarts, so the
+# longest delay is also what a busy slot waits between two jobs: keep it short.
+Restart=always
+RestartSec=1s
+RestartSteps=4
+RestartMaxDelaySec=20s
+# The reset searches every writable mount.
+TimeoutStartSec=5min
+# run-slot stops the runner and copies its logs; then everything left is killed.
+KillMode=mixed
+TimeoutStopSec=60s
+# Outer backstop only: `run-slot --print-runtime-max` with the default timeouts.
+RuntimeMaxSec=111960
+
+# Mandatory: the slot's Docker daemon sets no limit of its own.
+MemoryMax=2G
+# A container over the cap is killed, not the whole slot.
+OOMPolicy=continue
+Delegate=yes
+
+# What keeps the slots apart (verified by the isolation spike).
+ProtectProc=invisible
+PrivateTmp=yes
+PrivateIPC=yes
+RemoveIPC=yes
+TemporaryFileSystem=/dev/shm /run/lock
+ProtectSystem=strict
+ReadWritePaths=/srv/runnerbox/slots/%i /run/runnerbox/xdg/%i
+UMask=0077
+# Left out because each breaks rootless Docker: ProcSubset=pid,
+# NoNewPrivileges=, DynamicUser=, PrivateDevices=. So does any option that
+# implies NoNewPrivileges= for a unit with User= (SystemCallFilter=,
+# RestrictNamespaces=, ProtectKernelTunables= and the like).
+
+[Install]
+WantedBy=multi-user.target
