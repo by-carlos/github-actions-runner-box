@@ -1,7 +1,7 @@
 # Run review — plan-runner-box
 
 RUN: running
-UPDATED 2026-12-22T03:48:27Z
+UPDATED 2026-12-22T03:57:25Z
 
 ## Blockers
 
@@ -33,7 +33,7 @@ To carry on once each blocker is cleared: a fresh `/plan-run-local` (`driver run
 
 - **Box hardening step (S13)** — not run (todo).
 - **Slot units: reset, run, systemd hardening (S14)** — not run (todo).
-- **Proxmox VM provisioner (S16)** — not run (todo).
+- **Proxmox VM provisioner (S16)** — not run (doing).
 - **`doctor` and `status` (S18)** — not run (waits on S13, S14).
 - **Upgrade, rollback, drain and `runner-upgrade` (S19)** — not run (waits on S14).
 - **README, threat model, CONTRIBUTING, SECURITY (S20)** — not run (waits on S13, S14, S16, S17, S18, S19).
@@ -79,6 +79,18 @@ To carry on once each blocker is cleared: a fresh `/plan-run-local` (`driver run
 - **a box config with no HEARTBEAT_URL** — Heartbeat, health, status file, deprecation check (S15) took: the controller serves jobs, logs an error at start and reports `heartbeat.configured: false`
   - Alternatives: refuse to start with exit 2, as for a missing App key
   - Where to look: controller/runnerbox/daemon.py `run`
+- **the network card has no `firewall=1`** — Proxmox VM provisioner (S16) took: the card carries only the bridge and the tag, as D-27, design D12 and the test VM have it; the stage file's older wording ("with the firewall on") predates D-27
+  - Alternatives: `firewall=1`, which does nothing while the datacenter firewall is off and adds a firewall bridge
+  - Where to look: provisioners/proxmox-vm/provision.sh `create_vm`
+- **how the provisioner knows it is talking to the new VM** — Proxmox VM provisioner (S16) took: the VM's SSH host key is read from its serial console, where cloud-init prints it, and SSH accepts only that key; no key on the console stops the run. Not yet tried on a real host
+  - Alternatives: accept the first key seen on the network, which another machine on the segment could fake to receive the App key
+  - Where to look: provisioners/proxmox-vm/provision.sh `watch_console`, `host_key`
+- **the host must be inside TRUSTED_SSH_CIDR** — Proxmox VM provisioner (S16) took: preflight refuses (exit 3) when the host's own address is outside the range, because the box's firewall would cut the install off half-way
+  - Alternatives: run the installer detached on the VM and lose its output and the doctor result
+  - Where to look: provisioners/proxmox-vm/provision.sh `preflight`
+- **the VM after a failed run** — Proxmox VM provisioner (S16) took: it is left as it is, with the commands to remove it printed; only a loose VLAN interface stops it
+  - Alternatives: destroy it, which loses the evidence
+  - Where to look: provisioners/proxmox-vm/provision.sh `on_exit`
 - **how queue time and job duration are learned** — Controller metrics page and node_exporter option (S17) took: a job seen queued is looked up when it leaves the queue and again after its slot was reset; at most 5 lookups per cycle, none below 20% of the API quota
   - Alternatives: list completed workflow runs every cycle (more requests, also counts jobs never seen queued)
   - Where to look: `JobTimes` in `controller/runnerbox/metrics.py`, `job_run` in `controller/runnerbox/github.py`

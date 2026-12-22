@@ -23,9 +23,9 @@ import pytest
 REPO = Path(__file__).resolve().parents[1]
 MOCK = REPO / "tests" / "mocks" / "box-command"
 MOCKED = [
-    "apt-get", "chown", "curl", "df", "dpkg-query", "findmnt", "gpasswd", "gpg", "groupadd",
-    "id", "nft", "stat", "systemctl", "systemd-detect-virt", "systemd-tmpfiles", "uname",
-    "useradd", "usermod", "xfs_quota",
+    "apparmor_parser", "apt-get", "chown", "curl", "df", "dpkg-query", "findmnt", "gpasswd",
+    "gpg", "groupadd", "id", "nft", "sshd", "stat", "sudo", "sysctl", "systemctl",
+    "systemd-detect-virt", "systemd-tmpfiles", "uname", "useradd", "usermod", "xfs_quota",
 ]  # fmt: skip
 STEPS = [
     "preflight", "packages", "users", "runner", "controller", "hardening", "node_exporter", "units",
@@ -235,7 +235,7 @@ def test_dry_run_prints_every_step_and_changes_nothing(box):
         "users planned",
         "runner planned",
         "controller planned",
-        "hardening skipped (not implemented)",
+        "hardening planned",
         "node_exporter ok",
         "units planned",
     ]
@@ -270,7 +270,7 @@ def test_fresh_install_exits_0(box):
         "users changed",
         "runner changed",
         "controller changed",
-        "hardening skipped (not implemented)",
+        "hardening changed",
         "node_exporter ok",
         "units changed",
     ]
@@ -297,13 +297,13 @@ def test_second_run_changes_no_file(box):
         "users ok",
         "runner ok",
         "controller ok",
-        "hardening skipped (not implemented)",
+        "hardening ok",
         "node_exporter ok",
         "upgrade_finish skipped (not implemented)",
         "units changed",  # the units are restarted
     ]
     assert box.log == [
-        "systemctl restart runnerbox-controller.service",
+        "systemctl restart runnerbox-controller.service runnerbox-nft.service",
         "systemctl restart runnerbox-slot@1.service runnerbox-slot@2.service",
     ]
 
@@ -540,6 +540,7 @@ def test_units_follow_from_their_files(box):
     enabled = (box.state / "enabled").read_text().split()
     assert enabled == [
         "runnerbox-controller.service",
+        "runnerbox-nft.service",
         "runnerbox-probe.timer",
         "runnerbox-slot@1.service",
         "runnerbox-slot@2.service",

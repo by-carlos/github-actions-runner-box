@@ -22,30 +22,30 @@ proves it.
 
 ## Steps
 
-- [ ] Write the nftables rule template: slot traffic to the reject set
+- [x] Write the nftables rule template: slot traffic to the reject set
   (including the router's public address when configured) refused; slot
   traffic to the box's own addresses and loopback refused except the DNS
   stub; input policy admitting only SSH and, when enabled, the metrics ports
   from the trusted range.
   The slot-uid reject rules sit before any `ct state established,related`
   accept, so a slot cannot use an accepted flow to answer the trusted side.
-- [ ] Render the template from the box config (slot uids, trusted range,
+- [x] Render the template from the box config (slot uids, trusted range,
   router address, metrics listen) and load it atomically, with the table and
   family names of D-21.
-- [ ] Load the table at boot: write the unit `runnerbox-nft.service` named in
+- [x] Load the table at boot: write the unit `runnerbox-nft.service` named in
   D-21 (under `install/systemd/`, which the installer's units step installs),
   enabled and ordered before the slot units, so a reboot never leaves slots
   running without the table.
-- [ ] IPv6 off in the guest by sysctl, applied and persisted.
-- [ ] `/proc` hiding in the form the isolation spike chose (box-wide
+- [x] IPv6 off in the guest by sysctl, applied and persisted.
+- [x] `/proc` hiding in the form the isolation spike chose (box-wide
   `hidepid` with an exception group, or per unit).
-- [ ] Journald: persistent storage with a size cap.
-- [ ] SSH: `AllowUsers` the admin user only, key-only, with the admin user
+- [x] Journald: persistent storage with a size cap.
+- [x] SSH: `AllowUsers` the admin user only, key-only, with the admin user
   getting no sudo. Remove cloud-init's passwordless-sudo drop-in
   (`/etc/sudoers.d/90-cloud-init-users`) and every authorized key other than
   the keys file's, so the provisioning account has no root path after the
   install.
-- [ ] Test the rendering and the step's idempotence without root; validate
+- [x] Test the rendering and the step's idempotence without root; validate
   the ruleset syntax with `nft -c` where available.
 
 <!-- Checkboxes are the resume mechanism: a session that stops mid-stage marks
