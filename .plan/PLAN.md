@@ -256,6 +256,10 @@ same commit; feedback on the brief is applied here, never to the brief.
   tools/hooks`. S24 adds a full-history scan: `git log -p --all` piped through
   the estate-pattern search finds nothing. The Done check covers tracked files
   and the full history.
+  **Amended by S24, 2026-12-23 (operator's answer):** the repository owner's
+  account name is an accepted exception to both scans. It is in the
+  repository's own address and in every commit's author line, and history is
+  not rewritten. The scans pass when they find nothing for the other patterns.
 - **D-25 — Failure drills in live verification** *(Needs you — answered
   2026-12-20)*. S23 runs three drills on the test VM, each checked against its
   `docs/operations.md` anchor (names in D-10): `kill -9` of a running job's

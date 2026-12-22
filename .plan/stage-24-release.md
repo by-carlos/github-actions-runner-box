@@ -20,13 +20,13 @@ infrastructure. This completes the plan's Outcome.
 
 ## Steps
 
-- [ ] Confirm the commit the verified tarball came from (ledger notes of S23)
+- [x] Confirm the commit the verified tarball came from (ledger notes of S23)
   is on the plan branch and is the commit to tag; no commit lands between
   verification and the tag.
-- [ ] With the operator's yes, tag the commit with the release version and
+- [x] With the operator's yes, tag the commit with the release version and
   push the tag; let the release workflow build and attach the asset and
   checksum.
-- [ ] Download the released asset and compare its checksum with the verified
+- [x] Download the released asset and compare its checksum with the verified
   tarball's.
 - [ ] With the operator's yes for each item, tear down: the test VMs and the
   spike VM on the test hypervisor, the test repositories, and the test App

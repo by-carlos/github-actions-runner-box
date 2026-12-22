@@ -38,7 +38,7 @@ protocol, finish protocol).
 | S21 Operations guide, install guide, agent runbook | done | yes | 2026-12-23 | Operations guide, install guide, AGENTS.md and changelog written; anchor test added; check passes (1158 tests) |
 | S22 Release automation | done | yes | 2026-12-23 | Deterministic tarball builder, release and runner-bump workflows, Dependabot; bump workflow tried on GitHub, release workflow not run (needs a tag) |
 | S23 Live verification on a fresh test VM | done | yes | 2026-12-23 | Fresh VM passed root doctor before and after a reboot, private job ran, public job refused, three drills done; six defects fixed; silence alert not confirmed by the operator yet |
-| S24 Release v0.1.0 and teardown | todo | — | — | — |
+| S24 Release v0.1.0 and teardown | doing | — | — | — |
 | S25 Carry decisions out of `.plan/` | todo | — | — | — |
 | SF Plan review | todo | — | — | — |
 
@@ -2667,7 +2667,50 @@ Artifacts check: outside: AGENTS.md, README.md, controller/runnerbox/cmd_status.
   Correcting it changes the tarball, so it waits for the next release.
 
 ### S24 Release v0.1.0 and teardown
-_(empty)_
+
+#### Acceptance evidence: the release (2026-12-23)
+
+The operator approved the tag. The tarball was rebuilt from the verified commit
+before it, with the same checksum; the release workflow then passed.
+```
+tag commit       d622595dc7d2b242a4ef7c18f370e71562c73212
+recorded by S23  d622595dc7d2b242a4ef7c18f370e71562c73212
+$ git merge-base --is-ancestor d622595 origin/plan-runner-box; echo $?
+0
+```
+```
+v0.1.0  draft=false  prerelease=false  published 2026-12-22T20:53:38Z
+runnerbox-0.1.0.tar.gz         259289 bytes
+runnerbox-0.1.0.tar.gz.sha256  89 bytes
+```
+```
+released asset  14ef6c259ae76edd8d1cd28d4914c9b3264cf42288558571da72063b79e182bf
+verified (S23)  14ef6c259ae76edd8d1cd28d4914c9b3264cf42288558571da72063b79e182bf
+```
+The tagged tree's `CHANGELOG.md` has the `## [0.1.0]` section.
+
+Scans, with the account-name exception the operator accepted (D-24, amended):
+the other five patterns, in a copy of the local pattern file without line 4.
+```
+$ git log -p --all | grep -ciFf <five patterns>
+0
+check: no estate patterns in tracked files (5 patterns)
+check: no estate patterns in commits --all (5 patterns)
+```
+With all six patterns, only line 4 matches: every commit's author line, pull
+request links in `.plan/`, one CI line in this ledger and one merge message.
+
+#### Notes
+
+- The alert for S23's silence drill is still not confirmed: the operator could
+  not tell it apart from other alerts.
+
+#### Parked
+
+- The commit scan in `tools/check.py` reports `commit ?` and folds all commits
+  into one match per pattern: `str.splitlines()` splits on the `\x1e` commit
+  mark, so the commit id is never read. It still exits 1 on a match. Fixing it
+  changes the tarball, so it waits for the next release.
 
 ### S25 Carry decisions out of `.plan/`
 _(empty)_
