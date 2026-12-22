@@ -1335,7 +1335,7 @@ _(empty)_
 - The operator chose to finish despite the weekly usage limit reading 96%.
 - Re-run here: the four test files (64 passed) and `python3 tools/check.py` (657 passed, all 5 checks).  Both passed again after merging the plan branch (run review changes only).
 
-Actuals: 2026-12-22T03:03:51.554Z → 2026-12-22T03:11:09.828Z · 7 min · tokens in=76 out=24258 cache_read=4495082 cache_write=143195 · subagents=0
+Actuals: 2026-12-22T03:03:51.554Z → 2026-12-22T03:11:27.739Z · 8 min · tokens in=80 out=25201 cache_read=4828412 cache_write=144132 · subagents=0
 
 #### As built
 
