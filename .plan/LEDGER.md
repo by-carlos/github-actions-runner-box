@@ -39,7 +39,7 @@ protocol, finish protocol).
 | S22 Release automation | done | yes | 2026-12-23 | Deterministic tarball builder, release and runner-bump workflows, Dependabot; bump workflow tried on GitHub, release workflow not run (needs a tag) |
 | S23 Live verification on a fresh test VM | done | yes | 2026-12-23 | Fresh VM passed root doctor before and after a reboot, private job ran, public job refused, three drills done; six defects fixed; silence alert not confirmed by the operator yet |
 | S24 Release v0.1.0 and teardown | done | yes | 2026-12-23 | v0.1.0 released from the verified commit, checksum equal; test VMs, test repos, App and key deleted; owner's account name accepted in history; silence alert never confirmed |
-| S25 Carry decisions out of `.plan/` | doing | yes | 2026-12-23 | DECISIONS.md written from the approved map (51 entries); AGENTS.md points to it; check passes |
+| S25 Carry decisions out of `.plan/` | done | yes | 2026-12-23 | DECISIONS.md written from the approved map (51 entries); AGENTS.md points to it; check passes |
 | SF Plan review | todo | — | — | — |
 
 ## Notes

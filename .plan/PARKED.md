@@ -148,6 +148,12 @@ per entry:
 - **Why parked:** the fix changes the verified tarball, so it waits for the next release.
 - **Went to:**
 
+### Split DECISIONS.md: move the Installer area into install/
+- **From:** S25 · 2026-12-23
+- **What:** The root `DECISIONS.md` holds 51 entries; its format says an area that sits in one folder moves to its own file past roughly 40. Move the Installer area to `install/DECISIONS.md` in the same format and leave `Moved: install/DECISIONS.md` under the root heading.
+- **Why parked:** The approved decision map named one target file, and 40 is a soft limit.
+- **Went to:**
+
 ## Proposed issue set
 
 <!-- Written by SF on its clean pass and rewritten from scratch each time; empty
