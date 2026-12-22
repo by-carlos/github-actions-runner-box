@@ -28,11 +28,11 @@ infrastructure. This completes the plan's Outcome.
   checksum.
 - [x] Download the released asset and compare its checksum with the verified
   tarball's.
-- [ ] With the operator's yes for each item, tear down: the test VMs and the
+- [x] With the operator's yes for each item, tear down: the test VMs and the
   spike VM on the test hypervisor, the test repositories, and the test App
   with its key. The CI segment on the router and the hypervisor's
   `rp_filter` setting stay: they are the estate's (D-27).
-- [ ] Record in the ledger what was deleted, without names.
+- [x] Record in the ledger what was deleted, without names.
 
 <!-- Checkboxes are the resume mechanism: a session that stops mid-stage marks
 the row `doing`, ticks the boxes it finished, and writes a handoff note in the

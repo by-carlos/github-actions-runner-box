@@ -2711,8 +2711,12 @@ request links in `.plan/`, one CI line in this ledger and one merge message.
   shows only the two guests that were there before, and no test disk is left.
 - [x] In root's home on the hypervisor: the release, its tarball, both configs
   and the administrator's public key. A listing finds none of them.
-- [ ] The two test repositories and the test App (the operator, in the browser).
-- [ ] The App's key and its folder on the workstation, after the App is gone.
+- [x] The two test repositories, deleted by the operator in the browser: both
+  answer 404, and the account's list has none with the test prefix.
+- [x] The test App, deleted by the operator in the browser: a request signed
+  with its key answers `Integration not found`, HTTP 404.
+- [x] The App's key and its folder on the workstation, deleted after that check:
+  `ls` says there is no such directory.
 - Left in place: the CI segment and `rp_filter` (D-27), and the downloaded
   Ubuntu image in the provisioner's cache on the hypervisor.
 
