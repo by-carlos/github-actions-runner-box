@@ -2015,7 +2015,7 @@ Artifacts check: match
 
 The `Artifacts check:` line was written by hand from `git diff`: this session could not run `finish.py` inside the worktree (`cd` and the worktree tool were refused), so it did the finish steps with `git -C` and the PR adapter.
 
-Actuals: 2026-12-22T03:20:07.939Z → 2026-12-22T04:49:52.495Z · 90 min · tokens in=250 out=35093 cache_read=8910482 cache_write=184738 · subagents=1
+Actuals: 2026-12-22T03:20:07.939Z → 2026-12-22T04:53:27.281Z · 93 min · tokens in=254 out=36018 cache_read=9196903 cache_write=186068 · subagents=1
 
 ### S18 `doctor` and `status`
 _(empty)_
