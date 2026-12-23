@@ -102,6 +102,7 @@ class Box:
             drain=tmp_path / "drain",
             outside_layer=tmp_path / "outside-layer-open",
             slots=SlotPaths(tmp_path / "state", tmp_path / "drop", tmp_path / "slots"),
+            status=tmp_path / "status.json",
         )
         for n in range(1, slots + 1):
             for d in (self.paths.slots.state_dir(n), self.paths.slots.drop_dir(n)):
