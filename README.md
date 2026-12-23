@@ -20,10 +20,6 @@ script have only been tested against stand-ins.
 
 - A suspended or uninstalled GitHub App shows as a GitHub outage, and the
   heartbeat keeps reporting a healthy box that serves nothing.
-- An upgrade that waited for a running job can leave that job's slot
-  quarantined. `runnerbox status` shows it, and
-  [the operations guide](docs/operations.md#slot-quarantined) says how to clear
-  it.
 
 ```mermaid
 flowchart LR

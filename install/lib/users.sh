@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # Users and ids: the controller user, one system user per slot with its
-# subordinate id range, slot homes and disk caps, and the admin account
+# subordinate id range and disk cap, and the admin account
 # (design D10 step 3, D6 and D14). Step contract: install/lib/common.sh.
 #
 # The box has local accounts only, so users are looked up in /etc/passwd and
@@ -81,24 +81,25 @@ ensure_member() { # <user> <group>
 }
 
 # slot_disk_cap <slot>: the XFS project quota of design D6, project 1000 + N.
-# The project's limit outlives the slot home; the slot's reset, which recreates
-# the home, has to mark the new one with the project again.
+# Only the limit is set here. It outlives the slot home, which the slot's reset
+# makes and marks with the project each time, on a new box too. The installer
+# never touches the home: a running reset would take it for something that
+# survived, and quarantine the slot.
 slot_disk_cap() {
-	local home=$RB_SLOTS_DIR/$1 project=$((1000 + $1)) gb target="" fstype="" options="" have
+	local project=$((1000 + $1)) gb target="" fstype="" options="" have
 	gb=$(config_get SLOT_DISK_GB)
 	if dry_run; then
 		say "would check the disk cap of slot $1 (${gb} GB, XFS project $project)"
 		return 0
 	fi
-	read -r target fstype options < <(findmnt -n -o TARGET,FSTYPE,OPTIONS -T "$(rb_path "$home")") || true
+	read -r target fstype options < <(findmnt -n -o TARGET,FSTYPE,OPTIONS -T "$(rb_path "$RB_SLOTS_DIR")") || true
 	if [[ $fstype != xfs || $options != *prjquota* ]]; then
 		warn "slot $1 has no disk cap: $RB_SLOTS_DIR is not on XFS with prjquota"
 		return 0
 	fi
 	have=$(xfs_quota -x -c 'report -p -n -N -b' "$target" | awk -v id="#$project" '$1 == id { print $4 }')
 	[[ $have == "$((gb * 1024 * 1024))" ]] && return 0
-	run xfs_quota -x -c "project -s -p $(rb_path "$home") $project" \
-		-c "limit -p bhard=${gb}g $project" "$target"
+	run xfs_quota -x -c "limit -p bhard=${gb}g $project" "$target"
 	say "slot $1 disk cap ${gb} GB"
 }
 
@@ -139,7 +140,7 @@ ensure_admin() {
 }
 
 step_users() {
-	local slot user
+	local slot
 	# Checked before any account is made, and again once they have their ids.
 	plan_ranges subuid passwd
 	plan_ranges subgid group
@@ -166,8 +167,6 @@ step_users() {
 	ensure_dir "$(dirname "$RB_SLOTS_DIR")" 755 root:root
 	ensure_dir "$RB_SLOTS_DIR" 711 root:root
 	for ((slot = 1; slot <= $(config_get SLOTS); slot++)); do
-		user=$(slot_user "$slot")
-		ensure_dir "$RB_SLOTS_DIR/$slot" 700 "$user:$user"
 		slot_disk_cap "$slot"
 	done
 	return "$(step_result)"

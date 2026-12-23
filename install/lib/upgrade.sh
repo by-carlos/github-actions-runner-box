@@ -3,7 +3,7 @@
 # install.sh calls
 #   step_upgrade_begin    before any file is replaced: set the drain flag, so
 #                         the controller hands out no more jobs, and wait until
-#                         no slot holds a JIT file (at most DRAIN_WAIT_MINUTES)
+#                         every slot is idle (at most DRAIN_WAIT_MINUTES)
 #   step_upgrade_finish   once the new files are in place and the other units
 #                         restarted: restart slot by slot, remove the slots
 #                         above SLOTS, then end the drain
@@ -15,6 +15,10 @@
 
 RB_DRAIN_FLAG=$RB_RUN/drain
 RB_DRAIN_POLL=2 # seconds
+# From when on a slot with no job and no marker counts as unusable, in seconds:
+# STUCK_AFTER in controller/runnerbox/slots.py. A reset is killed after 5 min
+# (TimeoutStartSec= in the slot unit), so no single one takes this long.
+RB_UNUSABLE_AFTER=600
 
 # drain_on: through a rename, because the controller's user can write in the
 # directory: a link planted under the flag's name is replaced, never followed.
@@ -46,24 +50,56 @@ drain_off() {
 	say "drain off"
 }
 
-# busy_slots: every slot that holds a JIT file, those above SLOTS included.
-busy_slots() {
-	local jit
-	for jit in "$(rb_path "$RB_RUN/drop")"/*/jit; do
-		[[ -e $jit ]] || continue
-		jit=${jit%/jit}
-		echo "${jit##*/}"
-	done
+# slot_state <slot>: "job" while it holds a JIT file, "reset" while it has neither
+# that nor a marker of a finished reset, else "idle". A reset removes `ready`
+# first and the JIT file later, and goes on for seconds after that; so the JIT
+# file is looked at first, and a marker seen after it belongs to a reset that is
+# over. Until then nothing may touch the slot: the reset would take what it
+# finds for something that survived, and quarantine the slot.
+slot_state() {
+	local state
+	state=$(rb_path "$RB_RUN/state/$1")
+	if [[ -e $(rb_path "$RB_RUN/drop/$1/jit") ]]; then
+		echo job
+	elif [[ -e $state/ready || -e $state/quarantined ]]; then
+		echo idle
+	else
+		echo reset
+	fi
 }
 
-wait_until_idle() { # <minutes>
-	local start=$SECONDS told="" busy
+# wait_until_idle <minutes>: for every slot on the box, those above SLOTS
+# included. A slot that holds no job and does not get ready is not waited for
+# beyond RB_UNUSABLE_AFTER: this upgrade may be what repairs it.
+wait_until_idle() {
+	local start=$SECONDS told="" busy unusable drop slot
+	local -A reset_since=()
 	if dry_run; then
 		say "would wait up to $1 min for running jobs"
 		return 0
 	fi
-	while busy=$(busy_slots) && [[ -n $busy ]]; do
-		busy=${busy//$'\n'/, }
+	while :; do
+		busy="" unusable=""
+		for drop in "$(rb_path "$RB_RUN/drop")"/*/; do
+			[[ -d $drop ]] || continue
+			slot=$(basename "$drop")
+			case $(slot_state "$slot") in
+			idle)
+				unset "reset_since[$slot]"
+				continue
+				;;
+			job) unset "reset_since[$slot]" ;;
+			reset)
+				reset_since[$slot]=${reset_since[$slot]:-$SECONDS}
+				if ((SECONDS - reset_since[$slot] >= RB_UNUSABLE_AFTER)); then
+					unusable+=${unusable:+, }$slot
+					continue
+				fi
+				;;
+			esac
+			busy+=${busy:+, }$slot
+		done
+		[[ -n $busy ]] || break
 		if ((SECONDS - start >= $1 * 60)); then
 			warn "still busy after $1 min: slot $busy; nothing was replaced"
 			warn "  fix: run the installer again later, or raise DRAIN_WAIT_MINUTES"
@@ -73,7 +109,11 @@ wait_until_idle() { # <minutes>
 		told=$busy
 		sleep "$RB_DRAIN_POLL"
 	done
-	say "every slot is idle"
+	if [[ -n $unusable ]]; then
+		warn "slot $unusable holds no job but is not ready after $((RB_UNUSABLE_AFTER / 60)) min; going on"
+	else
+		say "every slot is idle"
+	fi
 }
 
 step_upgrade_begin() {
