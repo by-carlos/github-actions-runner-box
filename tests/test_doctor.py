@@ -10,6 +10,7 @@ from __future__ import annotations
 import configparser
 import copy
 import errno
+import fcntl
 import ipaddress
 import json
 import os
@@ -455,6 +456,50 @@ def test_an_inconclusive_run_leaves_the_flag_as_it_is(box, capsys, was_set, name
     assert box.flag.exists() == was_set
 
 
+@pytest.mark.parametrize("target_exists", [False, True])
+def test_the_flag_replaces_a_planted_link_and_never_follows_it(box, capsys, target_exists):
+    target = box.path("/etc/planted")
+    if target_exists:
+        target.write_text("untouched")
+    box.flag.symlink_to(target)
+    box.outcomes["root", "trusted target"] = REACHED
+    assert doctor(box, capsys, "--root-probes")[0] == 1
+    assert box.flag.is_file() and not box.flag.is_symlink()
+    assert box.flag.stat().st_mode & 0o777 == 0o644
+    assert target.exists() == target_exists
+    if target_exists:
+        assert target.read_text() == "untouched"
+    left = {path.name for path in box.flag.parent.iterdir()}
+    assert left == {"drop", "state", "status.json", box.flag.name, box.probe_lock.name}
+
+
+def test_one_run_of_the_root_probes_at_a_time(box, capsys):
+    locked = []
+
+    def attempt(probe: Probe) -> Result:
+        with box.probe_lock.open() as f, pytest.raises(BlockingIOError):
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        locked.append(probe.name)
+        return box.answer("root", probe)
+
+    box.attempt = attempt
+    assert doctor(box, capsys, "--root-probes")[0] == 0
+    assert locked
+    with box.probe_lock.open() as f:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)  # free again
+
+
+def test_a_link_planted_as_the_lock_is_refused(box, capsys):
+    target = box.path("/etc/planted")
+    box.probe_lock.symlink_to(target)
+    box.flag.write_text("")
+    code, out = doctor(box, capsys, "--root-probes")
+    assert code == 1
+    assert "FAIL root probes: " in out
+    assert not target.exists()
+    assert box.flag.exists()
+
+
 def test_no_default_route_is_a_failure(box, capsys):
     box.answers["ip -j"] = (0, "[]")
     code, out = doctor(box, capsys, "--root-probes")
@@ -484,6 +529,12 @@ def test_the_timer_runs_the_root_probes_a_few_times_a_day():
     assert service["Service"]["ReadWritePaths"] == "/run/runnerbox"
     assert "Install" not in service  # the installer starts the timer, not the service
     assert timer["Timer"]["OnCalendar"] == "*-*-* 00/6:00:00"
+    assert timer["Timer"]["OnBootSec"] == "2min"
+    assert "RandomizedDelaySec" not in timer["Timer"]  # it would delay the boot run too
+    # A run at boot before the router is up must not cost six hours of jobs.
+    assert service["Service"]["Restart"] == "on-failure"
+    assert service["Service"]["RestartSec"] == "5min"
+    assert service["Service"]["RestartPreventExitStatus"] == "2"
     assert timer["Install"]["WantedBy"] == "timers.target"
 
 

@@ -118,6 +118,10 @@ install_runtime_dirs() {
 			echo "d $RB_RUN/drop/$slot 2750 $RB_USER $user"
 			echo "d $RB_RUN/xdg/$slot 0700 $user $user"
 		done
+		# Every boot starts with the outside-layer flag set, before the controller
+		# starts; only a clean root probe run removes it. The "!" keeps the
+		# --create below, on a running box, from setting it.
+		echo "f! $RB_RUN/outside-layer-open 0644 root root - set at boot: no clean root probe run yet"
 	} >"$RB_TMP/tmpfiles.conf"
 	RB_CHANGED=0
 	put_file "$RB_TMP/tmpfiles.conf" /etc/tmpfiles.d/runnerbox.conf 644 root:root

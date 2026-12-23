@@ -3,10 +3,11 @@
 [Unit]
 Description=Runner box outside-layer probes, every six hours
 
+# No random delay: it would apply to the boot trigger too, and the box hands out
+# no job from boot until a clean run.
 [Timer]
 OnBootSec=2min
 OnCalendar=*-*-* 00/6:00:00
-RandomizedDelaySec=15min
 
 [Install]
 WantedBy=timers.target

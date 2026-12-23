@@ -250,7 +250,9 @@ out-of-memory kill or a killed runner process.
 
 **Action.** The box cleans up by itself: every slot is reset before its next
 job, the controller rebuilds its list of runners, and it deletes registrations
-that no slot holds. Re-run the job from GitHub, or:
+that no slot holds. After a reboot it takes no job until the root probes have
+passed, normally within a few minutes ([outside-layer-open](#outside-layer-open)).
+Re-run the job from GitHub, or:
 
 ```sh
 gh run rerun <run-id> --failed --repo <owner>/<repo>
@@ -283,6 +285,12 @@ a renamed job, restore the name or update the branch rule.
 **Symptom.** A root probe got through: something on your network that the box
 must not reach is reachable. The box hands out no job until a clean probe run.
 
+The box also starts every boot in this state, because nothing has proven the
+layer since. The probes run two to three minutes after boot and a clean run ends
+it, so one alert after a reboot that clears by itself is normal. A run that
+fails, for example because the router is still starting, is repeated every five
+minutes.
+
 **Confirm** (**root**):
 
 ```sh
@@ -295,7 +303,8 @@ Each `FAIL root probe ...` line names what was reached.
 ([install guide](guide/install.md#2-the-outside-layer)). A router reset, a
 firmware upgrade or a debugging rule are the usual causes. Then run the command
 again: when every probe and the GitHub control go as expected, it removes the
-flag and the box takes jobs again. Do not remove the flag by hand.
+flag and the box takes jobs again. Do not remove the flag by hand, and do not
+reboot to clear it: a reboot sets it again.
 
 **Escalate** if a job ran while the layer was open: treat the box as
 compromised, and replace the App key and the box in

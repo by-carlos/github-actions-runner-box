@@ -1,5 +1,6 @@
 # Try to break out of the box as root (design D8). When a probe gets through,
-# doctor sets the flag that stops hand-outs; a later clean run removes it.
+# doctor sets the flag that stops hand-outs. Every boot starts with the flag set.
+# Only a clean run removes it.
 # Started by runnerbox-probe.timer.
 [Unit]
 Description=Runner box outside-layer probes
@@ -10,6 +11,12 @@ Wants=network-online.target
 Type=oneshot
 ExecStart=/usr/local/bin/runnerbox doctor --root-probes
 TimeoutStartSec=10min
+# After a power cut the router may come up later than the box: without a retry
+# the box would hand out no job until the next run, up to six hours away.
+Restart=on-failure
+RestartSec=5min
+# Exit 2 is a bad config: running it again cannot fix it.
+RestartPreventExitStatus=2
 Environment=PYTHONDONTWRITEBYTECODE=1
 
 # It needs the network, a temporary route (CAP_NET_ADMIN), ping and its flag.

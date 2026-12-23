@@ -12,7 +12,8 @@ Three ways to run it:
   alone.
 
 A root probe that gets through sets the outside-layer flag (plan D-21), which
-stops hand-outs; a clean run removes it. Each set also has a control that must
+stops hand-outs; every boot starts with it set (``install/lib/controller.sh``),
+and only a clean run removes it. Each set also has a control that must
 reach GitHub: with a dead network every probe looks blocked and proves nothing.
 
 For the slot probes doctor borrows a free slot: it writes the ``hold`` marker,
@@ -26,6 +27,7 @@ be made, 2 usage or config error. No output holds a token or a key.
 from __future__ import annotations
 
 import argparse
+import fcntl
 import grp
 import ipaddress
 import json
@@ -49,6 +51,7 @@ from pathlib import Path
 
 from runnerbox import cmd_status, probes
 from runnerbox import config as config_mod
+from runnerbox.cmd_runner_upgrade import replace_file
 from runnerbox.cmd_status import FAIL, INFO, OK, SKIP, WARN, Finding, StatusUnreadable
 from runnerbox.config import ConfigError
 from runnerbox.daemon import BoxPaths, fmt_age
@@ -162,6 +165,10 @@ class Box:
     @property
     def flag(self) -> Path:
         return self.path(BoxPaths().outside_layer)
+
+    @property
+    def probe_lock(self) -> Path:
+        return self.path("/run/runnerbox/root-probes.lock")
 
     @property
     def slots(self) -> SlotPaths:
@@ -527,7 +534,32 @@ def probe_findings(kind: str, results: list[Result], where: str | None, fix: str
     return found
 
 
+@contextmanager
+def one_at_a_time(box: Box) -> Iterator[None]:
+    """Wait for another run of the root probes, the timer's or an operator's.
+
+    The on-link probe adds a host route and removes it again. A second run
+    beside it would lose that route half-way and take the probe for blocked.
+    """
+    # The controller can write in the directory: never follow a planted link.
+    flags = os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC
+    fd = os.open(box.probe_lock, flags, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
 def run_root_probes(box: Box, report: Report, targets: Targets) -> None:
+    try:
+        with one_at_a_time(box):
+            _run_root_probes(box, report, targets)
+    except OSError as exc:
+        report.add(FAIL, "root probes", str(exc))
+
+
+def _run_root_probes(box: Box, report: Report, targets: Targets) -> None:
     try:
         net = find_network(box)
     except ProbeError as exc:
@@ -540,8 +572,9 @@ def run_root_probes(box: Box, report: Report, targets: Targets) -> None:
     where = section(Reason.OUTSIDE_LAYER_OPEN)
     report.extend(probe_findings("root probe", results, where, "The layer outside the box is open"))
     through = any(r.outcome == REACHED and not r.passed for r in results)
-    if through and not box.flag.exists():  # an existing one keeps its age
-        box.flag.write_text("written by runnerbox doctor: a root probe got through\n")
+    # An existing flag keeps its age. A link is no flag of ours: replace it.
+    if through and (box.flag.is_symlink() or not box.flag.exists()):
+        replace_file(box.flag, "written by runnerbox doctor: a root probe got through\n")
     elif not through and all(r.passed for r in results):
         box.flag.unlink(missing_ok=True)
     if box.flag.exists():
