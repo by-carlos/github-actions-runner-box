@@ -384,6 +384,113 @@ def test_a_5xx_or_network_failure_is_degraded(box, status):
     assert b.daemon.next_delay(NOW) == b.daemon.settings.poll_interval
 
 
+@pytest.mark.parametrize("status", [403, 404])
+def test_a_suspended_or_uninstalled_app_is_credential_rejected(box, status):
+    b = box()
+    b.ready(1)
+    assert b.daemon.cycle().github is GitHubState.OK
+    b.queue()
+    b.fake.route("GET", RUNNERS, (401, {"message": "Bad credentials"}))
+    b.fake.route("POST", f"/app/installations/{INSTALL}/access_tokens", (status, {}))
+    report = b.daemon.cycle()
+    assert report.github is GitHubState.CREDENTIAL_REJECTED
+    health = b.daemon.report_health(report)
+    assert [r.value for r in health.failing] == ["credential-rejected"]
+
+
+def test_a_broken_answer_is_degraded_and_the_loop_goes_on(box):
+    b = box()
+    b.ready(1)
+    b.queue()
+    b.fake.route("GET", RUNNERS, (200, b"<html>Unicorn!</html>"), (200, {"runners": []}))
+    assert b.daemon.cycle().github is GitHubState.DEGRADED
+    assert b.daemon.cycle().github is GitHubState.OK
+    assert b.jit(1).exists()
+
+
+# --- a refusal for one repository -----------------------------------------
+
+
+def two_repos(b) -> None:
+    """Serve REPO and REPO2, each with a queued job."""
+    b.fake.route(
+        "GET",
+        "/installation/repositories",
+        (200, {"repositories": [repo_json(REPO), repo_json(REPO2)]}),
+    )
+    b.fake.route("GET", f"/repos/{REPO2}", (200, repo_json(REPO2)))
+    b.fake.route("GET", f"/repos/{REPO2}/actions/runners", (200, {"runners": []}))
+    b.fake.route("POST", f"/repos/{REPO2}/actions/runners/generate-jitconfig", (201, minted))
+    b.queue(REPO)
+    b.queue(REPO2)
+
+
+@pytest.mark.parametrize("status", [403, 404, 422])
+@pytest.mark.parametrize("path", [RUNNERS, f"/repos/{REPO}/actions/runs"])
+def test_a_refused_listing_does_not_stop_the_others(box, caplog, path, status):
+    b = box(slots=1)
+    b.ready(1)
+    two_repos(b)
+    b.fake.route("GET", path, (status, {"message": "no"}))
+    report = b.daemon.cycle()
+    assert report.github is GitHubState.OK
+    assert [e.repo for e in report.handed] == [REPO2]
+    assert b.mints() == []
+    assert any(m.startswith(f"{REPO}: skipped") for m in logged(caplog, logging.ERROR))
+
+
+@pytest.mark.parametrize("status", [403, 404, 422])
+def test_a_refused_mint_does_not_stop_the_others(box, caplog, status):
+    b = box()
+    b.ready(1, 2)
+    two_repos(b)
+    b.fake.route("POST", MINT, (status, {"message": "no"}))
+    report = b.daemon.cycle()
+    assert report.github is GitHubState.OK
+    assert [e.repo for e in report.handed] == [REPO2]
+    assert any(f"GitHub refused {REPO}" in m for m in logged(caplog, logging.ERROR))
+
+
+def test_a_refused_mint_gives_the_only_slot_to_the_next_repository(box):
+    b = box(slots=1)
+    b.ready(1)
+    two_repos(b)
+    b.fake.route("POST", MINT, (422, {"message": "no"}))
+    assert b.daemon.cycle().handed == []
+    assert [e.repo for e in b.daemon.cycle().handed] == [REPO2]
+
+
+@pytest.mark.parametrize(
+    "statuses, state",
+    [
+        ((403, 403), GitHubState.CREDENTIAL_REJECTED),  # the App lacks a permission
+        ((403, 404), GitHubState.DEGRADED),
+        ((404, 404), GitHubState.DEGRADED),
+    ],
+)
+def test_a_refusal_for_every_repository_is_not_ok(box, statuses, state):
+    b = box()
+    b.ready(1)
+    two_repos(b)
+    for repo, status in zip((REPO, REPO2), statuses, strict=True):
+        b.fake.route("GET", f"/repos/{repo}/actions/runners", (status, {"message": "no"}))
+    assert b.daemon.cycle().github is state
+
+
+def test_a_rebuild_keeps_the_saved_runner_of_a_refused_repository(box):
+    b = box()
+    b.ready(1)
+    two_repos(b)
+    b.queue(REPO2, jobs=0)
+    b.daemon.cycle()
+    (entry,) = b.daemon.ledger
+    assert entry.repo == REPO
+    b.fake.route("GET", RUNNERS, (403, {"message": "no"}))
+    b.daemon.start()  # the controller restarts
+    assert b.daemon.cycle().github is GitHubState.OK
+    assert list(b.daemon.ledger) == [entry]
+
+
 def test_rate_limited_waits_for_the_reset(box):
     b = box()
     b.fake.route(
@@ -590,6 +697,29 @@ def test_a_failed_reload_keeps_the_running_config(box, caplog):
     assert any("reload failed" in m for m in logged(caplog, logging.ERROR))
 
 
+def box_env(tmp_path, key: str) -> Path:
+    key_file = tmp_path / "app-key.pem"
+    key_file.write_text(key)
+    path = tmp_path / "box.env"
+    path.write_text(
+        f"GITHUB_APP_ID=1\nGITHUB_APP_KEY_FILE={key_file}\nGITHUB_OWNER={OWNER}\nSLOTS=2\n"
+    )
+    return path
+
+
+def test_a_reload_with_a_damaged_key_keeps_the_working_client(box, tmp_path, key, caplog):
+    b = box()
+    conf = box_env(tmp_path, key)
+    b.daemon.reload_fn = lambda: dm.load(conf)
+    (tmp_path / "app-key.pem").write_text(key[: len(key) // 2])
+    assert b.daemon.reload() is False
+    assert b.daemon.client is b.client
+    assert any("not an RSA private key" in m for m in logged(caplog, logging.ERROR))
+    assert b.daemon.cycle().github is GitHubState.OK
+    (tmp_path / "app-key.pem").write_text(key)
+    assert b.daemon.reload() is True
+
+
 def test_a_signal_during_the_wait_ends_it(box):
     b = box()
     calls = []
@@ -646,6 +776,12 @@ def test_main_exits_2_on_a_bad_config(tmp_path, capsys):
     assert dm.main(["--config", str(bad)]) == 2
     assert "config error" in capsys.readouterr().err
     assert dm.main(["--config", str(tmp_path / "missing.env")]) == 2
+
+
+def test_main_exits_2_on_a_damaged_key(tmp_path, capsys):
+    conf = box_env(tmp_path, "not a key\n")
+    assert dm.main(["--config", str(conf), "--once"]) == 2
+    assert "not an RSA private key" in capsys.readouterr().err
 
 
 def test_journal_formatter_marks_the_level():

@@ -7,22 +7,30 @@ per-request timeouts and retry with backoff.
 
 Failure behaviour (design D4, "Language and failure behaviour"):
 
-* ``CredentialRejected`` -- GitHub answered 401: revoked key, suspended App
-  or clock skew. A distinct state for the heartbeat, never a crash loop.
-* ``Degraded`` -- a 5xx or a network failure that outlasted the retries.
-  The caller skips the cycle and tries again; it is not a crash.
+* ``CredentialRejected`` -- GitHub answered 401, or refused the installation
+  lookup or the token mint with 403 or 404: revoked key, suspended or
+  uninstalled App, or clock skew. A distinct state for the heartbeat, never a
+  crash loop.
+* ``Degraded`` -- a 5xx or a network failure (a stalled or cut-off answer
+  included) that outlasted the retries, or a success answer that is not the
+  expected JSON. The caller skips the cycle and tries again; it is not a
+  crash.
 * ``RateLimited`` -- the quota is spent or GitHub asked for a wait longer
   than the client will sleep; ``reset_at`` says when to try again.
 * ``RunnerNameTaken`` -- 409 on mint: the name is already registered.
 * ``RepoRefused`` -- the guard refused the repository; nothing was minted.
+* ``ApiError`` -- any other 4xx. It concerns the one request, so the caller
+  goes on with the other repositories.
+
+A key file that holds no usable key is a ``ConfigError`` from ``from_config``.
 
 Secrets are never logged: the installation token and the encoded JIT
 configuration appear in no log line, exception text or ``repr``. The token is
 treated as an opaque string of any length (design D3, "Token format").
 
 Only the standard library is used, plus the distro packages ``python3-jwt``
-and ``python3-cryptography`` for the App's RS256 JWT, imported when a token
-is first signed.
+and ``python3-cryptography`` for the App's RS256 JWT, imported when a key is
+read or a token is signed.
 """
 
 from __future__ import annotations
@@ -67,11 +75,11 @@ class GitHubError(Exception):
 
 
 class CredentialRejected(GitHubError):
-    """GitHub answered 401: revoked key, suspended App, or clock skew."""
+    """Revoked key, suspended or uninstalled App, or clock skew."""
 
 
 class Degraded(GitHubError):
-    """A 5xx or network failure outlasted the retries."""
+    """GitHub is unreachable, failing, or answering with something broken."""
 
 
 class RateLimited(GitHubError):
@@ -80,10 +88,6 @@ class RateLimited(GitHubError):
     def __init__(self, message: str, reset_at: float | None) -> None:
         super().__init__(message)
         self.reset_at = reset_at
-
-
-class RunnerNameTaken(GitHubError):
-    """409 on mint: a runner with this name is already registered."""
 
 
 class RepoRefused(GitHubError):
@@ -96,6 +100,10 @@ class ApiError(GitHubError):
     def __init__(self, message: str, status: int) -> None:
         super().__init__(message)
         self.status = status
+
+
+class RunnerNameTaken(ApiError):
+    """409 on mint: a runner with this name is already registered."""
 
 
 @dataclass(frozen=True)
@@ -167,9 +175,6 @@ class _Response:
     headers: dict[str, str]
     body: bytes
 
-    def json(self):
-        return json.loads(self.body) if self.body else None
-
 
 def guard_repo(repo: Repo, owner: str) -> None:
     """Refuse a repository no runner may ever be minted for.
@@ -221,6 +226,29 @@ def _parse_iso(value: str) -> float:
     return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
 
 
+def _read_key(path: str) -> str:
+    """The App key's text; ``ConfigError`` unless it is a key that can sign."""
+    from cryptography.exceptions import UnsupportedAlgorithm
+    from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
+    from cryptography.hazmat.primitives.serialization import load_pem_private_key
+
+    from runnerbox.config import ConfigError
+
+    with open(path, "rb") as fh:
+        raw = fh.read()
+    try:
+        text = raw.decode("ascii")
+        usable = isinstance(load_pem_private_key(raw, password=None), RSAPrivateKey)
+    except (ValueError, TypeError, UnsupportedAlgorithm):  # TypeError: it has a passphrase
+        usable = False
+    if not usable:
+        # No cause: the parser's message could quote the file.
+        raise ConfigError(
+            path, 0, "value", "not an RSA private key in PEM form without a passphrase"
+        ) from None
+    return text
+
+
 def _load_jwt():
     try:
         import jwt  # python3-jwt (apt)
@@ -268,14 +296,16 @@ class GitHubClient:
 
     @classmethod
     def from_config(cls, values: dict[str, str], **kwargs) -> GitHubClient:
-        """Build a client from the box config (``runnerbox.config.load``)."""
+        """Build a client from the box config (``runnerbox.config.load``).
+
+        A damaged key raises ``ConfigError`` here, before the client replaces
+        a working one.
+        """
         from runnerbox.config import get_list
 
-        with open(values["GITHUB_APP_KEY_FILE"], encoding="ascii") as fh:
-            key = fh.read()
         return cls(
             values["GITHUB_APP_ID"],
-            key,
+            _read_key(values["GITHUB_APP_KEY_FILE"]),
             values["GITHUB_OWNER"],
             get_list(values, "REPO_ALLOWLIST"),
             **kwargs,
@@ -298,20 +328,33 @@ class GitHubClient:
         """The App's installation on the configured account, and no other."""
         if self._installation_id is None:
             path = f"/users/{urllib.parse.quote(self.owner)}/installation"
-            resp = self._send("GET", path, auth=f"Bearer {self.app_jwt()}")
-            self._installation_id = int(resp.json()["id"])
+            self._installation_id = int(self._send_as_app("GET", path)["id"])
         return self._installation_id
 
     def installation_token(self) -> str:
         """An installation token, cached until shortly before it expires."""
         if self._token is None or self._clock() >= self._token_expires - TOKEN_REFRESH_MARGIN:
             path = f"/app/installations/{self.installation_id()}/access_tokens"
-            resp = self._send("POST", path, auth=f"Bearer {self.app_jwt()}")
-            data = resp.json()
+            try:
+                data = self._send_as_app("POST", path)
+            except CredentialRejected:
+                # An App that was uninstalled comes back with another id.
+                self._installation_id = None
+                raise
             self._token = data["token"]  # opaque, any length
             self._token_expires = _parse_iso(data["expires_at"])
             log.info("installation token refreshed, expires %s", data["expires_at"])
         return self._token
+
+    def _send_as_app(self, method: str, path: str) -> dict:
+        """A call signed with the App key; a refusal is the credential's."""
+        try:
+            resp = self._send(method, path, auth=f"Bearer {self.app_jwt()}")
+        except ApiError as exc:
+            if exc.status in (403, 404):  # suspended or uninstalled
+                raise CredentialRejected(f"{exc}, credential rejected") from exc
+            raise
+        return _decode(method, path, resp)
 
     # --- transport --------------------------------------------------------
 
@@ -339,13 +382,13 @@ class GitHubClient:
                 if attempt == 2:
                     raise
                 # The cached token may have been revoked early: mint a fresh
-                # one once; a second 401 is the credential itself.
+                # one once; a second refusal is the credential itself.
                 self._token = None
                 continue
             break
         if resp.status == 304 and cached:
             return cached[1]
-        data = resp.json()
+        data = _decode(method, path, resp)
         if etag and resp.headers.get("etag"):
             self._etags[url_key] = (resp.headers["etag"], data)
         return data
@@ -405,17 +448,15 @@ class GitHubClient:
     def _once(self, method, url, data, hdrs) -> tuple[_Response | None, str]:
         req = urllib.request.Request(url, data=data, headers=hdrs, method=method)
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+            try:
+                answer = urllib.request.urlopen(req, timeout=self.timeout)
+            except urllib.error.HTTPError as e:
+                answer = e  # a 4xx or 5xx; its body can fail to arrive too
+            with answer as r:
                 return _Response(r.status, _lower(r.headers), r.read()), ""
-        except urllib.error.HTTPError as e:
-            return _Response(e.code, _lower(e.headers), e.read()), ""
-        except (
-            urllib.error.URLError,
-            TimeoutError,
-            ConnectionError,
-            http.client.HTTPException,
-        ) as e:
-            reason = getattr(e, "reason", e)
+        except (OSError, http.client.HTTPException) as e:
+            # OSError covers URLError, timeouts, resets and TLS failures.
+            reason = e.reason if isinstance(e, urllib.error.URLError) else e
             return None, f"network failure ({type(reason).__name__})"
 
     def _note_rate_limit(self, headers: dict[str, str]) -> None:
@@ -439,19 +480,20 @@ class GitHubClient:
         if resp.headers.get("x-ratelimit-remaining") == "0":
             reset = self.rate_limit.reset_at or self._clock() + 60
             return max(1.0, reset - self._clock())
-        if resp.status == 429:
+        # A secondary limit can be a 403 without either header.
+        if resp.status == 429 or b"rate limit" in resp.body.lower():
             return 60.0
         return None
 
     @staticmethod
     def _client_error(method: str, path: str, resp: _Response) -> GitHubError:
         try:
-            message = (resp.json() or {}).get("message", "")
+            message = json.loads(resp.body).get("message", "")
         except (ValueError, AttributeError):
             message = ""
         text = f"{method} {path}: {resp.status} {message}".rstrip()
         if resp.status == 409:
-            return RunnerNameTaken(text)
+            return RunnerNameTaken(text, resp.status)
         return ApiError(text, resp.status)
 
     def _paged(self, path: str, key: str, *, etag: bool = False) -> list:
@@ -581,6 +623,26 @@ class GitHubClient:
         """A runner version's deprecation dates (design D5), each ISO 8601 or null."""
         quoted = urllib.parse.quote(version, safe="")
         return self._request("GET", f"/repos/{repo}/actions/runners/deprecations/{quoted}")
+
+
+class _Answer(dict):
+    """A JSON object from GitHub; a field that is not there is GitHub's failure."""
+
+    def __missing__(self, key: str):
+        raise Degraded(f"GitHub's answer has no {key!r}")
+
+
+def _decode(method: str, path: str, resp: _Response) -> _Answer | None:
+    """The JSON object in a success answer, None for a 204."""
+    if resp.status == 204:
+        return None
+    try:
+        data = json.loads(resp.body, object_hook=_Answer)
+    except ValueError:  # an empty, cut-off or HTML body
+        data = None
+    if not isinstance(data, _Answer):
+        raise Degraded(f"{method} {path}: {resp.status} with a body that is not a JSON object")
+    return data
 
 
 def _lower(headers) -> dict[str, str]:

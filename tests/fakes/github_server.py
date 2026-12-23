@@ -3,7 +3,10 @@
 Routes are ``(METHOD, path)`` keys, the path without its query string. Each
 route holds a list of responses served in order; the last one repeats. A
 response is ``(status, body, headers)``; a callable body is called with the
-recorded request and returns the body. Every request is recorded with its
+recorded request and returns the body. A ``bytes`` body is sent as it is, not
+as JSON; with a ``Content-Length`` header longer than the body the answer is
+cut off, and with ``STALL`` as well it stops there until the client gives up.
+Every request is recorded with its
 method, path, query, headers and JSON body, so tests can assert what the
 client sent.
 """
@@ -15,6 +18,8 @@ import threading
 import urllib.parse
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+STALL = "X-Fake-Stall"
 
 
 @dataclass
@@ -30,6 +35,7 @@ class Recorded:
 class FakeGitHub:
     routes: dict[tuple[str, str], list] = field(default_factory=dict)
     requests: list[Recorded] = field(default_factory=list)
+    stopped: threading.Event = field(default_factory=threading.Event)
 
     def route(self, method: str, path: str, *responses) -> None:
         """Serve ``responses`` (each ``(status, body[, headers])``) in order."""
@@ -67,16 +73,22 @@ class FakeGitHub:
                 if status == "drop":  # close the connection without an answer
                     self.close_connection = True
                     return
-                payload = b"" if body is None or status == 304 else json.dumps(body).encode()
+                if isinstance(body, bytes):
+                    payload = body
+                else:
+                    payload = b"" if body is None or status == 304 else json.dumps(body).encode()
                 self.send_response(status)
                 for key, value in headers.items():
                     self.send_header(key, value)
                 if payload:
                     self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Length", str(len(payload)))
+                if "Content-Length" not in headers:
+                    self.send_header("Content-Length", str(len(payload)))
                 self.end_headers()
                 if payload:
                     self.wfile.write(payload)
+                if STALL in headers:
+                    fake.stopped.wait(10)
 
             do_GET = do_POST = do_DELETE = _handle
 
@@ -87,5 +99,6 @@ class FakeGitHub:
         return f"http://{host}:{port}"
 
     def stop(self) -> None:
+        self.stopped.set()
         self.server.shutdown()
         self.server.server_close()

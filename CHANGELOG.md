@@ -23,6 +23,15 @@ All notable changes to this project are documented here. The format is
   slot: it also waits for the reset that follows the job, and leaves the slot
   homes to that reset. A slot that holds no job but is not ready for 10 minutes
   is not waited for any longer.
+- A suspended or uninstalled GitHub App, or one that lacks a permission for
+  every repository, is reported as `credential-rejected` and fails the
+  heartbeat, instead of passing as a GitHub outage.
+- A cut-off, stalled or non-JSON answer from GitHub no longer stops the
+  controller; it counts as a GitHub outage and the next poll tries again.
+- A repository that GitHub refuses is logged and skipped, and the others are
+  still served.
+- A damaged App key is a config error: a reload keeps the working key, and a
+  start exits with code 2.
 
 ## [0.1.0]
 

@@ -170,7 +170,8 @@ to that filesystem.
 
 ## credential-rejected
 
-**Symptom.** GitHub answers the box with 401. No new job starts.
+**Symptom.** GitHub rejects the App key, refuses the App's installation, or
+answers 403 for every repository. No new job starts.
 
 **Confirm.** `runnerbox doctor --passive`: check the `clock` line and the
 `health` lines. `runnerbox status` shows the key's fingerprint; compare it with
@@ -181,6 +182,9 @@ the keys listed in the App's settings on GitHub.
 - Clock more than 60 seconds off: fix time sync (**root**,
   `timedatectl status`).
 - App suspended or uninstalled: restore it on GitHub.
+- `every repository refused` in the controller's log: the App lacks a
+  permission. Give it the two in the
+  [install guide](guide/install.md#1-the-github-app), and accept the change on the installation.
 - Key deleted or replaced: [rotate the key](#key-rotation).
 
 The controller retries every poll, so it recovers by itself once GitHub accepts
