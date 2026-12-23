@@ -75,8 +75,10 @@ what is assumed. Do not add a second copy elsewhere.
 
 ## Licence
 
-The licence is not chosen yet; it is decided before the repository is
-published. Ask before sending a contribution.
+The project is under [PolyForm Noncommercial 1.0.0](LICENSE), and the owner
+may also sell commercial licences. An outside contribution is therefore merged
+only after a written agreement with the owner that lets it be licensed both
+ways. Ask before you start work on one.
 
 ## Security problems
 

@@ -220,5 +220,10 @@ To run one part: `python3 -m pytest tests/test_daemon.py`.
 
 ## Licence
 
-The licence is not chosen yet. It will be decided before this repository is
-published, and there is no LICENSE file until then.
+[PolyForm Noncommercial 1.0.0](LICENSE): free for noncommercial use, as the
+licence defines it. That covers personal and hobby use, and use by charities,
+schools and government bodies.
+
+**Commercial use, a company trial included, needs a commercial licence.** For
+one, or for consulting, contact the repository owner through their GitHub
+profile.

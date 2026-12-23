@@ -78,7 +78,8 @@ Paths: `docs/`, `README.md`, `AGENTS.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CHA
 - **A new App key never goes on a box that may be compromised: new key, delete the old one on GitHub, destroy the VM, then give the new key to the new box. The routine rotation, which deletes the old key last, is only for a trusted box.** — whoever has root on the box reads any key put there. Revisit: never. Source: issue #39
 - **Consumers switch with the repository variable `CI_RUNNER`, keep Dependabot on hosted runners, and fail back with `runnerbox failover`.** — one command per repository when the box is down. Revisit: if labels stop working as a single string. Source: design D16
 - **One agent file, `AGENTS.md`, with no `CLAUDE.md`; README, threat model, operations and one install guide are the docs set.** — one runbook for agents and people. Revisit: when a topic outgrows the guide. Source: design D18
-- **The licence and making the repository public are the owner's call: no `LICENSE` file until that is decided.** — the choice affects who may use the project commercially. Revisit: when the owner decides. Source: plan D-18
+- **The licence is PolyForm Noncommercial 1.0.0, its text unaltered; commercial use needs a licence from the owner, and outside contributions need a written agreement first.** — companies should not use the project for free, and the owner must be able to sell licences that cover all of it. Revisit: when the owner decides. Source: design Q2
+- **Making the repository public is the owner's call.** — it cannot be undone for anyone who already has a copy. Revisit: when the owner decides. Source: plan D-18
 
 ## Workflows
 
