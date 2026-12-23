@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format is
 
 ## [Unreleased]
 
+## [0.1.1]
+
+Five fixes for defects that a review found after 0.1.0: the App key rotation
+steps, an upgrade that quarantined a slot, the installer re-run, GitHub and key
+failures, and the outside-layer flag across a reboot.
+
 ### Fixed
 
 - A bad network, node_exporter or controller value in `box.env` stops the
