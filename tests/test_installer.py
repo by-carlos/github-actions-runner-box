@@ -306,7 +306,9 @@ def test_second_run_changes_no_file(box):
         "units changed",  # the units are restarted
     ]
     assert box.log == [
+        "systemctl reset-failed runnerbox-controller.service",
         "systemctl try-restart runnerbox-controller.service",
+        "systemctl reset-failed runnerbox-controller.service",
         "systemctl restart runnerbox-controller.service runnerbox-nft.service"
         " runnerbox-probe.timer",
         "systemctl restart runnerbox-slot@1.service",
@@ -398,6 +400,7 @@ PREFLIGHT = {
     ),
     "key-missing": ({}, remove(STAGED_KEY), "put the key at"),
     "admin-keys": ({}, overwrite(VALUES["ADMIN_SSH_KEYS_FILE"], "# none\n"), "public keys there"),
+    "admin-keys-missing": ({}, remove(VALUES["ADMIN_SSH_KEYS_FILE"]), "public keys there"),
 }
 
 
@@ -818,3 +821,78 @@ def test_command_ignores_the_callers_directory_and_pythonpath(box, tmp_path):
     )
     assert proc.returncode == 0, proc.stderr
     assert proc.stdout.startswith("usage: runnerbox")
+
+
+# --- Running the installer again on a working box ------------------------------
+
+INSTALLED_ADMIN_KEYS = "/etc/runnerbox/admin-keys.pub"
+
+
+@pytest.mark.parametrize(
+    ("values", "key"),
+    [
+        ({"TRUSTED_SSH_CIDR": "lan.example"}, "TRUSTED_SSH_CIDR"),
+        ({"ROUTER_WAN_IP": "198.51.100.256"}, "ROUTER_WAN_IP"),
+        ({"METRICS_LISTEN": "9101"}, "METRICS_LISTEN"),
+        ({"METRICS_LISTEN": "0.0.0.0:9101"}, "METRICS_LISTEN"),
+        ({"METRICS_LISTEN": "192.0.2.10:9100", "NODE_EXPORTER": "yes"}, "METRICS_LISTEN"),
+        ({"POLL_INTERVAL": "30s"}, "POLL_INTERVAL"),
+        ({"MAX_SLOTS_PER_REPO": "0"}, "MAX_SLOTS_PER_REPO"),
+        ({"QUEUE_ALERT_MINUTES": "soon"}, "QUEUE_ALERT_MINUTES"),
+        ({"REPO_ALLOWLIST": "a,,b"}, "REPO_ALLOWLIST"),
+        ({"RUNNER_LABELS": "linux,"}, "RUNNER_LABELS"),
+        ({"DRAIN_WAIT_MINUTES": "10000"}, "DRAIN_WAIT_MINUTES"),
+    ],
+)
+def test_a_bad_value_stops_a_rerun_before_it_changes_anything(box, values, key):
+    installed_box(box)
+    before = box.snapshot()
+    box.values.update(values)
+    proc = box.install()
+    assert proc.returncode == 2, proc.stderr
+    assert re.search(rf"^config error: (.*: )?{key}\b", proc.stderr, re.M), proc.stderr
+    assert step_lines(proc) == []
+    assert box.log == []
+    assert box.snapshot() == before
+
+
+def test_a_failing_reset_of_the_start_limit_does_not_stop_a_rerun(box):
+    assert box.install().returncode == 0
+    proc = box.install(MOCK_FAIL="^systemctl reset-failed")
+    assert proc.returncode == 0, proc.stderr
+    assert box.log.count("systemctl reset-failed runnerbox-controller.service") == 2
+
+
+def test_the_installed_config_names_the_installed_admin_keys(box):
+    assert box.install().returncode == 0
+    assert box.read(INSTALLED_ADMIN_KEYS) == ADMIN_KEYS
+    assert box.mode(INSTALLED_ADMIN_KEYS) == "644 root:root"
+    config = box.read("/etc/runnerbox/box.env")
+    assert f"ADMIN_SSH_KEYS_FILE={INSTALLED_ADMIN_KEYS}\n" in config
+
+
+@pytest.mark.parametrize("named", ["original", "installed"])
+def test_a_rerun_works_once_the_admin_key_file_is_gone(box, named):
+    # The first install removes a cloud account's own key file.
+    cloud = "/home/cloud/.ssh/authorized_keys"
+    box.write("/etc/passwd", box.read("/etc/passwd") + "cloud:x:1000:1000::/home/cloud:/bin/sh\n")
+    box.write(cloud, ADMIN_KEYS)
+    box.values["ADMIN_SSH_KEYS_FILE"] = cloud
+    assert box.install().returncode == 0
+    assert not box.path(cloud).exists()
+    if named == "installed":  # --config /etc/runnerbox/box.env
+        box.values["ADMIN_SSH_KEYS_FILE"] = INSTALLED_ADMIN_KEYS
+    proc = box.install()
+    assert proc.returncode == 0, proc.stderr
+    assert ("using the installed copy" in proc.stderr) == (named == "original")
+    assert box.read("/home/boxadmin/.ssh/authorized_keys") == ADMIN_KEYS
+    assert box.read(INSTALLED_ADMIN_KEYS) == ADMIN_KEYS
+
+
+def test_new_admin_keys_replace_the_installed_copy(box):
+    assert box.install().returncode == 0
+    keys = "ssh-ed25519 AAAAnew admin@example\n"
+    box.write(VALUES["ADMIN_SSH_KEYS_FILE"], keys)
+    assert box.install().returncode == 0
+    assert box.read(INSTALLED_ADMIN_KEYS) == keys
+    assert box.read("/home/boxadmin/.ssh/authorized_keys") == keys

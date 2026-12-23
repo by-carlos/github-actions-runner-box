@@ -187,7 +187,9 @@ and outside the DHCP pool; with a segment, `VM_GATEWAY` is the router's address
 on it.
 
 **Administrator's public keys:** one file with the SSH public keys that may log
-in to the box.
+in to the box. The installer keeps its own copy in
+`/etc/runnerbox/admin-keys.pub`, so the file you name may be gone by the next
+run ([upgrade](../operations.md#upgrading-the-box)).
 
 ## 4. Provision
 

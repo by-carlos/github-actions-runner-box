@@ -8,44 +8,19 @@
 # the isolation spike chose, not a box-wide hidepid.
 
 RB_NFT_FILE=$RB_ETC/runnerbox.nft
-RB_NODE_EXPORTER_PORT=9100 # node_exporter's own default
 RB_JOURNAL_MAX=1G
 
 # --- Config values this step puts into the firewall file ----------------------
 
-is_ipv4_range() { # an address, with or without a prefix length
-	is_ipv4 "${1%%/*}" && [[ $1 != */* || ${1#*/} =~ ^(3[0-2]|[12]?[0-9])$ ]]
-}
-
-bad_value() { # <key> <problem>
-	warn "config error: $1: $2"
-	return 1
-}
-
-# read_network_config: set TRUSTED, ROUTER and PORTS from the box config.
+# read_network_config: set TRUSTED, ROUTER and PORTS from the box config, whose
+# values config_check has already judged.
 read_network_config() {
-	local listen item
-	local -a items
+	local listen
 	TRUSTED=$(config_get TRUSTED_SSH_CIDR)
 	ROUTER=$(config_get ROUTER_WAN_IP)
-	PORTS=""
-
-	[[ -n $TRUSTED ]] || bad_value TRUSTED_SSH_CIDR "is required: nothing else may reach the box"
-	[[ ,$TRUSTED, != *,,* ]] || bad_value TRUSTED_SSH_CIDR "has an empty list item"
-	mapfile -t items < <(config_list TRUSTED_SSH_CIDR)
-	for item in "${items[@]}"; do
-		is_ipv4_range "$item" || bad_value TRUSTED_SSH_CIDR "$item is not an IPv4 address or CIDR"
-	done
-	[[ -z $ROUTER ]] || is_ipv4 "$ROUTER" || bad_value ROUTER_WAN_IP "is not an IPv4 address"
-
 	listen=$(config_get METRICS_LISTEN)
-	if [[ -n $listen ]]; then
-		if ! is_ipv4 "${listen%:*}" || ! is_port "${listen##*:}"; then
-			bad_value METRICS_LISTEN "must be <IPv4 address>:<port>, or empty"
-		fi
-		PORTS=${listen##*:}
-	fi
-	if [[ $(config_get NODE_EXPORTER) == yes && $PORTS != "$RB_NODE_EXPORTER_PORT" ]]; then
+	PORTS=${listen##*:}
+	if [[ $(config_get NODE_EXPORTER) == yes ]]; then
 		PORTS=${PORTS:+$PORTS, }$RB_NODE_EXPORTER_PORT
 	fi
 }

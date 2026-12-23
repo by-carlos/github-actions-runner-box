@@ -121,13 +121,13 @@ def test_slot_rejects_come_before_any_established_accept(box):
         ("192.0.2.10:9101", "no", "9101"),
         ("", "yes", "9100"),
         ("192.0.2.10:9101", "yes", "9101, 9100"),
-        ("192.0.2.10:9100", "yes", "9100"),
+        ("192.0.2.10:9100", "no", "9100"),
     ],
 )
 def test_input_admits_ssh_and_metrics_from_the_trusted_range_only(box, listen, exporter, ports):
     trusted = "192.0.2.0/24,203.0.113.7"
     box.values.update(METRICS_LISTEN=listen, NODE_EXPORTER=exporter, TRUSTED_SSH_CIDR=trusted)
-    # The node_exporter step comes later and has its own reasons to refuse.
+    # The node_exporter step comes later and may fail on its own download.
     assert "hardening changed" in step_lines(box.install())
     text = box.read(NFT_FILE)
     expected = [
@@ -197,12 +197,12 @@ def test_the_kernel_accepts_the_table(box, optional):
 )
 def test_a_bad_network_value_changes_nothing(box, key, value):
     box.values[key] = value
+    before = box.snapshot()
     proc = box.install()
-    assert proc.returncode == 1
+    assert proc.returncode == 2
     assert f"config error: {key}: " in proc.stderr
-    assert step_lines(proc)[-1] == "hardening fail (exit 1)"
-    for name in (NFT_FILE, SSHD_FILE, "/etc/sysctl.d/zz-runnerbox.conf"):
-        assert not box.path(name).exists()
+    assert step_lines(proc) == []
+    assert box.snapshot() == before
 
 
 # --- Applying it, and running again -------------------------------------------

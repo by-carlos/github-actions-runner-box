@@ -60,6 +60,7 @@ for step in "${STEPS[@]}" upgrade; do
 done
 config_load "$CONFIG_FILE" || exit 2
 config_check || exit 2
+check_controller_config || exit 2
 
 # UPGRADE: this box was installed before. UPGRADE_OPEN: begin was called and
 # finish has not succeeded yet, so leaving now must call abort.

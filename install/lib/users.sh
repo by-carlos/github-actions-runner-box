@@ -115,7 +115,7 @@ restrict_user() { # <user>
 ensure_admin() {
 	local user entry home group root_group keys
 	user=$(config_get ADMIN_USER)
-	keys=$(rb_path "$(config_get ADMIN_SSH_KEYS_FILE)")
+	keys=$(rb_path "$(admin_keys_file)")
 	if [[ -z $(account passwd "$user") ]]; then
 		# '*' is "no password", unlike '!', which sshd may treat as locked.
 		run useradd --create-home --user-group --shell /bin/bash --password '*' "$user"

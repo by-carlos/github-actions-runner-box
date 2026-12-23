@@ -84,7 +84,9 @@ def test_order_drain_wait_replace_restart_slot_by_slot_undrain(box):
     assert proc.returncode == 0, proc.stderr
     assert seen == {"old files while busy": True}
     assert trace(box) == [
+        "drain=on files=old systemctl reset-failed runnerbox-controller.service",
         "drain=on files=old systemctl try-restart runnerbox-controller.service",
+        "drain=on files=new systemctl reset-failed runnerbox-controller.service",
         "drain=on files=new systemctl restart runnerbox-controller.service runnerbox-nft.service"
         " runnerbox-probe.timer",
         "drain=on files=new systemctl restart runnerbox-slot@1.service",
@@ -349,7 +351,7 @@ def test_rollback_keeps_both_runner_trees_usable(box):
     assert proc.returncode == 0, proc.stderr
     assert box.read(INIT) == '"""The older release."""\n'
     # The same path: drained first, slot by slot, drain off.
-    assert [line.split()[0] for line in trace(box)] == ["drain=on"] * 4
+    assert [line.split()[0] for line in trace(box)] == ["drain=on"] * 6
     assert not box.path(FLAG).exists()
     # The newer box pin stays (plan D-9); runner-upgrade goes back to the older one.
     assert os.readlink(link) == "2.301.0"

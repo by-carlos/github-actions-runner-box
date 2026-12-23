@@ -23,6 +23,7 @@ Exit codes: 0 done, 1 failed (one line names the cause), 2 usage or bad config.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import os
 import re
@@ -134,6 +135,9 @@ class RunnerUpgrade:
             say("the box was already draining; the drain ends with this upgrade")
         replace_file(self.drain, "")
         say("drain on: no new jobs")
+        # Starts by hand count against the unit's start limit: clear the count.
+        with contextlib.suppress(UpgradeError):
+            call("systemctl", "reset-failed", CONTROLLER_UNIT)
         # As in the installer (install/lib/upgrade.sh): the restart waits for a
         # poll that began before the flag, so no JIT file can appear afterwards.
         try:

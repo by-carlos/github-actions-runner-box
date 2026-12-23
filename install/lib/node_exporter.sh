@@ -16,7 +16,6 @@ NODE_EXPORTER_SHA256="5c00c5234f1ee45900b25539a5a0ab82146a098c15c16a4ec3bc855b59
 NODE_EXPORTER_URL=https://github.com/prometheus/node_exporter/releases/download
 NODE_EXPORTER_USER=node_exporter
 NODE_EXPORTER_UNIT=runnerbox-node-exporter.service
-NODE_EXPORTER_PORT=9100
 
 # node_exporter_address: the metrics page's address when one is set, else the
 # address the box uses toward the internet.
@@ -42,7 +41,7 @@ node_exporter_unit() { # <binary> <address>
 		[Service]
 		User=$NODE_EXPORTER_USER
 		Group=$NODE_EXPORTER_USER
-		ExecStart=$1 --web.listen-address=$2:$NODE_EXPORTER_PORT
+		ExecStart=$1 --web.listen-address=$2:$RB_NODE_EXPORTER_PORT
 		Restart=on-failure
 		RestartSec=10s
 		ProtectSystem=strict
@@ -107,10 +106,6 @@ step_node_exporter() {
 	address=$(node_exporter_address)
 	if [[ ! $address =~ $ipv4 || $address == 0.0.0.0 ]]; then
 		warn "no single IPv4 address for node_exporter to listen on (found '$address')"
-		return 1
-	fi
-	if [[ $(config_get METRICS_LISTEN) == *":$NODE_EXPORTER_PORT" ]]; then
-		warn "METRICS_LISTEN uses port $NODE_EXPORTER_PORT, which is node_exporter's; pick another"
 		return 1
 	fi
 

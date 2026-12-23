@@ -34,6 +34,11 @@ RB_RUN=/run/runnerbox
 RB_SLOTS_DIR=/srv/runnerbox/slots
 RB_UNIT_DIR=/etc/systemd/system
 RB_SLOT_UNIT=runnerbox-slot
+RB_CONTROLLER_UNIT=runnerbox-controller.service
+# The installed copy of ADMIN_SSH_KEYS_FILE: the file it came from may be gone
+# by the next run.
+RB_ADMIN_KEYS_FILE=$RB_ETC/admin-keys.pub
+RB_NODE_EXPORTER_PORT=9100 # node_exporter's own default
 
 # Users and ids (plan decision D-29).
 RB_USER=runnerbox
@@ -200,6 +205,23 @@ is_ipv4() {
 
 is_port() { [[ $1 =~ ^[1-9][0-9]{0,4}$ ]] && (($1 <= 65535)); }
 
+is_ipv4_range() { # an address, with or without a prefix length
+	is_ipv4 "${1%%/*}" && [[ $1 != */* || ${1#*/} =~ ^(3[0-2]|[12]?[0-9])$ ]]
+}
+
+# admin_keys_file: where this run reads the admin's public keys: the configured
+# file, or the installed copy once that file is gone (the first install deletes
+# a login account's own key file, and /run is empty after a reboot).
+admin_keys_file() {
+	local configured
+	configured=$(config_get ADMIN_SSH_KEYS_FILE)
+	if [[ ! -e $(rb_path "$configured") && -f $(rb_path "$RB_ADMIN_KEYS_FILE") ]]; then
+		echo "$RB_ADMIN_KEYS_FILE"
+	else
+		echo "$configured"
+	fi
+}
+
 # slot_runtime_max: the outer time limit of a slot, in seconds, from the
 # configured timeouts. run-slot reads the timeouts, so it also judges them: it
 # prints a config error and fails on a bad one. It is found from this file, not
@@ -207,6 +229,33 @@ is_port() { [[ $1 =~ ^[1-9][0-9]{0,4}$ ]] && (($1 <= 65535)); }
 slot_runtime_max() {
 	IDLE_TIMEOUT=$(config_get IDLE_TIMEOUT) JOB_TIMEOUT_HOURS=$(config_get JOB_TIMEOUT_HOURS) \
 		bash "$(dirname "${BASH_SOURCE[0]}")/../libexec/run-slot" --print-runtime-max
+}
+
+# _check_network: the values the firewall and node_exporter are built from.
+_check_network() {
+	local value item listen
+	local -a items
+	value=$(config_get TRUSTED_SSH_CIDR)
+	if [[ -z $value ]]; then
+		_config_bad TRUSTED_SSH_CIDR "is required: nothing else may reach the box"
+	elif [[ ,$value, == *,,* ]]; then
+		_config_bad TRUSTED_SSH_CIDR "has an empty list item"
+	else
+		IFS=, read -r -a items <<<"$value"
+		for item in "${items[@]}"; do
+			is_ipv4_range "$item" || _config_bad TRUSTED_SSH_CIDR "$item is not an IPv4 address or CIDR"
+		done
+	fi
+	value=$(config_get ROUTER_WAN_IP)
+	[[ -z $value ]] || is_ipv4 "$value" || _config_bad ROUTER_WAN_IP "is not an IPv4 address"
+
+	listen=$(config_get METRICS_LISTEN)
+	[[ -n $listen ]] || return 0
+	if ! is_ipv4 "${listen%:*}" || ! is_port "${listen##*:}"; then
+		_config_bad METRICS_LISTEN "must be <IPv4 address>:<port>, or empty"
+	elif [[ $(config_get NODE_EXPORTER) == yes && ${listen##*:} == "$RB_NODE_EXPORTER_PORT" ]]; then
+		_config_bad METRICS_LISTEN "uses port $RB_NODE_EXPORTER_PORT, which is node_exporter's; pick another"
+	fi
 }
 
 # config_check: the values the installer itself relies on. Prints every
@@ -228,6 +277,9 @@ config_check() {
 	[[ $(config_get SLOT_MEMORY_MAX) =~ ^([1-9][0-9]*[KMGT])?$ ]] ||
 		_config_bad SLOT_MEMORY_MAX "must be a size with a unit, such as 2G or 1536M"
 	slot_runtime_max >/dev/null || RB_CONFIG_BAD=1
+	_check_network
+	[[ $(config_get DRAIN_WAIT_MINUTES) =~ ^[0-9]{0,4}$ ]] ||
+		_config_bad DRAIN_WAIT_MINUTES "must be a whole number of minutes"
 	for key in SLOT_DISK_SHARED NODE_EXPORTER; do
 		value=$(config_get "$key")
 		[[ $value =~ ^(yes|no)?$ ]] || _config_bad "$key" "must be yes or no"

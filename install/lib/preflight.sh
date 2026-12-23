@@ -122,10 +122,13 @@ check_key() {
 }
 
 _check_inputs() {
-	local found keys
+	local found keys configured
 	found=$(check_key)
 	[[ -z $found ]] || _problem "${found%%|*}" "${found#*|}"
-	keys=$(config_get ADMIN_SSH_KEYS_FILE)
+	configured=$(config_get ADMIN_SSH_KEYS_FILE)
+	keys=$(admin_keys_file)
+	[[ $keys == "$configured" ]] ||
+		warn "preflight: $configured is not there; using the installed copy $keys"
 	grep -qE '^[^#[:space:]]' "$(rb_path "$keys")" 2>/dev/null ||
 		_problem "no SSH public key in $keys (ADMIN_SSH_KEYS_FILE)" "put the admin's public keys there"
 }

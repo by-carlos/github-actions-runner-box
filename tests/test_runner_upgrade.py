@@ -252,3 +252,12 @@ def test_needs_root(box):
     proc = upgrade(box, NEW, "0" * 64, RB_ROOT="")
     assert proc.returncode == 2
     assert proc.stderr == "runner-upgrade: run as root\n"
+
+
+def test_the_start_limit_is_cleared_before_the_restart_and_a_failure_is_ignored(box):
+    good = runner_tarball(box, NEW)
+    proc = upgrade(box, NEW, good, MOCK_FAIL="^systemctl reset-failed")
+    assert proc.returncode == 0, proc.stderr
+    unit = "runnerbox-controller.service"
+    calls = [line for line in box.log if unit in line]
+    assert calls == [f"systemctl reset-failed {unit}", f"systemctl try-restart {unit}"]
