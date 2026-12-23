@@ -3,6 +3,28 @@
 # config, the App key and the runtime directories (design D10 step 5, D3, D4).
 # Step contract: install/lib/common.sh.
 
+# check_controller_config: load the config the way the new controller will, so
+# that a value only it reads stops the installer before anything is replaced.
+# Returns 2 on a bad one. Skipped when there is no Python 3.11 to ask; the
+# preflight refuses any box but one that has it.
+check_controller_config() {
+	python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null || return 0
+	python3 -I -B - "$HERE/../controller" "$CONFIG_FILE" <<-'EOF' || return 2
+		import sys
+
+		sys.path.insert(0, sys.argv[1])
+		from runnerbox import config
+		from runnerbox.daemon import Settings
+
+		try:
+		    values = config.load(sys.argv[2])
+		    Settings.from_config(values)
+		    config.get_list(values, "REPO_ALLOWLIST")
+		except config.ConfigError as err:
+		    sys.exit(f"config error: {err.detail}")
+	EOF
+}
+
 install_package() {
 	local source=$HERE/../controller/runnerbox dest new old
 	dest=$(rb_path "$RB_CONTROLLER_DIR")
@@ -43,10 +65,13 @@ install_command() {
 	put_file "$RB_TMP/runnerbox" "$RB_COMMAND" 755 root:root
 }
 
-# The installed config names the installed key: the staged copy will be gone.
+# The installed config names the installed key and admin keys: the files they
+# were taken from may be gone by the next run.
 install_config() {
-	awk -v key="$RB_KEY_FILE" \
-		'/^GITHUB_APP_KEY_FILE=/ { print "GITHUB_APP_KEY_FILE=" key; next } { print }' \
+	awk -v key="$RB_KEY_FILE" -v admin="$RB_ADMIN_KEYS_FILE" '
+		/^GITHUB_APP_KEY_FILE=/ { print "GITHUB_APP_KEY_FILE=" key; next }
+		/^ADMIN_SSH_KEYS_FILE=/ { print "ADMIN_SSH_KEYS_FILE=" admin; next }
+		{ print }' \
 		"$CONFIG_FILE" >"$RB_TMP/box.env"
 	put_file "$RB_TMP/box.env" "$RB_CONFIG_FILE" 640 "root:$RB_USER"
 }
@@ -112,6 +137,7 @@ step_controller() {
 	for script in "$HERE"/libexec/*; do
 		put_file "$script" "$RB_LIBEXEC_DIR/$(basename "$script")" 755 root:root
 	done
+	put_file "$(rb_path "$(admin_keys_file)")" "$RB_ADMIN_KEYS_FILE" 644 root:root
 	install_config
 	install_key
 	install_runtime_dirs

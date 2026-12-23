@@ -8,6 +8,13 @@ All notable changes to this project are documented here. The format is
 
 ### Fixed
 
+- A bad network, node_exporter or controller value in `box.env` stops the
+  installer with exit code 2 before anything on the box changes.
+- Several installer runs or runner upgrades in a short time no longer reach the
+  controller's start limit and leave it stopped.
+- The installer keeps a copy of the administrator's public keys in
+  `/etc/runnerbox/admin-keys.pub` and names it in the installed `box.env`, so a
+  re-run no longer fails when the original key file is gone.
 - Operations guide: a box that may be compromised has its own order for
   replacing the App key, which never puts the new key on that box. The routine
   rotation says to keep an SSH session open, so the copied key is not removed

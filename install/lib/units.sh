@@ -45,6 +45,7 @@ start_all() { # <unit...>
 # are restarted here, so they run the new files; the slots belong to the
 # upgrade hook, which restarts them one by one and ends the drain.
 restart_all() {
+	run systemctl reset-failed "$RB_CONTROLLER_UNIT" 2>/dev/null || true
 	((${#units[@]} == 0)) || run systemctl restart "${units[@]}"
 	run_step step_upgrade_finish
 	log_step upgrade_finish "$STEP_RC" || return 1

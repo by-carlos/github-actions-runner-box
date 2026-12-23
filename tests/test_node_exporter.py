@@ -114,21 +114,21 @@ def test_a_dry_run_plans_it_and_changes_nothing(on):
 
 
 @pytest.mark.parametrize(
-    ("change", "message"),
+    ("change", "code", "message"),
     [
-        (lambda b: pin(b, VERSION, "0" * 64), "does not match the pinned SHA-256"),
-        (lambda b: pin(b, "", ""), "pins no node_exporter version"),
-        (lambda b: b.values.update(METRICS_LISTEN="0.0.0.0:9101"), "no single IPv4 address"),
-        # The hardening step, which runs earlier, already refuses this one.
-        (lambda b: b.values.update(METRICS_LISTEN="box:9101"), "config error: METRICS_LISTEN"),
-        (lambda b: b.values.update(METRICS_LISTEN="192.0.2.10:9100"), "pick another"),
+        (lambda b: pin(b, VERSION, "0" * 64), 1, "does not match the pinned SHA-256"),
+        (lambda b: pin(b, "", ""), 1, "pins no node_exporter version"),
+        # The config checks refuse these before any step runs.
+        (lambda b: b.values.update(METRICS_LISTEN="0.0.0.0:9101"), 2, "not every address"),
+        (lambda b: b.values.update(METRICS_LISTEN="box:9101"), 2, "config error: METRICS_LISTEN"),
+        (lambda b: b.values.update(METRICS_LISTEN="192.0.2.10:9100"), 2, "pick another"),
     ],
     ids=["checksum", "no-pin", "wildcard", "host-name", "port-clash"],
 )
-def test_it_refuses_and_installs_nothing(on, change, message):
+def test_it_refuses_and_installs_nothing(on, change, code, message):
     change(on)
     proc = on.install()
-    assert proc.returncode == 1
+    assert proc.returncode == code, proc.stderr
     assert message in proc.stderr
     assert not on.path(BINARY).exists()
     assert not on.path(UNIT).exists()

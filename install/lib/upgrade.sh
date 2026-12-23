@@ -125,10 +125,13 @@ step_upgrade_begin() {
 		return 1
 	fi
 	drain_on
+	# Starts by hand count against the unit's start limit too: clear the count, so
+	# that a few installer runs in a row do not leave the controller stopped.
+	run systemctl reset-failed "$RB_CONTROLLER_UNIT" 2>/dev/null || true
 	# The controller may be in the middle of a poll that began before the flag.
 	# A restart waits for that poll to end, so any JIT file it handed out is
 	# there to be seen, and every later poll sees the flag.
-	run systemctl try-restart runnerbox-controller.service ||
+	run systemctl try-restart "$RB_CONTROLLER_UNIT" ||
 		warn "the controller did not restart; it hands out nothing while it is down"
 	wait_until_idle "$((10#$minutes))"
 	return "$(step_result)"
