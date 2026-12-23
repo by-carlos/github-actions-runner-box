@@ -11,6 +11,13 @@ All notable changes to this project are documented here. The format is
 - Licence: PolyForm Noncommercial 1.0.0. Commercial use needs a licence from
   the owner, and outside contributions need a written agreement first.
 
+### Fixed
+
+- A drain or outside-layer flag no longer hides waiting jobs: the controller
+  still lists them, so `queue-stuck` fires and `runnerbox status` counts them.
+  A drain that lasts longer than `QUEUE_ALERT_MINUTES` with jobs waiting,
+  such as a slow upgrade, now sends that alert.
+
 ## [0.1.1]
 
 Five fixes for defects that a review found after 0.1.0: the App key rotation

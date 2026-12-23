@@ -13,11 +13,11 @@ to do and hands single-use JIT configurations to free slots:
 4. Clean up: delete the registration of a runner that took no job within
    ``IDLE_TIMEOUT``, of an idle runner whose repository is no longer served,
    and of an offline registration of this box's that no slot holds.
-5. Unless the drain flag or the outside-layer flag is set (plan D-21), find
-   the queued jobs, compute the shortfall, give free slots round-robin and,
-   for each grant, mint a JIT configuration and write it into the slot. A
-   slot whose filesystem is below the free-space or free-inode threshold
-   (plan D-22) is not handed out.
+5. Find the queued jobs, which the health check ages. Unless the drain flag or
+   the outside-layer flag is set (plan D-21), compute the shortfall, give free
+   slots round-robin and, for each grant, mint a JIT configuration and write it
+   into the slot. A slot whose filesystem is below the free-space or free-inode
+   threshold (plan D-22) is not handed out.
 
 After each cycle the service loop reports the box's health (design D15): it
 sends the heartbeat (``heartbeat``), checks the runner's deprecation dates
@@ -515,11 +515,12 @@ class Daemon:
         elif self.ledger.observe(registrations):
             self._dirty = True
         self._cleanup(registrations, repos, now, report)
-        if not report.minting:
-            return
+        # Listed even when nothing is handed out: the health check needs the ages.
         queues = self._ask_each(registrations, lambda repo: self.client.queued_jobs(repo, s.labels))
         jobs = [job for queue in queues.values() for job in queue]
         report.jobs, report.queued = jobs, queued_by_repo(jobs)
+        if not report.minting:
+            return
         need = shortfall(
             report.queued, self.ledger.idle_by_repo(), self.ledger.held_by_repo(), s.cap
         )

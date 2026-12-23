@@ -26,6 +26,7 @@ from runnerbox import daemon as dm
 from runnerbox import github as gh
 from runnerbox.config import ConfigError
 from runnerbox.daemon import BoxPaths, Daemon, GitHubState, Notifier, Settings
+from runnerbox.health import Reason
 from runnerbox.ledger import load as load_ledger
 from runnerbox.slots import SlotPaths, SlotState
 
@@ -101,6 +102,7 @@ class Box:
             drain=tmp_path / "drain",
             outside_layer=tmp_path / "outside-layer-open",
             slots=SlotPaths(tmp_path / "state", tmp_path / "drop", tmp_path / "slots"),
+            status=tmp_path / "status.json",
         )
         for n in range(1, slots + 1):
             for d in (self.paths.slots.state_dir(n), self.paths.slots.drop_dir(n)):
@@ -278,7 +280,7 @@ def test_a_stop_flag_stops_minting_and_logs_its_age(box, caplog, flag, level):
     report = b.daemon.cycle()
     assert b.mints() == []
     assert not b.jit(1).exists()
-    assert not b.fake.calls("GET", f"/repos/{REPO}/actions/runs")  # no polling for jobs
+    assert report.queued == {REPO: 1}  # listed, only the hand-out is skipped
     assert not report.minting
     (line,) = logged(caplog, level)
     assert f"{path}" in line and "set for 5min: not minting" in line
@@ -290,6 +292,21 @@ def test_a_stop_flag_stops_minting_and_logs_its_age(box, caplog, flag, level):
     path.unlink()
     b.daemon.cycle()
     assert len(b.mints()) == 1
+
+
+def test_a_drained_box_with_a_stuck_job_sends_a_fail_ping(box):
+    b = box(heartbeat_url="https://hc.example.invalid/ping/a")
+    b.ready(1)
+    b.queue()
+    b.paths.drain.write_text("")
+    sent = []
+    b.daemon.heartbeat.send = lambda url, health, now: sent.append(health)
+    b.daemon.report_health(b.daemon.cycle())
+    assert Reason.QUEUE_STUCK not in sent[-1].failing  # first seen just now
+    b.clock.now += b.daemon.settings.queue_alert
+    b.daemon.report_health(b.daemon.cycle())
+    assert Reason.QUEUE_STUCK in sent[-1].failing
+    assert b.mints() == []
 
 
 def test_low_disk_stops_minting_and_is_reported(box, caplog):
