@@ -12,11 +12,13 @@ RB_JOURNAL_MAX=1G
 
 # --- Config values this step puts into the firewall file ----------------------
 
-# read_network_config: set TRUSTED, ROUTER and PORTS from the box config, whose
-# values config_check has already judged.
+# read_network_config: set TRUSTED, SCRAPERS, ROUTER and PORTS from the box
+# config, whose values config_check has already judged.
 read_network_config() {
 	local listen
 	TRUSTED=$(config_get TRUSTED_SSH_CIDR)
+	SCRAPERS=$(config_get METRICS_CIDR)
+	SCRAPERS=${SCRAPERS:-$TRUSTED}
 	ROUTER=$(config_get ROUTER_WAN_IP)
 	listen=$(config_get METRICS_LISTEN)
 	PORTS=${listen##*:}
@@ -68,7 +70,8 @@ slots_have_ids() {
 # render_table: the template with the box's values. A rule whose optional value
 # is empty is left out.
 render_table() {
-	local -a edits=(-e "s|@SLOT_IDS@|$(slot_ids)|" -e "s|@TRUSTED@|${TRUSTED//,/, }|")
+	local -a edits=(-e "s|@SLOT_IDS@|$(slot_ids)|" -e "s|@TRUSTED@|${TRUSTED//,/, }|"
+		-e "s|@SCRAPERS@|${SCRAPERS//,/, }|")
 	if [[ -n $ROUTER ]]; then
 		edits+=(-e "s|@ROUTER_WAN_IP@|$ROUTER|")
 	else
@@ -199,7 +202,7 @@ end_provisioning_access() {
 }
 
 step_hardening() {
-	local admin TRUSTED ROUTER PORTS
+	local admin TRUSTED SCRAPERS ROUTER PORTS
 	admin=$(config_get ADMIN_USER)
 	read_network_config
 	harden_system

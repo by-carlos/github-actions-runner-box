@@ -33,8 +33,9 @@ CONFIG = {
     "ROUTER_WAN_IP": "203.0.113.7",
     "TRUSTED_SSH_CIDR": "198.51.100.8,198.51.100.16/28",
     "METRICS_PORTS": "9100,9101",
+    "METRICS_CIDR": "198.51.100.40",
 }
-OPTIONAL = {"ROUTER_WAN_IP", "METRICS_PORTS"}
+OPTIONAL = {"ROUTER_WAN_IP", "METRICS_PORTS", "METRICS_CIDR"}
 CHECKS = ["uci changes network", "uci changes dhcp", "uci changes firewall"]
 COMMITS = ["uci commit network", "uci commit dhcp", "uci commit firewall"]
 RELOADS = ["network reload", "dnsmasq reload", "firewall reload"]
@@ -115,7 +116,7 @@ def test_apply_runs_exactly_the_golden_batch_then_commits_and_reloads(router):
 def test_every_section_starts_empty_so_a_second_run_adds_no_duplicates():
     lines = GOLDEN.read_text().splitlines()
     sections = [line for line in dict.fromkeys(lines) if re.fullmatch(r"set \w+\.\w+=\w+", line)]
-    assert len(sections) == 8
+    assert len(sections) == 9
     for line in sections:
         name = line.split()[1].split("=")[0]
         start = lines.index(line)
@@ -123,11 +124,32 @@ def test_every_section_starts_empty_so_a_second_run_adds_no_duplicates():
         assert not any(f" {name}." in earlier for earlier in lines[:start])
 
 
-def test_optional_values_left_empty(router):
-    router.write({**CONFIG, "ROUTER_WAN_IP": "", "METRICS_PORTS": ""})
+NO_METRICS_RULE = "set firewall.ci_metrics=rule\ndelete firewall.ci_metrics\n"
+
+
+def golden_without_metrics_rule() -> str:
+    """The golden batch with the scraper's rule removed, not just left out:
+    an earlier run may have made one."""
+    before, _ = GOLDEN.read_text().split(NO_METRICS_RULE)
+    return before + NO_METRICS_RULE
+
+
+def test_without_a_scraper_of_its_own_the_trusted_side_reads_the_metrics(router):
+    router.write({**CONFIG, "METRICS_CIDR": ""})
     proc = router.run()
     assert proc.returncode == 0, proc.stderr
-    expected = GOLDEN.read_text().replace("'22 9100 9101'", "'22'")
+    assert proc.stdout == golden_without_metrics_rule().replace(
+        "ci_trusted.dest_port='22'", "ci_trusted.dest_port='22 9100 9101'"
+    )
+
+
+# A scraper without ports must get no rule: one without dest_port admits every port.
+@pytest.mark.parametrize("scraper", ["", "198.51.100.40"])
+def test_optional_values_left_empty(router, scraper):
+    router.write({**CONFIG, "ROUTER_WAN_IP": "", "METRICS_PORTS": "", "METRICS_CIDR": scraper})
+    proc = router.run()
+    assert proc.returncode == 0, proc.stderr
+    expected = golden_without_metrics_rule()
     expected = expected.replace("add_list firewall.ci_reject.dest_ip='203.0.113.7'\n", "")
     assert proc.stdout == expected
 
@@ -243,6 +265,8 @@ BAD_VALUES = [
     ("TRUSTED_SSH_CIDR", ",198.51.100.8"),
     ("METRICS_PORTS", "9100,65536"),
     ("METRICS_PORTS", "9100-9200"),
+    ("METRICS_CIDR", "198.51.100.0/33"),
+    ("METRICS_CIDR", "198.51.100.40,"),
 ]
 
 

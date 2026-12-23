@@ -137,9 +137,26 @@ def test_input_admits_ssh_and_metrics_from_the_trusted_range_only(box, listen, e
         "ip saddr @trusted tcp dport 22 accept",
     ]
     if ports:
-        expected.append(f"ip saddr @trusted tcp dport {{ {ports} }} accept")
+        expected.append(f"ip saddr @scrapers tcp dport {{ {ports} }} accept")
     assert rules(text, "input") == expected
     assert elements(text, "trusted") == "192.0.2.0/24, 203.0.113.7"
+    assert elements(text, "scrapers") == elements(text, "trusted")
+
+
+def test_a_scraper_of_its_own_gets_the_metrics_ports_and_no_ssh(box):
+    box.values.update(
+        METRICS_LISTEN="192.0.2.10:9101",
+        TRUSTED_SSH_CIDR="192.0.2.0/24",
+        METRICS_CIDR="198.51.100.7,203.0.113.0/28",
+    )
+    install(box)
+    text = box.read(NFT_FILE)
+    assert elements(text, "trusted") == "192.0.2.0/24"
+    assert elements(text, "scrapers") == "198.51.100.7, 203.0.113.0/28"
+    assert rules(text, "input")[-2:] == [
+        "ip saddr @trusted tcp dport 22 accept",
+        "ip saddr @scrapers tcp dport { 9101 } accept",
+    ]
 
 
 def test_slots_of_an_earlier_larger_size_stay_covered(box):
@@ -166,7 +183,12 @@ def test_the_kernel_accepts_the_table(box, optional):
         pytest.skip("no nft in an unprivileged network namespace on this machine")
     if optional:
         # Overlapping trusted ranges are fine too.
-        install(box, METRICS_LISTEN="192.0.2.10:9101", TRUSTED_SSH_CIDR="192.0.2.0/24,192.0.2.7")
+        install(
+            box,
+            METRICS_LISTEN="192.0.2.10:9101",
+            TRUSTED_SSH_CIDR="192.0.2.0/24,192.0.2.7",
+            METRICS_CIDR="198.51.100.7,198.51.100.0/28",
+        )
     else:
         install(box, ROUTER_WAN_IP="")
     file = str(box.path(NFT_FILE))
@@ -189,6 +211,9 @@ def test_the_kernel_accepts_the_table(box, optional):
         ("TRUSTED_SSH_CIDR", "192.0.2.0/33"),
         ("TRUSTED_SSH_CIDR", "192.0.2.0/24,"),
         ("TRUSTED_SSH_CIDR", "lan.example"),  # nft would look it up in DNS
+        ("METRICS_CIDR", "198.51.100.7/33"),
+        ("METRICS_CIDR", ",198.51.100.7"),
+        ("METRICS_CIDR", "scraper.example"),
         ("ROUTER_WAN_IP", "198.51.100.256"),
         ("ROUTER_WAN_IP", "0.0.0.0/0"),
         ("METRICS_LISTEN", "9101"),

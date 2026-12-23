@@ -61,7 +61,8 @@ A CI VLAN and firewall zone on the router. Follow
   [reject set](#the-reject-set) in front of it;
 - input to the router: DHCP only, with a public DNS resolver handed out;
 - IPv6 off on the CI device, the zone covering both families;
-- from the trusted side: TCP 22 and, when enabled, the metrics ports.
+- from the trusted side: TCP 22 and, when enabled, the metrics ports, which
+  `METRICS_CIDR` can give to your scraper alone.
 
 Tag the VLAN **only on the hypervisor's switch port**. Never turn on VLAN
 filtering for the whole LAN bridge to get it: that touches every wired and
@@ -79,8 +80,8 @@ the hypervisor (the VM's network card) or on a separate device. It must:
 1. drop all IPv6;
 2. drop outbound IPv4 to the [reject set](#the-reject-set);
 3. block address and MAC spoofing;
-4. allow inbound only SSH, and the metrics ports when enabled, from your
-   trusted addresses (including the hypervisor's).
+4. allow inbound only SSH from your trusted addresses (including the
+   hypervisor's), and the metrics ports, when enabled, from your scraper.
 
 This project documents these rules; it neither builds nor tests them.
 
@@ -267,8 +268,12 @@ connects to the box.
 - `METRICS_LISTEN=<box address>:9101` turns on the controller's page at
   `/metrics`.
 - `NODE_EXPORTER=yes` adds node_exporter on port 9100.
-- Admit those ports from the scraper in `TRUSTED_SSH_CIDR` and in the outside
-  layer (`METRICS_PORTS` for the router script).
+- `METRICS_CIDR=<scraper address>` admits the scraper to those ports and to
+  nothing else. The addresses in `TRUSTED_SSH_CIDR` then keep SSH and lose the
+  metrics. While it is empty, `TRUSTED_SSH_CIDR` may read them, so a scraper
+  listed there can also reach SSH.
+- Admit the scraper in the outside layer too (`METRICS_PORTS` and
+  `METRICS_CIDR` for the router script).
 
 Job names come from whoever can push, so limit what the scraper accepts. The
 page has at most 204 job series per served repository, and at most 3 labels of
