@@ -53,7 +53,10 @@ says the last ping was not delivered or is too old.
 
 1. Is the VM running? On the hypervisor: `qm status <VMID>`.
 2. On the box: `runnerbox status`. A line saying the controller has not written
-   its status for a while means it is stopped or hung.
+   its status for a while means it is stopped, hung, or still in a long cycle
+   because GitHub is slow: then `journalctl -u runnerbox-controller` keeps
+   showing `retrying in` or `rate limited, waiting` lines
+   ([github-outage](#github-outage)).
 3. A `heartbeat` warning with "not delivered" means the box works but the last
    ping failed; the text names the error.
 

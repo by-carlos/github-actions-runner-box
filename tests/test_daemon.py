@@ -584,6 +584,24 @@ def test_a_reset_slot_drops_its_runner_from_the_ledger(box):
     assert list(load_ledger(b.paths.ledger)) == []
 
 
+def test_a_runner_handed_out_late_in_a_slow_cycle_is_not_idle_yet(box):
+    b = box(idle_timeout=300)
+    b.ready(1)
+    b.queue()
+
+    def slow_mint(rec):
+        b.clock.now += 400  # the cycle outlasts the idle timeout
+        return minted(rec)
+
+    b.fake.route("POST", MINT, (201, slow_mint))
+    (entry,) = b.daemon.cycle().handed
+    b.fake.route("GET", RUNNERS, (200, {"runners": [runner_json(entry.runner_id, entry.name)]}))
+    b.clock.now += 30
+    assert b.daemon.cycle().deleted == []
+    b.clock.now += 300
+    assert b.daemon.cycle().deleted == [entry.name]
+
+
 def test_an_idle_runner_is_deleted_after_the_idle_timeout(box):
     b = box(idle_timeout=300)
     b.ready(1)
@@ -693,6 +711,76 @@ def test_ready_and_watchdog_messages_are_sent(box, notify_socket):
     assert after_cycle.startswith("WATCHDOG=1\nSTATUS=cycle: github=ok")
     assert messages[2:] == ["WATCHDOG=1"] * 3 + ["STOPPING=1"]  # pinged while waiting
     assert sleeps == [1.0, 1.0, 1.0]
+
+
+class WatchdogTimes(Notifier):
+    """Notes when each watchdog ping was sent, on the simulated clock."""
+
+    def __init__(self, clock) -> None:
+        super().__init__(address="")
+        self.clock = clock
+        self.pings = [clock()]
+
+    def watchdog(self, status: str = "") -> bool:
+        self.pings.append(self.clock())
+        return True
+
+
+@pytest.mark.parametrize("slow", ["fourth-try", "retry-after"])
+def test_a_slow_github_does_not_starve_the_watchdog(box, key, slow):
+    """Every request is slow; the cycle outlasts WatchdogSec, the pings do not."""
+    b = box()
+    b.ready(1)
+    notifier = b.daemon.notifier = WatchdogTimes(b.clock)
+    tries = {}
+
+    def passes(seconds):
+        b.clock.now += seconds
+
+    client = gh.GitHubClient(
+        "12345", key, OWNER, api_url=b.client.api_url, clock=b.clock, sleep=passes,
+        keep_alive=notifier.watchdog,
+    )  # fmt: skip
+    real = client._once
+
+    def slow_once(method, url, data, hdrs):
+        tries[method, url] = attempt = tries.get((method, url), 0) + 1
+        if slow == "retry-after" and attempt == 1:
+            return gh._Response(429, {"retry-after": "60"}, b""), ""
+        if slow == "fourth-try" and attempt <= gh.RETRIES:
+            passes(client.timeout)
+            return None, "network failure (TimeoutError)"
+        return real(method, url, data, hdrs)
+
+    client._once = slow_once
+    b.daemon.client = client
+    b.daemon.sleep = lambda seconds: b.daemon.request_stop()
+    assert b.daemon.run(install_signals=False) == 0
+
+    unit = {k: v for s, k, v in unit_lines() if s == "Service"}
+    limit = dm.parse_duration("WatchdogSec", unit["WatchdogSec"], 0)
+    pings = notifier.pings
+    assert pings[-1] - pings[0] > limit  # without the pings systemd would kill it
+    assert max(b - a for a, b in zip(pings, pings[1:], strict=False)) <= limit / 2
+    assert b.daemon.last_report.github is GitHubState.OK
+    assert b.paths.status.exists()
+
+
+def test_main_gives_the_first_and_the_reloaded_client_the_watchdog(tmp_path, key, monkeypatch):
+    conf = box_env(tmp_path, key)
+    monkeypatch.setattr(dm, "setup_logging", lambda: None)
+    seen = []
+
+    def run(daemon):
+        first = daemon.client
+        assert daemon.reload() is True
+        assert daemon.client is not first
+        seen.extend(c._keep_alive == daemon.notifier.watchdog for c in (first, daemon.client))
+        return 0
+
+    monkeypatch.setattr(Daemon, "run", run)
+    assert dm.main(["--config", str(conf)]) == 0
+    assert seen == [True, True]
 
 
 def test_notifier_reads_the_systemd_environment(monkeypatch):
