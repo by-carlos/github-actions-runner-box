@@ -16,7 +16,9 @@ and operate a runner box.
   `python3-cryptography` from apt. No PyPI packages on the box.
 - Config files are `KEY=VALUE`, parsed strictly and never sourced.
 - **No estate details** in any tracked file or commit message: no real host
-  names, addresses, repository or account names. Use documentation addresses
+  names, addresses, repository or account names. The one exception is the
+  owner's name and profile links in `NOTICE` and the README's licence section.
+  Use documentation addresses
   (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`) and placeholders.
   Keep your own strings in `.git/info/estate-patterns`, and turn on the
   pre-push scan with `git config core.hooksPath tools/hooks`.
