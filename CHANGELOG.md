@@ -32,6 +32,13 @@ All notable changes to this project are documented here. The format is
   still served.
 - A damaged App key is a config error: a reload keeps the working key, and a
   start exits with code 2.
+- After a reboot the box hands out no job until a clean run of the root probes.
+  Before, a reboot forgot that a probe had got through. Jobs wait a few minutes
+  after each reboot, and the heartbeat reports `outside-layer-open` meanwhile.
+- The root probes run two to three minutes after boot, without a random delay.
+  A failed run is repeated after five minutes, and two runs never overlap.
+- `doctor` replaces a link planted under the outside-layer flag's name instead
+  of writing through it.
 
 ## [0.1.0]
 

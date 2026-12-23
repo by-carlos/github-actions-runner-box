@@ -749,7 +749,8 @@ network every probe looks blocked.
 
 A failed root probe fails `doctor`, and the provisioner exits non-zero on it
 (D12). A root-run timer repeats the root probes, and a failure stops
-hand-outs and sends the heartbeat's `outside-layer-open` fail ping (D15). A
+hand-outs and sends the heartbeat's `outside-layer-open` fail ping (D15).
+Every boot starts with hand-outs stopped until a clean run. A
 router reset, a firmware upgrade or a debugging rule is then caught within
 hours, not at the next install.
 

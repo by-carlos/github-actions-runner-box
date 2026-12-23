@@ -184,7 +184,10 @@ systemctl)
 	esac
 	;;
 systemd-tmpfiles)
-	while read -r type path mode user group; do
+	while read -r type path mode user group _ text; do
+		if [[ $type == 'f!' && " $* " == *' --boot '* && ! -e $RB_ROOT$path ]]; then
+			printf %s "$text" >"$RB_ROOT$path"
+		fi
 		[[ $type == d ]] || continue
 		mkdir -p "$RB_ROOT$path"
 		echo "$(/usr/bin/stat -c '%d:%i' "$RB_ROOT$path") $user:$group" >>"$state/owners"
