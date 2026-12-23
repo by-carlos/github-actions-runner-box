@@ -34,6 +34,9 @@ RB_RUN=/run/runnerbox
 RB_SLOTS_DIR=/srv/runnerbox/slots
 RB_UNIT_DIR=/etc/systemd/system
 RB_SLOT_UNIT=runnerbox-slot
+# One installer or runner-upgrade at a time: both set and remove the drain flag
+# and replace files. controller/runnerbox/cmd_runner_upgrade.py takes it too.
+RB_LOCK_FILE=/run/lock/runnerbox-upgrade.lock
 RB_CONTROLLER_UNIT=runnerbox-controller.service
 # The installed copy of ADMIN_SSH_KEYS_FILE: the file it came from may be gone
 # by the next run.
@@ -66,6 +69,21 @@ subid_start() { echo "$((RB_SUBID_BASE + ($1 - 1) * RB_SUBID_COUNT))"; }
 # box_installed: a box counts as installed once its controller unit is in
 # place; that is the first moment slots and jobs can be running.
 box_installed() { [[ -f $(rb_path "$RB_UNIT_DIR/runnerbox-controller.service") ]]; }
+
+# lock_box: take the lock and hold it until this shell ends, so never call it
+# through run_step, whose subshell would let it go.
+lock_box() {
+	local file fd
+	file=$(rb_path "$RB_LOCK_FILE")
+	mkdir -p -- "$(dirname -- "$file")" || return 1
+	# Root's alone: whoever can open the file can hold the lock.
+	(umask 077 && : >>"$file") || return 1
+	exec {fd}>>"$file" || return 1
+	flock -n "$fd" && return 0
+	warn "another install.sh or runner-upgrade is running on this box (lock $RB_LOCK_FILE)"
+	warn "  nothing was changed; run the installer again when it has finished"
+	return 1
+}
 
 # --- Running steps ------------------------------------------------------------
 
