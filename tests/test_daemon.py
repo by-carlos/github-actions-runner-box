@@ -309,7 +309,7 @@ def test_a_drained_box_with_a_stuck_job_sends_a_fail_ping(box):
     assert b.mints() == []
 
 
-def test_a_low_slot_filesystem_stops_minting_though_the_home_reads_free(box):
+def test_a_low_slot_filesystem_stops_minting_though_the_home_reads_free(box, caplog):
     # Under an XFS project quota a wiped home reports the quota's free space, not the disk's.
     b = box(slots=1)
     b.ready(1)
@@ -325,6 +325,9 @@ def test_a_low_slot_filesystem_stops_minting_though_the_home_reads_free(box):
     assert report.disk_low == [1]
     assert b.mints() == []
     assert not b.jit(1).exists()
+    # The home's own 90% free would mislead: the line names the filesystem instead.
+    assert "slot 1: slot filesystem low: not handed out" in caplog.text
+    assert "90.0% space" not in caplog.text
 
 
 def test_low_disk_stops_minting_and_is_reported(box, caplog):

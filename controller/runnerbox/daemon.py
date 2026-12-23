@@ -482,7 +482,7 @@ class Daemon:
                 log.error("slot %d: cannot read free space of %s: %s", slot.number, home, exc)
                 low.append(slot.number)
                 continue
-            if filesystem_low or free.low(s.fs_min_free, s.fs_min_inodes):
+            if free.low(s.fs_min_free, s.fs_min_inodes):
                 log.warning(
                     "slot %d: disk low (%.1f%% space, %.1f%% inodes free; minimum %g%% and"
                     " %g%%): not handed out",
@@ -492,6 +492,9 @@ class Daemon:
                     s.fs_min_free,
                     s.fs_min_inodes,
                 )
+                low.append(slot.number)
+            elif filesystem_low:
+                log.warning("slot %d: slot filesystem low: not handed out", slot.number)
                 low.append(slot.number)
         return low
 
