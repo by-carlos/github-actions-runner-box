@@ -78,5 +78,16 @@ set firewall.ci_trusted.proto='tcp'
 set firewall.ci_trusted.family='ipv4'
 add_list firewall.ci_trusted.src_ip='198.51.100.8'
 add_list firewall.ci_trusted.src_ip='198.51.100.16/28'
-set firewall.ci_trusted.dest_port='22 9100 9101'
+set firewall.ci_trusted.dest_port='22'
 set firewall.ci_trusted.target='ACCEPT'
+set firewall.ci_metrics=rule
+delete firewall.ci_metrics
+set firewall.ci_metrics=rule
+set firewall.ci_metrics.name='Metrics-to-CI'
+set firewall.ci_metrics.src='lan'
+set firewall.ci_metrics.dest='ci'
+set firewall.ci_metrics.proto='tcp'
+set firewall.ci_metrics.family='ipv4'
+add_list firewall.ci_metrics.src_ip='198.51.100.40'
+set firewall.ci_metrics.dest_port='9100 9101'
+set firewall.ci_metrics.target='ACCEPT'

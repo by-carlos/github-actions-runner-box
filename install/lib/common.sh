@@ -240,19 +240,24 @@ slot_runtime_max() {
 
 # _check_network: the values the firewall and node_exporter are built from.
 _check_network() {
-	local value item listen
+	local key value item listen
 	local -a items
 	value=$(config_get TRUSTED_SSH_CIDR)
 	if [[ -z $value ]]; then
 		_config_bad TRUSTED_SSH_CIDR "is required: nothing else may reach the box"
-	elif [[ ,$value, == *,,* ]]; then
-		_config_bad TRUSTED_SSH_CIDR "has an empty list item"
-	else
+	fi
+	for key in TRUSTED_SSH_CIDR METRICS_CIDR; do
+		value=$(config_get "$key")
+		[[ -n $value ]] || continue
+		if [[ ,$value, == *,,* ]]; then
+			_config_bad "$key" "has an empty list item"
+			continue
+		fi
 		IFS=, read -r -a items <<<"$value"
 		for item in "${items[@]}"; do
-			is_ipv4_range "$item" || _config_bad TRUSTED_SSH_CIDR "$item is not an IPv4 address or CIDR"
+			is_ipv4_range "$item" || _config_bad "$key" "$item is not an IPv4 address or CIDR"
 		done
-	fi
+	done
 	value=$(config_get ROUTER_WAN_IP)
 	[[ -z $value ]] || is_ipv4 "$value" || _config_bad ROUTER_WAN_IP "is not an IPv4 address"
 

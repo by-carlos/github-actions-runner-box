@@ -657,7 +657,8 @@ at risk for no extra stop.*
      of the LAN's names and can't register a hostname in the router's DNS.
    - IPv6 off on the CI device, and the zone's family is `any`, so the
      router's link-local address is covered too.
-   - Trusted → CI on TCP 22 and, when enabled, the metrics ports (D15).
+   - Trusted → CI on TCP 22 and, when enabled, the metrics ports (D15), which
+     `METRICS_CIDR` narrows to the scraper.
 
    Tag the VLAN only on the hypervisor's switch port. Never turn on VLAN
    filtering for the whole LAN bridge to get it: that touches every wired and
@@ -679,9 +680,9 @@ at risk for no extra stop.*
 2. **Operator's own firewall** (flat LAN only), anywhere between the box and
    the LAN: at the hypervisor (its NIC firewall) or on a separate device.
    What it must do: drop all IPv6; drop outbound IPv4 to the reject set below;
-   block address and MAC spoofing; inbound only SSH, and the metrics ports
-   (D15) when enabled, from the trusted CIDR. **Documented, not built or
-   maintained** (amended 2026-12-21): the install guide states these rules
+   block address and MAC spoofing; inbound only SSH from the trusted CIDR,
+   and the metrics ports (D15) when enabled, from the scraper. **Documented,
+   not built or maintained** (amended 2026-12-21): the install guide states these rules
    and gives a Proxmox example marked untested, and the agent runbook can
    walk an operator through it, but no code writes it and no test covers it.
    The root probes are the gate: a box behind a missing or wrong layer 2
@@ -695,8 +696,9 @@ at risk for no extra stop.*
    skuid`) — slot traffic to the reject set is refused, and so is slot traffic
    to the box's own addresses and `127.0.0.0/8` except the DNS stub. The
    rootless network helper (pasta or slirp4netns) runs as the slot user, so
-   container traffic is covered. The box's input policy allows only SSH and
-   the metrics ports from the trusted CIDR; because slot traffic to the box's
+   container traffic is covered. The box's input policy allows only SSH
+   from the trusted CIDR and the metrics ports from `METRICS_CIDR` (the trusted
+   CIDR while that is empty); because slot traffic to the box's
    own addresses is refused, jobs can't read the metrics either. *Verified
    by §7-S1, 2026-12-22, with slirp4netns: the set holds each slot's uid and
    its subordinate id range; probes to the reject set and the box's own
@@ -833,7 +835,8 @@ Box config keys: `GITHUB_APP_ID`, `GITHUB_APP_KEY_FILE`, `GITHUB_OWNER`,
 `JOB_TIMEOUT_HOURS`, `IDLE_TIMEOUT`, `POLL_INTERVAL`, `DNS_RESOLVER`,
 `ROUTER_WAN_IP`, `TRUSTED_SSH_CIDR`, `PROBE_TRUSTED_TARGET` (required, D8),
 `ADMIN_USER`, `ADMIN_SSH_KEYS_FILE`,
-`HEARTBEAT_URL` (required), `METRICS_LISTEN`, `NODE_EXPORTER`.
+`HEARTBEAT_URL` (required), `METRICS_LISTEN`, `METRICS_CIDR`,
+`NODE_EXPORTER`.
 
 Estate values live in the consumer's own repository, never here.
 
@@ -883,7 +886,8 @@ it is a documented, separately confirmed step with a rollback. So is the
    handing out a public resolver (`CI_DNS`), firewall zone of family `any`
    (input REJECT except DHCP, forward to WAN only, plus a CI → WAN reject
    for the D8 reject set), trusted → CI rules for SSH and,
-   optionally, the metrics ports (`METRICS_PORTS`); BusyBox ash
+   optionally, the metrics ports (`METRICS_PORTS`, from `METRICS_CIDR` when
+   set); BusyBox ash
    compatible — *recommended*. **One code path for fw3 and fw4**: the same
    batch gives the same zone on fw3 (iptables) and fw4 (nftables) (*verified*
    by §7-S5, 2026-12-22: applied unchanged to OpenWrt 21.02.7 and 25.12.7,
@@ -973,8 +977,11 @@ younger than `QUEUE_ALERT_MINUTES` (default 15).
      job duration per repo and job, slot states, per-slot CPU and memory
      from the slot units' cgroups, API quota, heartbeat state, runner
      deprecation dates.
-  Both box endpoints listen on the box's address, admitted only from the
-  trusted CIDR (D8), unreadable by slots (D8 layer 3). **Injection guard**:
+  Both box endpoints listen on the box's address, admitted only from
+  `METRICS_CIDR`, or from the trusted CIDR while that is empty (D8), and
+  unreadable by slots (D8 layer 3). The list of its own (*added 2026-12-24*)
+  keeps a scraper, often a host that runs many other services, off the box's
+  SSH port; before, both ports shared the trusted CIDR. **Injection guard**:
   workflow, job and branch names are written by whoever pushes, so only
   allowlisted repo names and trimmed job names (length cap, a fixed set of
   characters) become labels; branch names and commit text never do; the

@@ -10,6 +10,10 @@ All notable changes to this project are documented here. The format is
 
 - Licence: PolyForm Noncommercial 1.0.0. Commercial use needs a licence from
   the owner, and outside contributions need a written agreement first.
+- `METRICS_CIDR`, for the box and the router script: the addresses that may
+  read the metrics ports. They get no SSH, and `TRUSTED_SSH_CIDR` then gives SSH
+  only. While it is empty nothing changes. Earlier versions refuse a config
+  that holds the key, so remove it before going back to one.
 
 ### Fixed
 
