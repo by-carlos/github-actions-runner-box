@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format is
 
 ## [Unreleased]
 
+### Added
+
+- Licence: PolyForm Noncommercial 1.0.0. Commercial use needs a licence from
+  the owner, and outside contributions need a written agreement first.
+
 ## [0.1.1]
 
 Five fixes for defects that a review found after 0.1.0: the App key rotation

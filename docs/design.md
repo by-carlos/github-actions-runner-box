@@ -1,6 +1,6 @@
 # Solution design — github-actions-runner-box
 
-Status: **approved by the owner 2026-12-19** (licence parked, Q2) · Written and reviewed 2026-12-19
+Status: **approved by the owner 2026-12-19** (licence settled 2026-12-23, Q2) · Written and reviewed 2026-12-19
 (simplicity, architecture, security, operations lenses and a builder check;
 28 findings folded in, see [§11](#11-review-record))
 
@@ -1023,7 +1023,7 @@ timeout-minutes: 30
 
 ### D18. Public-repo basics
 
-- **Licence**: parked (Q2); decided before the repo is published.
+- **Licence**: PolyForm Noncommercial 1.0.0 (Q2).
 - **Docs in v1**: `README.md` (pitch, "Is it for me?" table including the VM
   vs LXC line, architecture diagram as the hero, threat-model summary, quick
   start); `AGENTS.md` as the single agent file (working on the repo + the
@@ -1117,15 +1117,19 @@ release of this one. Nothing of that plan is written here.
 
 **Q1. Guest type** — settled 2026-12-19: a VM is the supported deployment; no LXC provisioner (D2, D12).
 
-**Q2. Licence** — parked 2026-12-19, to be decided in its own session
-together with the owner's other repos, **before this repo is published**.
-The owner's aim: companies should not use it for free. Findings so far: no
-OSI open-source licence can do that (the Open Source Definition forbids
-restricting fields of use); FSL-1.1, used by the sibling repos, only forbids
-competing products, so companies may run it internally for free;
-source-available candidates are PolyForm Noncommercial 1.0.0 and BSL 1.1
-with a non-commercial grant. Selling commercial licences that include
-outside contributions needs a contributor agreement.
+**Q2. Licence** — settled 2026-12-23: **PolyForm Noncommercial 1.0.0**.
+The owner's aim: companies should not use it for free. Outside contributions
+need a written agreement first, so that commercial licences can cover them.
+Verified by reading the official texts, not reviewed by a lawyer. Rejected:
+
+- *PolyForm Small Business 1.0.0*: companies under 100 people and 1M USD
+  revenue would still use it for free.
+- *BSL 1.1 with a non-commercial grant*: the grant is custom wording, and each
+  version becomes open source within four years.
+- *FSL-1.1*: forbids only competing products, so companies may run it
+  internally for free.
+- *An OSI open-source licence*: the Open Source Definition forbids restricting
+  fields of use (assumed: the definition was not re-read).
 
 ## 11. Review record
 
@@ -1144,4 +1148,4 @@ Accepted without change, with reasons:
 Builder questions answered in the doc: who runs the spikes (§7), what "done"
 means for this repo (§8), how surplus JIT configs are handled (D4 ledger).
 Settled by the owner on 2026-12-19: VM as the supported guest (D2), Ubuntu
-24.04 for v1 (D9), pull-only metrics (D15). The licence is parked (Q2).
+24.04 for v1 (D9), pull-only metrics (D15). The licence was settled on 2026-12-23 (Q2).
