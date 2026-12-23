@@ -32,6 +32,7 @@ STEPS = [
     "preflight", "packages", "users", "runner", "controller", "hardening", "node_exporter", "units",
 ]  # fmt: skip
 VERSION = "2.300.0"
+SSH_KEYS = "/etc/ssh/authorized_keys.d/boxadmin"  # what sshd reads for the admin
 STAGED_KEY = "/run/runnerbox-staged/app.pem"
 INSTALLED_KEY = "/etc/runnerbox/app-key.pem"
 KEY_BODY = "x" * 48  # nothing a secret scanner could take for a key
@@ -612,9 +613,10 @@ def test_admin_user_has_keys_and_group_and_no_sudo(box):
     assert box.install().returncode == 0
     entry = box.account("boxadmin")
     assert entry[5:] == ["/home/boxadmin", "/bin/bash"]
-    assert box.read("/home/boxadmin/.ssh/authorized_keys") == ADMIN_KEYS
-    assert box.mode("/home/boxadmin/.ssh") == "700 boxadmin:boxadmin"
-    assert box.mode("/home/boxadmin/.ssh/authorized_keys") == "600 boxadmin:boxadmin"
+    assert box.read(SSH_KEYS) == ADMIN_KEYS
+    assert box.mode("/etc/ssh/authorized_keys.d") == "755 root:root"
+    assert box.mode(SSH_KEYS) == "644 root:root"
+    assert not box.path("/home/boxadmin/.ssh").exists()
     assert "boxadmin" in box.members("runnerbox-admin")
     assert "boxadmin" in box.members("systemd-journal")
     assert "boxadmin" not in box.members("sudo")
@@ -631,7 +633,103 @@ def test_existing_admin_loses_root_groups_and_other_keys(box):
     assert box.install().returncode == 0
     assert box.members("sudo") == ["other"]
     assert box.members("docker") == [""]
-    assert box.read("/home/boxadmin/.ssh/authorized_keys") == ADMIN_KEYS
+    assert box.read(SSH_KEYS) == ADMIN_KEYS
+    assert not box.path("/home/boxadmin/.ssh/authorized_keys").exists()
+
+
+# An admin process that wins every race: each temporary file made in a home is
+# a link to a system file by the time its name is used. Every name made under
+# the staged root is recorded.
+SWAPPING_MKTEMP = """#!/usr/bin/env bash
+set -e
+made=$(/usr/bin/mktemp "$@")
+if [[ $made == "$RB_ROOT"/* ]]; then echo "${made#"$RB_ROOT"}" >>"$MOCK_STATE/temporaries"; fi
+if [[ $made == "$RB_ROOT"/home/* ]]; then ln -sf "$RB_ROOT/etc/sudoers" "$made"; fi
+echo "$made"
+"""
+
+
+def swap_temporaries(box) -> None:
+    (box.bin / "mktemp").write_text(SWAPPING_MKTEMP)
+    (box.bin / "mktemp").chmod(0o755)
+
+
+def test_a_link_planted_by_the_admin_is_never_written_through(box):
+    sudoers = "root ALL=(ALL:ALL) ALL\n"
+    target = box.write("/etc/sudoers", sudoers)
+    target.chmod(0o640)
+    swap_temporaries(box)
+    proc = box.install()
+    assert box.read("/etc/sudoers") == sudoers
+    assert proc.returncode == 0, proc.stderr
+    # On a later run the admin has changed the file and planted links of its own.
+    for name in ("authorized_keys", "authorized_keys2"):
+        planted = box.path(f"/home/boxadmin/.ssh/{name}")
+        planted.parent.mkdir(parents=True, exist_ok=True)
+        planted.symlink_to(target)
+    box.write(VALUES["ADMIN_SSH_KEYS_FILE"], "ssh-ed25519 AAAAnew admin@example\n")
+    assert box.install().returncode == 0
+    assert box.read("/etc/sudoers") == sudoers
+    assert box.mode("/etc/sudoers") == "640 root:root"
+    assert box.read(SSH_KEYS) == "ssh-ed25519 AAAAnew admin@example\n"
+
+
+def test_a_linked_ssh_directory_of_the_admin_is_left_alone(box):
+    assert box.install().returncode == 0
+    box.path("/home/boxadmin/.ssh").symlink_to(box.path("/etc/ssh/authorized_keys.d"))
+    assert box.install().returncode == 0
+    assert box.read(SSH_KEYS) == ADMIN_KEYS
+    assert box.mode("/etc/ssh/authorized_keys.d") == "755 root:root"
+
+
+def test_files_are_only_written_where_root_alone_can_write(box):
+    for path in box.root.rglob("*"):  # the fixture's own, whatever umask made them
+        if path.is_dir():
+            path.chmod(0o755)
+    swap_temporaries(box)
+    assert box.install().returncode == 0
+    assert box.install().returncode == 0  # an upgrade, with its drain flag
+    made = (box.state / "temporaries").read_text().splitlines()
+    parents = {str(Path(name).parent) for name in made}
+    # The controller's user can write in /run/runnerbox, but it is sticky: that
+    # user cannot rename or remove a file of root's there.
+    assert box.mode("/run/runnerbox") == "1775 root:runnerbox"
+    parents.discard("/run/runnerbox")
+    for parent in sorted(parents):
+        chain = [parent, *(str(up) for up in Path(parent).parents if str(up) != "/")]
+        for name in chain:
+            mode, owner = box.mode(name).split()
+            assert owner.startswith("root:") and not int(mode, 8) & 0o022, f"{name}: {mode} {owner}"
+            assert not name.startswith(("/home", "/srv", "/var/lib/runnerbox")), name
+    assert "/etc/ssh/authorized_keys.d" in parents
+
+
+@pytest.mark.parametrize("secret", [pem(), "root:*:20000:0:99999:7:::\n" * 9999])
+def test_an_admin_key_file_linked_to_a_secret_is_refused(box, secret):
+    box.write("/etc/secret", ADMIN_KEYS + secret)
+    linked = box.path("/home/boxadmin/.ssh/authorized_keys")
+    linked.parent.mkdir(parents=True)
+    linked.symlink_to(box.path("/etc/secret"))
+    box.values["ADMIN_SSH_KEYS_FILE"] = "/home/boxadmin/.ssh/authorized_keys"
+    proc = box.install()
+    assert proc.returncode == 3
+    assert "has a line that is not an SSH public key" in proc.stderr
+    assert not any(line in proc.stdout + proc.stderr for line in secret.splitlines())
+    assert not box.path(SSH_KEYS).exists()
+    assert not box.path("/etc/runnerbox/admin-keys.pub").exists()
+
+
+def test_every_kind_of_public_key_line_is_taken(box):
+    keys = (
+        "# laptop\n\n"
+        "ssh-rsa AAAAB3 a@example\n"
+        "ecdsa-sha2-nistp256 AAAAE2 b@example\n"
+        "sk-ssh-ed25519@openssh.com AAAAGn c@example\n"
+        'from="192.0.2.0/24",no-pty ssh-ed25519 AAAAC3 d@example\n'
+    )
+    box.write(VALUES["ADMIN_SSH_KEYS_FILE"], keys)
+    assert box.install().returncode == 0
+    assert box.read(SSH_KEYS) == keys
 
 
 def test_box_users_cannot_log_in_or_schedule_work(box):
@@ -885,7 +983,7 @@ def test_a_rerun_works_once_the_admin_key_file_is_gone(box, named):
     proc = box.install()
     assert proc.returncode == 0, proc.stderr
     assert ("using the installed copy" in proc.stderr) == (named == "original")
-    assert box.read("/home/boxadmin/.ssh/authorized_keys") == ADMIN_KEYS
+    assert box.read(SSH_KEYS) == ADMIN_KEYS
     assert box.read(INSTALLED_ADMIN_KEYS) == ADMIN_KEYS
 
 
@@ -895,4 +993,19 @@ def test_new_admin_keys_replace_the_installed_copy(box):
     box.write(VALUES["ADMIN_SSH_KEYS_FILE"], keys)
     assert box.install().returncode == 0
     assert box.read(INSTALLED_ADMIN_KEYS) == keys
-    assert box.read("/home/boxadmin/.ssh/authorized_keys") == keys
+    assert box.read(SSH_KEYS) == keys
+
+
+def test_an_upgrade_moves_the_admin_keys_out_of_the_home(box):
+    # A box of an older release: the config names the file that release kept.
+    old = "/home/boxadmin/.ssh/authorized_keys"
+    assert box.install().returncode == 0
+    box.path(SSH_KEYS).unlink()
+    box.path(INSTALLED_ADMIN_KEYS).unlink()
+    box.write(old, ADMIN_KEYS)
+    box.values["ADMIN_SSH_KEYS_FILE"] = old
+    assert box.install().returncode == 0
+    assert box.read(SSH_KEYS) == ADMIN_KEYS
+    assert not box.path(old).exists()
+    assert box.install().returncode == 0  # from the installed copy
+    assert box.read(SSH_KEYS) == ADMIN_KEYS

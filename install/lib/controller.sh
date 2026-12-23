@@ -141,7 +141,7 @@ step_controller() {
 	for script in "$HERE"/libexec/*; do
 		put_file "$script" "$RB_LIBEXEC_DIR/$(basename "$script")" 755 root:root
 	done
-	put_file "$(rb_path "$(admin_keys_file)")" "$RB_ADMIN_KEYS_FILE" 644 root:root
+	put_file "$RB_TMP/admin-keys" "$RB_ADMIN_KEYS_FILE" 644 root:root # preflight's copy
 	install_config
 	install_key
 	install_runtime_dirs

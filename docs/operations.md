@@ -445,8 +445,11 @@ The administrator's public keys are read from the file `ADMIN_SSH_KEYS_FILE`
 names. The installer keeps a copy in `/etc/runnerbox/admin-keys.pub`, names that
 copy in the installed `box.env`, and uses it when the named file is missing. To
 change who may log in, edit the copy and run the installer with the installed
-config. A box installed by 0.1.0 has no copy yet: if the file its `box.env`
-names is gone, put the public keys back there before the upgrade.
+config. The file may hold only public keys and `#` comments. sshd reads only
+`/etc/ssh/authorized_keys.d/<admin>`, which the installer writes from it: a key
+added to `~/.ssh/authorized_keys` on the box does nothing. A box installed by
+0.1.0 has no copy yet: if the file its `box.env` names is gone, put the public
+keys back there before the upgrade.
 
 The installer ends with `doctor`, which needs a free slot within three minutes.
 On a busy box it can end with exit code 4 for that reason alone; run

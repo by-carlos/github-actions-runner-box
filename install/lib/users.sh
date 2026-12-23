@@ -113,9 +113,8 @@ restrict_user() { # <user>
 }
 
 ensure_admin() {
-	local user entry home group root_group keys
+	local user root_group
 	user=$(config_get ADMIN_USER)
-	keys=$(rb_path "$(admin_keys_file)")
 	if [[ -z $(account passwd "$user") ]]; then
 		# '*' is "no password", unlike '!', which sshd may treat as locked.
 		run useradd --create-home --user-group --shell /bin/bash --password '*' "$user"
@@ -128,15 +127,10 @@ ensure_admin() {
 		fi
 	done
 
-	entry=$(account passwd "$user")
-	if [[ -z $entry ]]; then # only in a dry run
-		say "would install the authorized keys of $user"
-		return 0
-	fi
-	home=$(cut -d: -f6 <<<"$entry")
-	group=$(awk -F: -v gid="$(cut -d: -f4 <<<"$entry")" '$3 == gid { print $1 }' "$(rb_path /etc/group)")
-	ensure_dir "$home/.ssh" 700 "$user:$group"
-	put_file "$keys" "$home/.ssh/authorized_keys" 600 "$user:$group"
+	# sshd reads the file as the user who logs in, hence 644. The hardening step
+	# points sshd here.
+	ensure_dir "$RB_SSH_KEYS_DIR" 755 root:root
+	put_file "$RB_TMP/admin-keys" "$RB_SSH_KEYS_DIR/$user" 644 root:root
 }
 
 step_users() {
