@@ -125,5 +125,8 @@ Every other action there needs a **[YES]**:
 - changing repository variables (`runnerbox failover`), or cancelling and
   re-running runs.
 
-Before removing a quarantine marker, say what survived the reset. Before
-deleting an App key, confirm the box polls GitHub with the new one.
+Before removing a quarantine marker, say what survived the reset. In a routine
+key rotation, confirm the box polls GitHub with the new App key before deleting
+the old one. When the box may be compromised, never put the new key on it:
+follow [the order for a compromised box](docs/operations.md#compromised-box),
+which deletes the old key first.
