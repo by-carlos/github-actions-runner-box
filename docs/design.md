@@ -802,8 +802,9 @@ Steps (each idempotent, logged `[step] … ok/changed/fail`):
 7. **systemd units**, then **start**, then **`runnerbox doctor`**.
 
 **Upgrade** = run the newer release's installer. It creates the drain flag,
-waits (capped, default 30 min) until no slot holds a `jit`, replaces files,
-keeps the previous runner tree, restarts slot by slot, removes the drain flag.
+waits (capped, default 30 min) until no slot holds a `jit` or is still being
+reset, replaces files, keeps the previous runner tree, restarts slot by slot,
+removes the drain flag.
 **Rollback** = run the older release's installer the same way. Config keys
 are only ever added; a removed key is ignored for one release first. Changing
 `SLOTS` beyond `SLOTS_MAX` needs the provisioner (idmap) first; shrinking

@@ -674,13 +674,16 @@ def test_overlapping_ranges_are_refused(box, name, text, message):
         assert after.get(path) == before.get(path), f"{path} changed although refused"
 
 
-def test_slot_homes_and_disk_caps(box):
-    assert box.install().returncode == 0
+def test_disk_caps_are_set_and_the_slot_homes_left_to_the_reset(box):
+    # Stopped before the slots start, so no reset has run yet.
+    assert box.install(MOCK_FAIL="^systemctl start").returncode == 1
+    slots = box.path("/srv/runnerbox/slots")
     assert box.mode("/srv/runnerbox/slots") == "711 root:root"
-    assert box.mode("/srv/runnerbox/slots/1") == "700 rbslot1:rbslot1"
+    assert list(slots.iterdir()) == []
     caps = [line for line in box.log if line.startswith("xfs_quota")]
-    assert len(caps) == 2
-    assert "slots/2 1002 -c limit -p bhard=15g 1002" in caps[1]
+    assert caps == [
+        f"xfs_quota -x -c limit -p bhard=15g {project} {slots}" for project in (1001, 1002)
+    ]
 
 
 # --- Runner pin ---------------------------------------------------------------

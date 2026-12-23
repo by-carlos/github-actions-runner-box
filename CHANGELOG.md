@@ -12,6 +12,10 @@ All notable changes to this project are documented here. The format is
   replacing the App key, which never puts the new key on that box. The routine
   rotation says to keep an SSH session open, so the copied key is not removed
   before it is installed.
+- An upgrade that waited for a running job no longer quarantines that job's
+  slot: it also waits for the reset that follows the job, and leaves the slot
+  homes to that reset. A slot that holds no job but is not ready for 10 minutes
+  is not waited for any longer.
 
 ## [0.1.0]
 

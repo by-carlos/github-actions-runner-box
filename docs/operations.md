@@ -396,9 +396,12 @@ on when you can.
 ## Upgrading the box
 
 An upgrade is the newer release's installer, run on the box. It stops new jobs,
-waits up to `DRAIN_WAIT_MINUTES` for running ones, replaces the files and
-restarts the slots one by one. A running job is never cut off: if the wait runs
-out, nothing is replaced.
+waits up to `DRAIN_WAIT_MINUTES` for running ones and for the slot resets after
+them, replaces the files and restarts the slots one by one. A running job is
+never cut off: if the wait runs out, nothing is replaced. A slot that is
+`unusable` (no job, and not ready for 10 minutes) does not hold the upgrade up:
+the installer warns and goes on. That needs a `DRAIN_WAIT_MINUTES` of at least
+10; with less, the wait runs out first.
 
 1. Copy the release to the box and note the SHA-256 the release page gives:
 

@@ -198,11 +198,133 @@ def test_slot_that_does_not_come_back_fails_the_upgrade(box):
 
 
 def test_quarantined_slot_does_not_stop_the_upgrade(box):
-    box.write("/run/runnerbox/state/1/quarantined", "")
+    box.path("/run/runnerbox/state/1/ready").rename(box.path("/run/runnerbox/state/1/quarantined"))
     proc = box.install(MOCK_FAIL="^systemctl restart runnerbox-slot@1")
     assert proc.returncode == 0, proc.stderr
     assert "slot 1 is quarantined" in proc.stderr
     assert trace(box)[-1].endswith("restart runnerbox-slot@2.service")
+
+
+# --- A slot whose reset is still running ------------------------------------------
+
+# The waited-for slot's restart runs the real reset, as its unit does.
+RESET_ON_RESTART = """#!/usr/bin/env bash
+if [[ $* == "restart runnerbox-slot@2.service" ]]; then
+	exec "$RB_ROOT/opt/runnerbox/libexec/reset-slot" 2
+fi
+exec "$(dirname "$0")/box/systemctl" "$@"
+"""
+# Stops the reset in its first search of the mounts: the slot's directories and
+# its JIT file are gone by then, and the reset has yet to verify that.
+SLOW_FIND = """#!/usr/bin/env bash
+if [[ -n ${HOLD_RESET:-} && $* == *-uid* ]]; then
+	until [[ -e $HOLD_RESET ]]; do /usr/bin/sleep 0.05; done
+fi
+exec /usr/bin/find "$@"
+"""
+# Notes every round of the upgrade's wait, and makes it short.
+COUNTED_SLEEP = """#!/usr/bin/env bash
+echo "$*" >>"$MOCK_STATE/sleeps"
+exec /usr/bin/sleep 0.1
+"""
+
+
+def wait_for(condition, seconds: float = 30) -> None:
+    deadline = time.monotonic() + seconds
+    while not condition():
+        assert time.monotonic() < deadline, "waited in vain"
+        time.sleep(0.02)
+
+
+# Three slots instead of two: the runtime directories are then made again as well.
+@pytest.mark.parametrize("slots", ["2", "3"])
+def test_the_reset_after_the_awaited_job_is_waited_for_too(box, tmp_path, slots):
+    stand_ins = {
+        "systemctl": RESET_ON_RESTART,
+        "find": SLOW_FIND,
+        "sleep": COUNTED_SLEEP,
+        "setpriv": "#!/bin/sh\n",
+    }
+    for name, body in stand_ins.items():
+        (box.bin / name).write_text(body)
+        (box.bin / name).chmod(0o755)
+    box.write("/proc/1/status", "State:\tS (sleeping)\nUid:\t0\t0\t0\t0\n")
+    sleeps, go_on = box.state / "sleeps", tmp_path / "go-on"
+    home, xdg = box.path("/srv/runnerbox/slots/2"), box.path("/run/runnerbox/xdg/2")
+    busy, upgrade_over, resets = jit(box, 2), threading.Event(), []
+    box.values["SLOTS"] = slots
+
+    def rounds() -> int:
+        return len(sleeps.read_text().splitlines()) if sleeps.exists() else 0
+
+    def job_ends():
+        wait_for(rounds)
+        reset = subprocess.Popen(
+            [str(box.path("/opt/runnerbox/libexec/reset-slot")), "2"],
+            env={
+                "PATH": f"{box.bin}:/usr/bin:/bin",
+                "RB_ROOT": str(box.root),
+                "MOCK_STATE": str(box.state),
+                "HOLD_RESET": str(go_on),
+            },
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+        try:
+            wait_for(lambda: not busy.exists())
+            # Two more rounds: at least one of them looked after the JIT file went.
+            seen = rounds()
+            wait_for(
+                lambda: (
+                    rounds() >= seen + 2 or home.exists() or xdg.exists() or upgrade_over.is_set()
+                )
+            )
+        finally:
+            go_on.touch()
+            resets.append((reset.communicate(timeout=30)[0], reset.returncode))
+
+    job = threading.Thread(target=job_ends)
+    job.start()
+    proc = box.install()
+    upgrade_over.set()
+    job.join()
+    print(proc.stdout, proc.stderr, resets, sep="\n")
+    assert resets == [("reset-slot: slot 2: ready\n", 0)]
+    assert proc.returncode == 0, proc.stderr
+    states = {
+        path.name: [marker.name for marker in path.iterdir()]
+        for path in box.path("/run/runnerbox/state").iterdir()
+    }
+    assert states == {str(slot): ["ready"] for slot in range(1, int(slots) + 1)}
+
+
+def test_a_reset_that_outlasts_the_wait_replaces_nothing(box):
+    box.path("/run/runnerbox/state/1/ready").unlink()
+    box.values["DRAIN_WAIT_MINUTES"] = "0"
+    proc = box.install()
+    assert proc.returncode == 1
+    assert "still busy after 0 min: slot 1; nothing was replaced" in proc.stderr
+    assert MARK not in box.read(INIT)
+    assert not box.path(FLAG).exists()
+
+
+def test_a_slot_that_never_gets_ready_does_not_block_its_repair(box):
+    step = box.release / "install/lib/upgrade.sh"
+    text = step.read_text()
+    assert "RB_UNUSABLE_AFTER=600" in text
+    step.write_text(text.replace("RB_UNUSABLE_AFTER=600", "RB_UNUSABLE_AFTER=0"))
+    box.path("/run/runnerbox/state/1/ready").unlink()
+    proc = box.install()
+    assert proc.returncode == 0, proc.stderr
+    assert "slot 1 holds no job but is not ready after 0 min" in proc.stderr
+    assert box.path("/run/runnerbox/state/1/ready").exists()
+
+    # A job is waited for, however long the slot has not been ready.
+    box.path("/run/runnerbox/state/1/ready").unlink()
+    jit(box, 1)
+    box.values["DRAIN_WAIT_MINUTES"] = "0"
+    assert box.install().returncode == 1
 
 
 # --- Rollback -----------------------------------------------------------------
