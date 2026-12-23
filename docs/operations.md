@@ -143,8 +143,8 @@ firewall is missing.
   `nft list table inet runnerbox`.
 
 **Escalate** if the slot is quarantined again. If you cannot explain what
-survived, treat the box as compromised: [rotate the App key](#key-rotation)
-and [rebuild the box](#restore).
+survived, treat the box as compromised: replace the App key and the box in
+[this order](#compromised-box).
 
 ## disk-low
 
@@ -218,7 +218,9 @@ quota resets.
 (**root**) `systemctl reload runnerbox-controller`.
 
 **Escalate** if the quota runs out with few repositories and no queue:
-something else may hold the key. [Rotate it](#key-rotation).
+something else may hold the key. If it may have leaked from the box, follow
+[the order for a compromised box](#compromised-box); if not,
+[rotate it](#key-rotation).
 
 ## github-outage
 
@@ -291,12 +293,45 @@ firmware upgrade or a debugging rule are the usual causes. Then run the command
 again: when every probe and the GitHub control go as expected, it removes the
 flag and the box takes jobs again. Do not remove the flag by hand.
 
-**Escalate** if a job ran while the layer was open: treat the box as suspect,
-[rotate the App key](#key-rotation) and [rebuild it](#restore).
+**Escalate** if a job ran while the layer was open: treat the box as
+compromised, and replace the App key and the box in
+[this order](#compromised-box).
+
+## Compromised box
+
+Use this order when a job may have got root on the box, or when the App key
+leaked and you cannot rule out the box as the source. Whoever holds the box
+reads every key you put on it, so the new key must never reach it.
+
+1. In the App's settings on GitHub, generate a **new** private key. GitHub does
+   not delete an App's only key, so the new one comes first. Keep the file on
+   the machine that downloaded it: do not copy it to the old box.
+2. Delete the **old** key in the App's settings. The old box now reports
+   `credential-rejected`. Leave it so: do not give it the new key.
+3. On the hypervisor, destroy the old VM:
+   `qm stop <VMID>; qm destroy <VMID> --purge`.
+4. Build a new box with the [install guide](guide/install.md) from step 3, and
+   give the new key only to that one. Use the configs and public keys you kept
+   outside the old box, and copy nothing from it.
+5. On the new box, run `runnerbox status`: the fingerprint is the new key's and
+   the last poll says GitHub `ok`.
+6. Delete the downloaded file on your machine, or move it to your secret store.
+
+Jobs queue until the new box is up. To run them meanwhile, use
+[failover](#failover-for-consumers).
 
 ## Key rotation
 
-The App key is the box's only long-lived secret. To replace it:
+This is the routine rotation, for a box you trust. If a job may have got root
+on the box, or the key leaked and you cannot rule out the box as the source, do
+not use these steps: they put the new key on that box. Follow
+[the order for a compromised box](#compromised-box).
+
+The App key is the box's only long-lived secret. Before you start, open an SSH
+session to the box as the admin, and keep it open until step 3 is done. When
+the admin's last session ends, systemd removes that user's files from
+`/dev/shm` about 10 seconds later. Without an open session the key you copy in
+step 2 is gone before step 3 can install it.
 
 1. In the App's settings on GitHub, generate a **new** private key. Keep the
    old one for now.
@@ -313,6 +348,9 @@ The App key is the box's only long-lived secret. To replace it:
    shred -u /dev/shm/new-key.pem
    ```
 
+   If `install` says `cannot stat`, the copy was removed: open the session, then
+   repeat step 2. Do not copy the key to a disk instead.
+
 4. Reload (**root**): `systemctl reload runnerbox-controller`.
 5. Check (**root**): `runnerbox doctor`. Then `runnerbox status`: the
    fingerprint is the new key's and the last poll says GitHub `ok`.
@@ -326,8 +364,8 @@ restore, build a new box and install the key again:
 
 1. Keep your `box.env`, `provisioner.env` and administrator's public keys
    outside the box, in your own private place.
-2. If the old box may be compromised, [generate a new App key](#key-rotation)
-   and delete the old one on GitHub before anything else.
+2. If the old box may be compromised, stop here and follow
+   [the order for a compromised box](#compromised-box) instead.
 3. Remove the old VM: `qm stop <VMID>; qm destroy <VMID> --purge`.
 4. Follow the [install guide](guide/install.md) from step 3.
 

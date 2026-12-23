@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format is
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Operations guide: a box that may be compromised has its own order for
+  replacing the App key, which never puts the new key on that box. The routine
+  rotation says to keep an SSH session open, so the copied key is not removed
+  before it is installed.
+
 ## [0.1.0]
 
 The first release.
