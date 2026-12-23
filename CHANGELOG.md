@@ -17,6 +17,9 @@ All notable changes to this project are documented here. The format is
   still lists them, so `queue-stuck` fires and `runnerbox status` counts them.
   A drain that lasts longer than `QUEUE_ALERT_MINUTES` with jobs waiting,
   such as a slow upgrade, now sends that alert.
+- No slot is handed out while the slot filesystem is low. A home under an XFS
+  project quota reports the quota's free space, so a freshly wiped slot used
+  to pass the per-home check with the disk nearly full.
 
 ## [0.1.1]
 
