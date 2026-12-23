@@ -3,15 +3,17 @@
 from __future__ import annotations
 
 import logging
+import ssl
 from datetime import UTC, datetime
 
 import jwt
 import pytest
 from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
 
-from fakes.github_server import FakeGitHub
+from fakes.github_server import STALL, FakeGitHub
 from runnerbox import github as gh
+from runnerbox.config import ConfigError
 
 OWNER = "acme"
 INSTALL = 7
@@ -307,10 +309,11 @@ def test_conditional_request_304_returns_cached_body(env):
         "GET",
         path,
         (200, {"workflow_runs": []}, {"ETag": '"v1"', "X-RateLimit-Remaining": "4999"}),
+        (200, {"workflow_runs": []}, {"ETag": '"v1"', "X-RateLimit-Remaining": "4999"}),
         (304, None, {"ETag": '"v1"', "X-RateLimit-Remaining": "4999"}),
     )
-    assert client.queued_jobs(f"{OWNER}/a") == []  # queued, then in_progress (304)
-    assert client.queued_jobs(f"{OWNER}/a") == []
+    assert client.queued_jobs(f"{OWNER}/a") == []  # queued, then in_progress
+    assert client.queued_jobs(f"{OWNER}/a") == []  # both 304
     reqs = fake.calls("GET", path)
     assert "if-none-match" not in reqs[0].headers
     assert all(r.headers.get("if-none-match") == '"v1"' for r in reqs[2:])
@@ -393,6 +396,60 @@ def test_401_on_the_app_jwt_is_credential_rejected(env):
         client.installation_token()
 
 
+@pytest.mark.parametrize("status", [403, 404])
+def test_a_refused_installation_lookup_is_credential_rejected(env, status):
+    client, fake, _, _ = env
+    fake.route("GET", f"/users/{OWNER}/installation", (status, {"message": "no"}))
+    with pytest.raises(gh.CredentialRejected, match=f"{status} no"):
+        client.installation_token()
+
+
+@pytest.mark.parametrize("status", [403, 404])
+def test_a_refused_token_mint_is_credential_rejected(env, status):
+    """A suspended or uninstalled App: the old token gets a 401, the mint a refusal."""
+    client, fake, _, _ = env
+    client.installation_token()
+    fake.route("GET", f"/repos/{OWNER}/a", (401, {"message": "Bad credentials"}))
+    mint = f"/app/installations/{INSTALL}/access_tokens"
+    fake.route("POST", mint, (status, {"message": "This installation has been suspended"}))
+    with pytest.raises(gh.CredentialRejected):
+        client.repository(f"{OWNER}/a")
+
+
+def test_an_app_installed_again_is_found_under_its_new_id(env):
+    client, fake, _, _ = env
+    client.installation_token()
+    client._token = None
+    fake.route("POST", f"/app/installations/{INSTALL}/access_tokens", (404, {}))
+    with pytest.raises(gh.CredentialRejected):
+        client.installation_token()
+    fake.route("GET", f"/users/{OWNER}/installation", (200, {"id": 8}))
+    answer = {"token": TOKEN, "expires_at": iso(NOW + 3600)}
+    fake.route("POST", "/app/installations/8/access_tokens", (201, answer))
+    assert client.installation_token() == TOKEN
+
+
+@pytest.mark.parametrize(
+    "message, headers",
+    [("API rate limit exceeded", {"X-RateLimit-Remaining": "0"}), ("secondary rate limit", {})],
+)
+def test_a_rate_limited_token_mint_is_not_a_rejected_credential(env, message, headers):
+    client, fake, _, _ = env
+    mint = f"/app/installations/{INSTALL}/access_tokens"
+    fake.route("POST", mint, (403, {"message": message}, headers))
+    with pytest.raises(gh.RateLimited):
+        client.installation_token()
+
+
+@pytest.mark.parametrize("status", [403, 404])
+def test_a_refusal_for_one_repository_is_an_api_error(env, status):
+    client, fake, _, _ = env
+    fake.route("GET", f"/repos/{OWNER}/a", (status, {"message": "no"}))
+    with pytest.raises(gh.ApiError) as err:
+        client.repository(f"{OWNER}/a")
+    assert err.value.status == status
+
+
 def test_5xx_retries_with_backoff_then_succeeds(env):
     client, fake, _, sleeps = env
     fake.route("GET", f"/repos/{OWNER}/a", (502, {}), (503, {}), (200, repo_json("a")))
@@ -415,6 +472,73 @@ def test_dropped_connection_is_degraded(env):
     fake.route("GET", f"/repos/{OWNER}/a", ("drop", None))
     with pytest.raises(gh.Degraded, match="network failure"):
         client.repository(f"{OWNER}/a")
+
+
+@pytest.mark.parametrize("status", [200, 403, 502])
+def test_a_cut_off_answer_is_retried_then_degraded(env, status):
+    client, fake, _, _ = env
+    fake.route("GET", f"/repos/{OWNER}/a", (status, b'{"mess', {"Content-Length": "500"}))
+    with pytest.raises(gh.Degraded, match="IncompleteRead"):
+        client.repository(f"{OWNER}/a")
+    assert len(fake.calls("GET", f"/repos/{OWNER}/a")) == gh.RETRIES + 1
+
+
+@pytest.mark.parametrize("status", [200, 502])
+def test_a_stalled_answer_is_degraded(env, status):
+    client, fake, _, _ = env
+    client.installation_token()
+    client.timeout, client.retries = 0.2, 0
+    headers = {"Content-Length": "500", STALL: "1"}
+    fake.route("GET", f"/repos/{OWNER}/a", (status, b"{", headers))
+    with pytest.raises(gh.Degraded, match="TimeoutError"):
+        client.repository(f"{OWNER}/a")
+
+
+def test_a_tls_failure_while_reading_is_degraded(env, monkeypatch):
+    client, _, _, _ = env
+
+    class Answer:
+        status, headers = 200, {}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def read(self):
+            raise ssl.SSLError(1, "DECRYPTION_FAILED_OR_BAD_RECORD_MAC")
+
+    monkeypatch.setattr(gh.urllib.request, "urlopen", lambda req, timeout: Answer())
+    with pytest.raises(gh.Degraded, match="SSLError"):
+        client.installation_token()
+
+
+@pytest.mark.parametrize(
+    "body", [b"<html>Unicorn!</html>", b'{"full_name": ', b"\xff\xfe", b"", b"null"]
+)
+def test_a_success_that_is_not_json_is_degraded(env, body):
+    client, fake, _, _ = env
+    fake.route("GET", f"/repos/{OWNER}/a", (200, body, {"ETag": '"bad"'}))
+    with pytest.raises(gh.Degraded, match="not a JSON object"):
+        client.repository(f"{OWNER}/a")
+    fake.route("GET", f"/repos/{OWNER}/a", (200, repo_json("a")))
+    assert client.repository(f"{OWNER}/a").name == "a"
+    assert "if-none-match" not in fake.calls("GET", f"/repos/{OWNER}/a")[-1].headers
+
+
+def test_an_answer_without_an_expected_field_is_degraded(env):
+    client, fake, _, _ = env
+    fake.route("GET", f"/repos/{OWNER}/a", (200, {**repo_json("a"), "owner": {}}))
+    with pytest.raises(gh.Degraded, match="no 'login'"):
+        client.repository(f"{OWNER}/a")
+
+
+def test_a_token_answer_that_is_not_json_is_degraded(env):
+    client, fake, _, _ = env
+    fake.route("POST", f"/app/installations/{INSTALL}/access_tokens", (201, b"<html>"))
+    with pytest.raises(gh.Degraded):
+        client.installation_token()
 
 
 def test_unreachable_api_is_degraded(key):
@@ -464,3 +588,39 @@ def test_from_config_reads_the_key_file(tmp_path, key):
         }
     )
     assert (client.app_id, client.owner, client.allowlist) == ("9", OWNER, ["a", "b"])
+
+
+def pem_of(private, encryption=None) -> bytes:
+    return private.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        encryption or serialization.NoEncryption(),
+    )
+
+
+def bad_keys():
+    private = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    pem = pem_of(private)
+    der = private.private_bytes(
+        serialization.Encoding.DER,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    )
+    return {
+        "empty": b"",
+        "cut-off": pem[: len(pem) // 2],
+        "der": der,
+        "passphrase": pem_of(private, serialization.BestAvailableEncryption(b"x")),
+        "not-rsa": pem_of(ec.generate_private_key(ec.SECP256R1())),
+    }
+
+
+@pytest.mark.parametrize("case", ["empty", "cut-off", "der", "passphrase", "not-rsa"])
+def test_from_config_refuses_a_damaged_key(tmp_path, case):
+    path = tmp_path / "app-key.pem"
+    raw = bad_keys()[case]
+    path.write_bytes(raw)
+    values = {"GITHUB_APP_ID": "9", "GITHUB_APP_KEY_FILE": str(path), "GITHUB_OWNER": OWNER}
+    with pytest.raises(ConfigError) as err:
+        gh.GitHubClient.from_config(values)
+    assert str(path) in str(err.value) and "not an RSA private key" in str(err.value)

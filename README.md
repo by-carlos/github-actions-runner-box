@@ -16,11 +16,6 @@ quarantine and a silent controller were tried too. Upgrades, rollback,
 `runner-upgrade`, slot removal, the metrics page, node_exporter and the OpenWrt
 script have only been tested against stand-ins.
 
-**Known problems in v0.1.0**, found by a review after the release:
-
-- A suspended or uninstalled GitHub App shows as a GitHub outage, and the
-  heartbeat keeps reporting a healthy box that serves nothing.
-
 ```mermaid
 flowchart LR
   subgraph GH[GitHub]

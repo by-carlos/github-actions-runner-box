@@ -24,9 +24,12 @@ sends the heartbeat (``heartbeat``), checks the runner's deprecation dates
 once a day (``deprecation``), writes the status file (``statusfile``) and, when
 ``METRICS_LISTEN`` is set, renews the metrics page (``metrics``).
 
-GitHub trouble never crashes the loop: a 401 is the ``credential-rejected``
-state, a 5xx or timeout ``degraded``, a spent quota ``rate-limited`` (the next
-poll waits for the reset). The daemon runs under systemd ``Type=notify``: it
+GitHub trouble never crashes the loop: a rejected key or a suspended or
+uninstalled App is the ``credential-rejected`` state, a 5xx, a timeout or a
+broken answer ``degraded``, a spent quota ``rate-limited`` (the next poll waits
+for the reset). A refusal for one repository is logged and the others are
+served; when GitHub refuses every one with a 403, the App lacks a permission,
+which is ``credential-rejected`` too. The daemon runs under systemd ``Type=notify``: it
 sends ``READY=1`` once started, ``WATCHDOG=1`` after every completed cycle
 and while it waits, and reloads the config and the App key on ``SIGHUP``.
 
@@ -495,10 +498,16 @@ class Daemon:
         s = self.settings
         repos = [r.full_name for r in self.client.servable_repositories()]
         report.repos = repos
-        registrations = {repo: self.client.runners(repo) for repo in repos}
+        registrations = self._ask_each(repos, self.client.runners)
         if self._needs_rebuild:
             held = held_slots(self.paths.slots.drop, s.slot_numbers)
+            refused = set(repos) - set(registrations)
+            known = [e for e in self.ledger if e.repo in refused and e.slot in held]
             self.ledger = rebuild(s.box, held, registrations, now)
+            rebuilt = {e.slot for e in self.ledger}
+            for entry in known:  # GitHub could not confirm these: keep what the file said
+                if entry.slot not in rebuilt:
+                    self.ledger.add(entry)
             self._needs_rebuild, self._dirty = False, True
             log.info(
                 "ledger rebuilt from the slot files and GitHub: %d runner(s)", len(self.ledger)
@@ -508,7 +517,8 @@ class Daemon:
         self._cleanup(registrations, repos, now, report)
         if not report.minting:
             return
-        jobs = [job for repo in repos for job in self.client.queued_jobs(repo, s.labels)]
+        queues = self._ask_each(registrations, lambda repo: self.client.queued_jobs(repo, s.labels))
+        jobs = [job for queue in queues.values() for job in queue]
         report.jobs, report.queued = jobs, queued_by_repo(jobs)
         need = shortfall(
             report.queued, self.ledger.idle_by_repo(), self.ledger.held_by_repo(), s.cap
@@ -522,10 +532,32 @@ class Daemon:
         for grant in allocate(need, free, after=self._last_repo):
             self._hand_off(grant.repo, grant.slot, taken, now, report)
 
+    def _ask_each(self, repos: Iterable[str], ask: Callable[[str], list]) -> dict[str, list]:
+        """``ask`` for every repository; one that GitHub refuses is left out.
+
+        Raises when it refuses all of them, since nothing can be served then:
+        ``CredentialRejected`` when each answer was a 403 (the App lacks a
+        permission), else the first refusal.
+        """
+        answers: dict[str, list] = {}
+        refusals: list[ApiError] = []
+        for repo in repos:
+            try:
+                answers[repo] = ask(repo)
+            except ApiError as exc:
+                log.error("%s: skipped this cycle, GitHub refused: %s", repo, exc)
+                refusals.append(exc)
+        if refusals and not answers:
+            if all(exc.status == 403 for exc in refusals):
+                raise CredentialRejected(f"every repository refused: {refusals[0]}")
+            raise refusals[0]
+        return answers
+
     def _hand_off(
         self, repo: str, slot: int, taken: set[str], now: float, report: CycleReport
     ) -> None:
         s = self.settings
+        self._last_repo = repo  # it had its turn, so a refusal cannot hold up the others
         name = next_name(s.box, slot, taken)
         try:
             try:
@@ -543,6 +575,9 @@ class Daemon:
             for entry in [e for e in self.ledger if e.repo == repo and not e.took_job]:
                 self._delete(entry.repo, entry.runner_id, entry.name, "repository refused", report)
             return
+        except ApiError as exc:
+            log.error("slot %d: not handed out, GitHub refused %s: %s", slot, repo, exc)
+            return
         taken.add(jit.name)
         try:
             write_jit(self.paths.slots, slot, jit.encoded)
@@ -554,7 +589,6 @@ class Daemon:
         self.ledger.add(entry)
         self._dirty = True
         self._save()  # a crash now still finds the runner in the ledger or by rebuild
-        self._last_repo = repo
         report.handed.append(entry)
         log.info(
             "hand-off: runner %s (id %d) for %s to slot %d", jit.name, jit.runner_id, repo, slot
