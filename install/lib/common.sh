@@ -38,6 +38,9 @@ RB_CONTROLLER_UNIT=runnerbox-controller.service
 # The installed copy of ADMIN_SSH_KEYS_FILE: the file it came from may be gone
 # by the next run.
 RB_ADMIN_KEYS_FILE=$RB_ETC/admin-keys.pub
+# What sshd reads, one file per user name: root's directory, never a home, so
+# the admin cannot get between root and the file.
+RB_SSH_KEYS_DIR=/etc/ssh/authorized_keys.d
 RB_NODE_EXPORTER_PORT=9100 # node_exporter's own default
 
 # Users and ids (plan decision D-29).
@@ -114,6 +117,10 @@ log_step() {
 }
 
 # --- Changing the box ---------------------------------------------------------
+#
+# ensure_dir and put_file work by name, as root. Give them only paths whose
+# parent directories no other user can write in: whoever can would swap the
+# name for a link, and root would write to the link's target or give it away.
 
 # run <command...>: a change to the box; only printed in a dry run.
 run() {

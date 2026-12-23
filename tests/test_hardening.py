@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from test_installer import ADMIN_KEYS, REPO, Box, step_lines
+from test_installer import ADMIN_KEYS, REPO, SSH_KEYS, Box, step_lines
 
 NFT_FILE = "/etc/runnerbox/runnerbox.nft"
 SSHD_FILE = "/etc/ssh/sshd_config.d/00-runnerbox.conf"
@@ -312,7 +312,8 @@ def test_sshd_admits_the_admin_only_and_keys_only(box):
     assert files[0] == Path(SSHD_FILE).name
     settings = box.read(SSHD_FILE).splitlines()
     for line in ("AllowUsers boxadmin", "AuthenticationMethods publickey", "PermitRootLogin no",
-                 "PasswordAuthentication no", "KbdInteractiveAuthentication no"):  # fmt: skip
+                 "PasswordAuthentication no", "KbdInteractiveAuthentication no",
+                 "AuthorizedKeysFile /etc/ssh/authorized_keys.d/%u"):  # fmt: skip
         assert line in settings
 
 
@@ -323,10 +324,18 @@ def test_another_file_that_admits_more_users_is_refused(box):
     assert "sshd does not use exactly 'allowusers boxadmin'" in proc.stderr
 
 
+def test_another_file_that_names_other_key_files_is_refused(box):
+    box.write("/etc/ssh/sshd_config.d/00-a.conf", "AuthorizedKeysFile .ssh/authorized_keys\n")
+    proc = box.install()
+    assert proc.returncode == 1
+    assert "sshd does not use exactly 'authorizedkeysfile " in proc.stderr
+
+
 def tree(box) -> list[str]:
     """The files that grant access, as paths under the staged root."""
     found = [*box.path("/etc/sudoers.d").glob("*"), *box.root.rglob("authorized_keys*")]
-    return sorted("/" + str(path.relative_to(box.root)) for path in found)
+    found += box.path("/etc/ssh/authorized_keys.d").glob("*")
+    return sorted("/" + str(path.relative_to(box.root)) for path in found if path.is_file())
 
 
 def test_provisioning_access_is_removed(box):
@@ -338,6 +347,7 @@ def test_provisioning_access_is_removed(box):
     other = "ssh-ed25519 AAAAother provisioning@example\n"
     for name in ("/root/.ssh/authorized_keys", "/home/ubuntu/.ssh/authorized_keys",
                  "/home/ubuntu/.ssh/authorized_keys2",
+                 "/home/boxadmin/.ssh/authorized_keys",
                  "/home/boxadmin/.ssh/authorized_keys2"):  # fmt: skip
         box.write(name, other)
     print("before:", *tree(box), sep="\n  ")
@@ -345,8 +355,8 @@ def test_provisioning_access_is_removed(box):
     print("after:", *tree(box), sep="\n  ")
     print(re.sub(re.escape(str(box.root)), "", hardening_log(proc)))
 
-    assert tree(box) == ["/home/boxadmin/.ssh/authorized_keys"]
-    assert box.read("/home/boxadmin/.ssh/authorized_keys") == ADMIN_KEYS
+    assert tree(box) == [SSH_KEYS]
+    assert box.read(SSH_KEYS) == ADMIN_KEYS
     assert "boxadmin" not in box.read("/etc/sudoers")
     assert "boxadmin" not in box.members("sudo")
 
@@ -354,7 +364,7 @@ def test_provisioning_access_is_removed(box):
 def test_admin_that_is_the_cloud_user_loses_sudo_and_keeps_the_key(box):
     box.write(CLOUD_SUDOERS, "boxadmin ALL=(ALL) NOPASSWD:ALL\n")
     install(box)
-    assert tree(box) == ["/home/boxadmin/.ssh/authorized_keys"]
+    assert tree(box) == [SSH_KEYS]
 
 
 def test_admin_with_another_sudo_rule_fails_the_step(box):
@@ -363,9 +373,3 @@ def test_admin_with_another_sudo_rule_fails_the_step(box):
     assert proc.returncode == 1
     assert "the admin user boxadmin may use sudo" in proc.stderr
     assert step_lines(proc)[-1] == "hardening fail (exit 1)"
-
-
-def test_a_shared_home_keeps_the_admin_key(box):
-    box.write("/etc/passwd", box.read("/etc/passwd") + "ops:x:1005:1005::/home/boxadmin:/bin/sh\n")
-    install(box)
-    assert box.read("/home/boxadmin/.ssh/authorized_keys") == ADMIN_KEYS

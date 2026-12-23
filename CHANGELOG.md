@@ -20,6 +20,13 @@ All notable changes to this project are documented here. The format is
 - No slot is handed out while the slot filesystem is low. A home under an XFS
   project quota reports the quota's free space, so a freshly wiped slot used
   to pass the per-home check with the disk nearly full.
+- The administrator's account can no longer become root during an installer run.
+  Its keys are now in `/etc/ssh/authorized_keys.d/<admin>`, owned by root, and
+  the installer no longer writes in that account's home. The next run moves the
+  keys and removes `~/.ssh/authorized_keys`, which sshd no longer reads.
+- The installer stops with exit code 3 when the file `ADMIN_SSH_KEYS_FILE`
+  names holds anything but public keys and comments, so a link planted there
+  cannot copy out a file that only root can read.
 
 ## [0.1.1]
 

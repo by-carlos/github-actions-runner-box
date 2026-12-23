@@ -141,7 +141,8 @@ check_sshd() {
 	[[ -d $(rb_path /run/sshd) ]] || mkdir -m 755 -- "$(rb_path /run/sshd)"
 	effective=$(sshd -T)
 	for line in "allowusers $1" "authenticationmethods publickey" "passwordauthentication no" \
-		"kbdinteractiveauthentication no" "permitrootlogin no"; do
+		"kbdinteractiveauthentication no" "permitrootlogin no" \
+		"authorizedkeysfile $RB_SSH_KEYS_DIR/%u"; do
 		if [[ $(awk -v key="${line%% *}" '$1 == key' <<<"$effective") != "$line" ]]; then
 			warn "sshd does not use exactly '$line': another setting in /etc/ssh wins or adds to it"
 			return 1
@@ -160,7 +161,7 @@ harden_ssh() { # <admin>
 		PasswordAuthentication no
 		KbdInteractiveAuthentication no
 		PermitRootLogin no
-		AuthorizedKeysFile .ssh/authorized_keys
+		AuthorizedKeysFile $RB_SSH_KEYS_DIR/%u
 		AllowAgentForwarding no
 	EOF
 	# Does nothing when sshd is not running: the next connection starts it.
@@ -174,16 +175,15 @@ remove_file() { # <path under the root>
 }
 
 # end_provisioning_access <admin>: from here on nobody gets root over SSH. An
-# open session of the provisioning account goes on, but no new one starts.
+# open session of the provisioning account goes on, but no new one starts. sshd
+# no longer reads the key files in the homes, the admin's own included.
 end_provisioning_access() {
-	local home file kept found
+	local home file found
 	remove_file "$(rb_path /etc/sudoers.d/90-cloud-init-users)"
 
-	kept=$(rb_path "$(account passwd "$1" | cut -d: -f6)/.ssh/authorized_keys")
 	while IFS=: read -r _ _ _ _ _ home _; do
 		for file in "$home/.ssh/authorized_keys" "$home/.ssh/authorized_keys2"; do
-			file=$(rb_path "$file")
-			[[ $file == "$kept" || $file -ef $kept ]] || remove_file "$file"
+			remove_file "$(rb_path "$file")"
 		done
 	done <"$(rb_path /etc/passwd)"
 

@@ -121,6 +121,20 @@ check_key() {
 	return 0
 }
 
+# _check_admin_keys <path>: take the one copy of the admin's keys that the later
+# steps install. The file may be in a home, so its owner could swap it for a link
+# to a file only root can read: the copy is what is judged, and it must hold
+# public keys and nothing else.
+_check_admin_keys() {
+	local copy=$RB_TMP/admin-keys key='(^|[[:space:]])(ssh|ecdsa|sk)-[a-z0-9@.-]+[[:space:]]+AAAA'
+	if ! cat -- "$(rb_path "$1")" >"$copy" 2>/dev/null || ! grep -qE '^[[:space:]]*[^#[:space:]]' "$copy"; then
+		_problem "no SSH public key in $1 (ADMIN_SSH_KEYS_FILE)" "put the admin's public keys there"
+	elif grep -qvE "^[[:space:]]*(#|\$)|$key" "$copy"; then
+		_problem "$1 (ADMIN_SSH_KEYS_FILE) has a line that is not an SSH public key" \
+			"keep only public keys and # comments in it"
+	fi
+}
+
 _check_inputs() {
 	local found keys configured
 	found=$(check_key)
@@ -129,8 +143,7 @@ _check_inputs() {
 	keys=$(admin_keys_file)
 	[[ $keys == "$configured" ]] ||
 		warn "preflight: $configured is not there; using the installed copy $keys"
-	grep -qE '^[^#[:space:]]' "$(rb_path "$keys")" 2>/dev/null ||
-		_problem "no SSH public key in $keys (ADMIN_SSH_KEYS_FILE)" "put the admin's public keys there"
+	_check_admin_keys "$keys"
 }
 
 step_preflight() {
