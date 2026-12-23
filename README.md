@@ -8,14 +8,14 @@ included, can run any code on the box. The box is built so that this reaches
 nothing else: not your network, not the GitHub credential, not the next job and
 not the job running beside it.
 
-**Status: v0.1.1 is the current release.** Before v0.1.0, the first release,
+**Status: v0.2.0 is the current release.** Before v0.1.0, the first release,
 the Proxmox provisioner built a fresh VM behind a router segment, and on that VM
 `doctor` passed as root before and after a reboot, a job from a private
 repository ran, and a job from a public repository got no runner. A killed
 runner, a forced quarantine and a silent controller were tried too. Upgrades,
 rollback, `runner-upgrade`, slot removal, the metrics page, node_exporter and
 the OpenWrt script have only been tested against stand-ins. The
-[fixes in v0.1.1](CHANGELOG.md) have not been tried on a real box either.
+[changes in v0.2.0](CHANGELOG.md) have not been tried on a real box either.
 
 ```mermaid
 flowchart LR
