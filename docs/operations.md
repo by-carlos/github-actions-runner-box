@@ -80,7 +80,8 @@ one has waited `QUEUE_ALERT_MINUTES`.
 **Confirm.** Run `runnerbox status` and look, in this order:
 
 1. **Drain flag present.** While it is set the box takes no new job. `status`
-   and `doctor` show its age.
+   and `doctor` show its age. A running upgrade sets it too, so one that lasts
+   longer than `QUEUE_ALERT_MINUTES` can raise this alert.
 2. An `outside-layer-open` finding: see [that section](#outside-layer-open).
 3. Slots that are `quarantined` or `unusable`: see
    [slot-quarantined](#slot-quarantined).
