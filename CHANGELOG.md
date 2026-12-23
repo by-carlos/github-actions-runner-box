@@ -30,6 +30,10 @@ All notable changes to this project are documented here. The format is
 - The installer stops with exit code 3 when the file `ADMIN_SSH_KEYS_FILE`
   names holds anything but public keys and comments, so a link planted there
   cannot copy out a file that only root can read.
+- A slow GitHub no longer gets the controller killed by the systemd watchdog in
+  the middle of a cycle: it pings before every attempt of a request. The
+  heartbeat still waits for the end of the cycle, so it can be late. A runner's
+  idle time now counts from its hand-out, not from the start of that cycle.
 
 ## [0.1.1]
 

@@ -275,6 +275,7 @@ class GitHubClient:
         clock: Callable[[], float] = time.time,
         sleep: Callable[[float], None] = time.sleep,
         repo_cache_seconds: float = REPO_CACHE_SECONDS,
+        keep_alive: Callable[[], object] = lambda: None,
     ) -> None:
         self.app_id = str(app_id)
         self._private_key = private_key
@@ -286,6 +287,7 @@ class GitHubClient:
         self._clock = clock
         self._sleep = sleep
         self.repo_cache_seconds = repo_cache_seconds
+        self._keep_alive = keep_alive  # called before every attempt, retries included
         self.rate_limit = RateLimit()
         self._installation_id: int | None = None
         self._token: str | None = None
@@ -415,6 +417,8 @@ class GitHubClient:
         hdrs.update(headers or {})
         attempt = 0
         while True:
+            # One attempt and the wait after it stay far below WatchdogSec.
+            self._keep_alive()
             resp, failure = self._once(method, url, data, hdrs)
             if resp is not None:
                 self._note_rate_limit(resp.headers)

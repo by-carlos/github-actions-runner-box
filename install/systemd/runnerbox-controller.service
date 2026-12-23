@@ -20,7 +20,8 @@ SupplementaryGroups=runnerbox
 ExecStart=/usr/local/bin/runnerbox daemon --config /etc/runnerbox/box.env
 # SIGHUP re-reads the config and the App key (key rotation).
 ExecReload=/bin/kill -HUP $MAINPID
-# The loop pings each cycle and while it waits; a hung controller is restarted.
+# The loop pings before each attempt of a GitHub request, after each cycle and
+# while it waits: a slow GitHub is no reason to restart, a hung controller is.
 WatchdogSec=5min
 Restart=on-failure
 RestartSec=10s

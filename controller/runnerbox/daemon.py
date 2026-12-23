@@ -30,8 +30,9 @@ broken answer ``degraded``, a spent quota ``rate-limited`` (the next poll waits
 for the reset). A refusal for one repository is logged and the others are
 served; when GitHub refuses every one with a 403, the App lacks a permission,
 which is ``credential-rejected`` too. The daemon runs under systemd ``Type=notify``: it
-sends ``READY=1`` once started, ``WATCHDOG=1`` after every completed cycle
-and while it waits, and reloads the config and the App key on ``SIGHUP``.
+sends ``READY=1`` once started, ``WATCHDOG=1`` before every attempt of a GitHub
+request, after every completed cycle and while it waits, so a slow GitHub does
+not get it killed but a hang does, and reloads the config and the App key on ``SIGHUP``.
 
 The JIT configuration and the installation token appear in no log line.
 """
@@ -537,7 +538,7 @@ class Daemon:
         ]
         taken = self.ledger.names() | {r.name for regs in registrations.values() for r in regs}
         for grant in allocate(need, free, after=self._last_repo):
-            self._hand_off(grant.repo, grant.slot, taken, now, report)
+            self._hand_off(grant.repo, grant.slot, taken, report)
 
     def _ask_each(self, repos: Iterable[str], ask: Callable[[str], list]) -> dict[str, list]:
         """``ask`` for every repository; one that GitHub refuses is left out.
@@ -560,9 +561,7 @@ class Daemon:
             raise refusals[0]
         return answers
 
-    def _hand_off(
-        self, repo: str, slot: int, taken: set[str], now: float, report: CycleReport
-    ) -> None:
+    def _hand_off(self, repo: str, slot: int, taken: set[str], report: CycleReport) -> None:
         s = self.settings
         self._last_repo = repo  # it had its turn, so a refusal cannot hold up the others
         name = next_name(s.box, slot, taken)
@@ -592,7 +591,8 @@ class Daemon:
             log.error("slot %d: hand-off of %s failed (%s)", slot, jit.name, exc)
             self._delete(repo, jit.runner_id, jit.name, "hand-off failed", report)
             return
-        entry = Entry(jit.name, jit.runner_id, repo, slot, now)
+        # The time now, not the cycle's start: a slow cycle can outlast IDLE_TIMEOUT.
+        entry = Entry(jit.name, jit.runner_id, repo, slot, self.clock())
         self.ledger.add(entry)
         self._dirty = True
         self._save()  # a crash now still finds the runner in the ledger or by rebuild
@@ -805,10 +805,13 @@ def setup_logging() -> None:
     root.setLevel(logging.INFO)
 
 
-def load(path: Path) -> tuple[Settings, GitHubClient]:
+def load(
+    path: Path, keep_alive: Callable[[], object] = lambda: None
+) -> tuple[Settings, GitHubClient]:
+    """The settings and a client that calls ``keep_alive`` before every attempt."""
     values = config_mod.load(path)
     settings = Settings.from_config(values)
-    return settings, GitHubClient.from_config(values)
+    return settings, GitHubClient.from_config(values, keep_alive=keep_alive)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -816,8 +819,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG, help="box config file")
     parser.add_argument("--once", action="store_true", help="run one cycle and exit")
     args = parser.parse_args(argv)
+    notifier = Notifier()
     try:
-        settings, client = load(args.config)
+        settings, client = load(args.config, notifier.watchdog)
     except ConfigError as exc:
         print(exc, file=sys.stderr)
         return EXIT_CONFIG
@@ -829,8 +833,8 @@ def main(argv: list[str] | None = None) -> int:
         settings,
         client,
         BoxPaths(config=args.config),
-        notifier=Notifier(),
-        reload=lambda: load(args.config),
+        notifier=notifier,
+        reload=lambda: load(args.config, notifier.watchdog),
     )
     if args.once:
         daemon.start()

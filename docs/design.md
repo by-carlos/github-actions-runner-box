@@ -475,9 +475,10 @@ Python alike — never sourced as shell.
 
 API calls have per-request timeouts and retry with backoff; GitHub 5xx is
 "degraded", not a crash. The controller runs under `Type=notify` with
-`WatchdogSec=` and pings the systemd watchdog each healthy loop, so a hung
-controller is restarted. `Restart=on-failure` with a start limit is for real
-crashes only.
+`WatchdogSec=` and pings the systemd watchdog after each loop, while it waits
+and before each attempt of a GitHub request, so a hung controller is restarted
+and one that waits for a slow GitHub is not. `Restart=on-failure` with a start
+limit is for real crashes only.
 
 ### D5. The runner: form and version pinning
 
