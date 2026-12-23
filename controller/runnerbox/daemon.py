@@ -469,6 +469,9 @@ class Daemon:
     def _disk_low(self, slots: Iterable[Slot]) -> list[int]:
         low = []
         s = self.settings
+        # A home under an XFS project quota reports the quota's numbers, so a freshly
+        # wiped slot always looks empty; the filesystem as a whole is the real check.
+        filesystem_low = self._slot_filesystem_low()
         for slot in slots:
             if slot.state is not SlotState.FREE:
                 continue
@@ -479,7 +482,7 @@ class Daemon:
                 log.error("slot %d: cannot read free space of %s: %s", slot.number, home, exc)
                 low.append(slot.number)
                 continue
-            if free.low(s.fs_min_free, s.fs_min_inodes):
+            if filesystem_low or free.low(s.fs_min_free, s.fs_min_inodes):
                 log.warning(
                     "slot %d: disk low (%.1f%% space, %.1f%% inodes free; minimum %g%% and"
                     " %g%%): not handed out",

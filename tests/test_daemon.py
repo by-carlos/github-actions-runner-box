@@ -309,6 +309,24 @@ def test_a_drained_box_with_a_stuck_job_sends_a_fail_ping(box):
     assert b.mints() == []
 
 
+def test_a_low_slot_filesystem_stops_minting_though_the_home_reads_free(box):
+    # Under an XFS project quota a wiped home reports the quota's free space, not the disk's.
+    b = box(slots=1)
+    b.ready(1)
+    b.queue()
+    homes = str(b.paths.slots.homes)
+
+    def statvfs(path):
+        bavail = 50 if path == homes else 900  # filesystem 5% free, the home's quota 90%
+        return SimpleNamespace(f_blocks=1000, f_bavail=bavail, f_files=1000, f_favail=500)
+
+    b.daemon.statvfs = statvfs
+    report = b.daemon.cycle()
+    assert report.disk_low == [1]
+    assert b.mints() == []
+    assert not b.jit(1).exists()
+
+
 def test_low_disk_stops_minting_and_is_reported(box, caplog):
     b = box(slots=1)
     b.ready(1)
