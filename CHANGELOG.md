@@ -13,6 +13,9 @@ All notable changes to this project are documented here. The format is
 
 ### Fixed
 
+- A queued job whose workflow run has status `pending` is now picked up. The
+  controller listed only `queued` and `in_progress` runs, so such a job could
+  stay queued on a healthy, idle box.
 - A drain or outside-layer flag no longer hides waiting jobs: the controller
   still lists them, so `queue-stuck` fires and `runnerbox status` counts them.
   A drain that lasts longer than `QUEUE_ALERT_MINUTES` with jobs waiting,

@@ -134,7 +134,7 @@ How one job flows:
 
 1. A push queues a job whose `runs-on` label matches the box's label.
 2. The **controller** (unprivileged user `runnerbox`) polls each served repo
-   for runs that are queued or in progress, reads their jobs, and keeps
+   for runs that are queued, pending or in progress, reads their jobs, and keeps
    queued jobs whose labels the box can satisfy.
 3. It compares that demand with its **ledger** of runners it already handed
    out and not yet used. For the shortfall, and a slot being ready, it mints a
@@ -310,7 +310,9 @@ state worth keeping.
 #### Discovery
 
 1. **Poll** — *recommended*. Per served repo and cycle:
-   `GET /actions/runs?status=queued` and `?status=in_progress` (jobs of a
+   `GET /actions/runs?status=queued`, `?status=pending` and
+   `?status=in_progress` (a run held by its concurrency group can stay
+   `pending` while its job is queued; jobs of a
    multi-job run queue while the run is already in progress — *verified by
    the architecture reviewer against actions-runner-controller's source*),
    then `GET /actions/runs/{id}/jobs` for those runs; keep jobs with
