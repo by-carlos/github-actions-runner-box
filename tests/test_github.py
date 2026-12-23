@@ -267,11 +267,12 @@ def test_list_runners(env):
 # --- discovery and 304 ----------------------------------------------------
 
 
-def runs_routes(fake, queued, in_progress, jobs):
+def runs_routes(fake, queued, in_progress, jobs, pending=()):
     base = f"/repos/{OWNER}/a/actions/runs"
 
     def runs(req):
-        ids = queued if req.query["status"] == "queued" else in_progress
+        by_status = {"queued": queued, "pending": pending, "in_progress": in_progress}
+        ids = by_status[req.query["status"]]
         return {"workflow_runs": [{"id": i} for i in ids]}
 
     fake.route("GET", base, (200, runs))
@@ -299,7 +300,19 @@ def test_queued_jobs_from_queued_and_in_progress_runs(env):
     matched = client.queued_jobs(f"{OWNER}/a", box_labels=["runnerbox"])
     assert [j.job_id for j in matched] == [10, 21]
     statuses = {r.query["status"] for r in fake.calls("GET", f"/repos/{OWNER}/a/actions/runs")}
-    assert statuses == {"queued", "in_progress"}
+    assert statuses == {"queued", "pending", "in_progress"}
+
+
+def test_queued_jobs_from_pending_runs(env):
+    client, fake, _, _ = env
+    runs_routes(
+        fake,
+        queued=[],
+        in_progress=[],
+        pending=[3],
+        jobs={3: [{"id": 30, "status": "queued", "labels": ["self-hosted"]}]},
+    )
+    assert [j.job_id for j in client.queued_jobs(f"{OWNER}/a")] == [30]
 
 
 def test_conditional_request_304_returns_cached_body(env):
@@ -310,13 +323,14 @@ def test_conditional_request_304_returns_cached_body(env):
         path,
         (200, {"workflow_runs": []}, {"ETag": '"v1"', "X-RateLimit-Remaining": "4999"}),
         (200, {"workflow_runs": []}, {"ETag": '"v1"', "X-RateLimit-Remaining": "4999"}),
+        (200, {"workflow_runs": []}, {"ETag": '"v1"', "X-RateLimit-Remaining": "4999"}),
         (304, None, {"ETag": '"v1"', "X-RateLimit-Remaining": "4999"}),
     )
-    assert client.queued_jobs(f"{OWNER}/a") == []  # queued, then in_progress
-    assert client.queued_jobs(f"{OWNER}/a") == []  # both 304
+    assert client.queued_jobs(f"{OWNER}/a") == []  # queued, pending, in_progress
+    assert client.queued_jobs(f"{OWNER}/a") == []  # all 304
     reqs = fake.calls("GET", path)
     assert "if-none-match" not in reqs[0].headers
-    assert all(r.headers.get("if-none-match") == '"v1"' for r in reqs[2:])
+    assert all(r.headers.get("if-none-match") == '"v1"' for r in reqs[3:])
 
 
 def test_304_reuses_cached_repository(env):

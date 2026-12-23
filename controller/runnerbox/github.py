@@ -544,13 +544,14 @@ class GitHubClient:
     def queued_jobs(self, repo: str, box_labels: Iterable[str] | None = None) -> list[Job]:
         """Queued jobs of a repository (design D4, Discovery).
 
-        Runs queued and in progress (a multi-job run's later jobs queue while
-        the run is in progress), then each run's jobs; keeps jobs whose status
+        Runs queued, pending and in progress (a run held by its concurrency group
+        can stay ``pending`` while its job is queued; a multi-job run's later jobs
+        queue while the run is in progress), then each run's jobs; keeps jobs whose status
         is ``queued`` and, when ``box_labels`` is given, whose ``runs-on``
         labels the box satisfies.
         """
         run_ids: list[int] = []
-        for status in ("queued", "in_progress"):
+        for status in ("queued", "pending", "in_progress"):
             path = f"/repos/{repo}/actions/runs?status={status}"
             runs = self._paged(path, "workflow_runs", etag=True)
             for run in runs:
