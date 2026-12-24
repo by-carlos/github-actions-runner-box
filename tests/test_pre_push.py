@@ -159,6 +159,57 @@ def test_every_matching_commit_is_named(work):
         assert f"commit {short_id(work, rev)}: matches pattern line 2" in scan.stdout
 
 
+OWNER = "example-owner"
+NOREPLY = f"12345+{OWNER}@users.noreply.github.com"
+
+
+def watch_owner(work: Path) -> None:
+    (work / ".git" / "info" / "estate-patterns").write_text(f"# local only\n{OWNER}\n")
+
+
+def test_what_github_publishes_about_the_owner_goes_through(work):
+    watch_owner(work)
+    ENV.update(GIT_AUTHOR_EMAIL=NOREPLY, GIT_COMMITTER_EMAIL=NOREPLY)
+    message = f"Merge pull request #7 from {OWNER}/topic\n\nCo-authored-by: T <{NOREPLY}>"
+    commit_file(work, "NOTICE", f"(https://github.com/{OWNER})\n", message)
+    commit_file(work, "README.md", f"[me](https://github.com/{OWNER}) or\n", "licence")
+    result = push(work)
+    assert result.returncode == 0, result.stderr
+    tracked = subprocess.run(
+        ["python3", "tools/check.py", "--estate-patterns", ".git/info/estate-patterns"],
+        cwd=work, capture_output=True, text=True, check=False,
+    )  # fmt: skip
+    assert tracked.returncode == 0, tracked.stdout
+
+
+@pytest.mark.parametrize(
+    ("name", "content", "message"),
+    [
+        ("README.md", f"https://github.com/{OWNER}/private-repo\n", "x"),
+        ("notes.md", f"https://github.com/{OWNER}\n", "x"),
+        ("notes.md", f"{NOREPLY}\n", "x"),
+        ("a.txt", "x\n", f"see {OWNER}/private-repo"),
+        ("a.txt", "x\n", f"Merge pull request #7 from someone/{OWNER}"),
+        ("a.txt", "x\n", f"mail {OWNER}@users.noreply.github.com.example"),
+    ],
+)
+def test_the_account_name_anywhere_else_is_refused(work, name, content, message):
+    watch_owner(work)
+    commit_file(work, name, content, message)
+    assert push(work).returncode != 0
+
+
+def test_only_this_repositorys_own_name_goes_through(work):
+    watch_owner(work)
+    git(work, "config", "remote.origin.url", f"https://github.com/{OWNER}/example-repo.git")
+    own = f"https://github.com/{OWNER}/example-repo/issues/1\n{OWNER}/example-repo.git\n"
+    commit_file(work, "a.txt", own, f"Closes {OWNER}/example-repo#1.")
+    assert scan_history(work).returncode == 0
+    for other in ("example-repo-private", "example-repo.wiki", "secret"):
+        commit_file(work, "a.txt", f"{OWNER}/{other}\n", other)
+        assert f"commit {short_id(work, 'HEAD')}:" in scan_history(work).stdout, other
+
+
 def test_tracked_file_scan(work):
     check = ["python3", "tools/check.py", "--estate-patterns", ".git/info/estate-patterns"]
     clean = subprocess.run(check, cwd=work, capture_output=True, text=True, check=False)
