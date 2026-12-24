@@ -16,7 +16,9 @@ reasonable chance before you publish.
 
 ## Supported versions
 
-There is no release yet. Fixes go to the newest code.
+Only the latest release. A fix goes to the newest code and ships with the next
+release. [What has been verified](docs/threat-model.md#what-has-been-verified)
+says which parts have run on a real box and which have not.
 
 ## In scope
 

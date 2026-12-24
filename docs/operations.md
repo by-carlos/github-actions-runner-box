@@ -149,8 +149,11 @@ firewall is missing.
 
   The unit's next restart, within 20 seconds, resets the slot again. A reboot
   also clears the marker.
-- Firewall not loaded: `systemctl restart runnerbox-nft`, then check
-  `nft list table inet runnerbox`.
+- Firewall not loaded: `nft -f /etc/runnerbox/runnerbox.nft`, then check
+  `nft list table inet runnerbox`. If `systemctl status runnerbox-nft` shows that
+  the unit failed, run `systemctl start runnerbox-nft` too. **Do not restart that
+  unit while jobs run**: every slot depends on it, so a restart stops them all and
+  cuts off every running job.
 
 **Escalate** if the slot is quarantined again. If you cannot explain what
 survived, treat the box as compromised: replace the App key and the box in
@@ -424,11 +427,12 @@ on when you can.
 
 An upgrade is the newer release's installer, run on the box. It stops new jobs,
 waits up to `DRAIN_WAIT_MINUTES` for running ones and for the slot resets after
-them, replaces the files and restarts the slots one by one. A running job is
-never cut off: if the wait runs out, nothing is replaced. A slot that is
-`unusable` (no job, and not ready for 10 minutes) does not hold the upgrade up:
-the installer warns and goes on. That needs a `DRAIN_WAIT_MINUTES` of at least
-10; with less, the wait runs out first.
+them, replaces the files and restarts the slots. Restarting the box's firewall
+unit restarts them all at once, which is safe because no job is running by then.
+A running job is never cut off: if the wait runs out, nothing is replaced. A
+slot that is `unusable` (no job, and not ready for 10 minutes) does not hold the
+upgrade up: the installer warns and goes on. That needs a `DRAIN_WAIT_MINUTES`
+of at least 10; with less, the wait runs out first.
 
 1. Copy the release to the box and note the SHA-256 the release page gives:
 

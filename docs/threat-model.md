@@ -110,6 +110,18 @@ The OpenWrt batch was also loaded on fw3 and fw4 and the rulesets compared,
 without sending packets. The scripts of these experiments are in the
 repository's history.
 
-The installer, controller, hardening step, `doctor`, the Proxmox provisioner
-and `ci-segment.sh` have been tested against stand-ins only. On your own box,
-`runnerbox doctor` as root is the check that the network layers hold.
+On a real Proxmox host, behind a router segment, before v0.1.0 was released:
+
+- three runs of the provisioner, which also runs the installer with its
+  hardening step; the last two ended with a clean `doctor`;
+- a reboot, after which `doctor` passed again;
+- jobs from a private repository, and a public repository that got no runner;
+- three drills: a killed runner, a forced quarantine and a silent controller.
+
+Tested against stand-ins only: upgrades, rollback, `runner-upgrade`, removing a
+slot, the metrics page, node_exporter, and `ci-segment.sh` on a real router. The
+firewall for a flat LAN is documented and not tested at all. Changes made after
+v0.1.0 have not been tried on a real box either.
+
+On your own box, `runnerbox doctor` as root is the check that the network layers
+hold.
