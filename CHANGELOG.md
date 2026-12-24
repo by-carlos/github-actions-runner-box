@@ -12,6 +12,11 @@ All notable changes to this project are documented here. The format is
   take a job again: the next `doctor` borrows it first and resets it, even when
   it cannot finish its own probes. `runnerbox status` says when a hold's doctor
   is gone.
+- `runnerbox failover` also lists a pending or in-progress run that has a queued
+  job, with a warning that cancelling stops its running jobs.
+- The lines `failover` prints wait for a cancel to finish before the re-run.
+- A workflow or branch name can no longer add a line or a terminal control
+  character to what `failover` prints.
 
 ## [0.2.0]
 

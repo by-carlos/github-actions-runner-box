@@ -2,10 +2,10 @@
 
 ``--off`` deletes the runner-selection repository variable (``CI_RUNNER``) on
 every repository, so new runs use GitHub-hosted runners; ``--on`` sets it to the
-box's runner label. Runs already queued do not move when the variable changes,
-so afterwards the command lists each repository's queued runs and prints the
-``gh`` commands that cancel and re-run them. It prints those commands and never
-runs them.
+box's runner label. Jobs already queued do not move when the variable changes,
+so afterwards the command lists each repository's waiting runs and prints the
+``gh`` commands that cancel them, wait for the cancel to finish and re-run them.
+It prints those commands and never runs them.
 
 The command needs only a signed-in ``gh``; it never reads the box's key.
 """
@@ -17,6 +17,8 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+
+from runnerbox.cmd_status import clean
 
 DEFAULT_VARIABLE = "CI_RUNNER"
 DEFAULT_LABEL = "runnerbox"
@@ -61,22 +63,59 @@ def change_variable(repo: str, off: bool, variable: str, label: str, dry_run: bo
     return err or f"gh exited {proc.returncode}"
 
 
-def queued_run_commands(repo: str) -> list[str] | str:
-    """Cancel and re-run commands for the repo's queued runs, or an error text."""
-    proc = gh("run", "list", "--repo", repo, "--status", "queued",
-              "--json", "databaseId,workflowName,headBranch", "--limit", "100")  # fmt: skip
+def gh_api(path: str, jq: str) -> tuple[list, str | None]:
+    """Every page of an API listing, one ``@json`` value per line, and no error text.
+
+    ``gh api`` and not ``gh run list``: the ``gh`` that Ubuntu and Debian ship
+    cannot filter runs by ``pending``.
+    """
+    proc = gh("api", "--paginate", path, "--jq", f"{jq} | @json")
     if proc.returncode != 0:
-        return (proc.stderr or proc.stdout).strip() or f"gh exited {proc.returncode}"
+        return [], (proc.stderr or proc.stdout).strip() or f"gh exited {proc.returncode}"
     try:
-        runs = json.loads(proc.stdout or "[]")
+        return [json.loads(line) for line in proc.stdout.splitlines() if line], None
     except json.JSONDecodeError:
-        return "gh run list returned unreadable output"
-    lines: list[str] = []
-    for run in runs:
-        rid = run["databaseId"]
-        lines.append(f"# {run.get('workflowName', '')} on {run.get('headBranch', '')}")
-        lines.append(f"gh run cancel {rid} --repo {repo} && gh run rerun {rid} --repo {repo}")
-    return lines
+        return [], "gh api returned unreadable output"
+
+
+def waiting_run_commands(repo: str) -> list[list[str]] | str:
+    """One block of lines per run of the repo that waits for a runner, or an error text.
+
+    A queued run waits as a whole. A pending or in-progress run waits when one of
+    its jobs is queued; cancelling it also stops the jobs it has running.
+    """
+    runs: dict[int, tuple[str, str, str]] = {}
+    for status in ("queued", "pending", "in_progress"):
+        found, error = gh_api(
+            f"repos/{repo}/actions/runs?status={status}&per_page=100",
+            ".workflow_runs[] | [.id, .name, .head_branch]",
+        )
+        if error is not None:
+            return error
+        for rid, name, branch in found:
+            # A run that started between two listings keeps its later status.
+            runs[rid] = (name or "", branch or "", status)
+    blocks: list[list[str]] = []
+    for rid, (name, branch, status) in runs.items():
+        block = [f"# {clean(name)} on {clean(branch)}"]
+        if status != "queued":
+            jobs, error = gh_api(
+                f"repos/{repo}/actions/runs/{rid}/jobs?per_page=100", ".jobs[] | .status"
+            )
+            if error is not None:
+                return error
+            if "queued" not in jobs:
+                continue
+            block.append(
+                "# warning: cancelling stops its running jobs, and the re-run repeats finished ones"
+            )
+        # "&&": GitHub refuses to re-run a run whose cancel has not finished.
+        block.append(
+            f"gh run cancel {rid} --repo {repo} && gh run watch {rid} --repo {repo}"
+            f" && gh run rerun {rid} --repo {repo}"
+        )
+        blocks.append(block)
+    return blocks
 
 
 def main(argv: list[str]) -> int:
@@ -129,16 +168,16 @@ def main(argv: list[str]) -> int:
             continue
         if args.dry_run:
             continue
-        found = queued_run_commands(repo)
+        found = waiting_run_commands(repo)
         if isinstance(found, str):
-            print(f"{repo}: could not list queued runs: {found}")
+            print(f"{repo}: could not list waiting runs: {found}")
         elif found:
-            print(f"{repo}: {len(found) // 2} queued run(s) did not move")
-            commands.extend(found)
+            print(f"{repo}: {len(found)} waiting run(s) did not move")
+            commands.extend(line for block in found for line in block)
         else:
-            print(f"{repo}: no queued runs")
+            print(f"{repo}: no waiting runs")
     if commands:
-        print("\nTo move queued runs, run these (not run for you):")
+        print("\nTo move waiting runs, run these (not run for you):")
         print("\n".join(commands))
     if failed:
         print(f"failover: {failed} of {len(repos)} repositories failed", file=sys.stderr)

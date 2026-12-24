@@ -404,9 +404,13 @@ PYTHONPATH=controller python3 -m runnerbox failover --off --dry-run <owner>/<rep
 PYTHONPATH=controller python3 -m runnerbox failover --off <owner>/<repo> <owner>/<other-repo>
 ```
 
-`--repos-file <file>` reads one repository per line. Runs already queued do not
-move: the command prints the `gh run cancel` and `gh run rerun` lines for them
-and runs none. Once the box is back and `doctor` passes:
+`--repos-file <file>` reads one repository per line. Jobs already queued do not
+move: for each run that has one, the command prints a line that cancels the run,
+waits for the cancel to finish and re-runs it, and runs none. A pending or
+in-progress run carries a warning: cancelling stops its running jobs, and the
+re-run repeats finished ones. `gh run watch` does not work with a fine-grained
+personal access token; with one, wait until the run shows as cancelled, then run
+the `gh run rerun` part yourself. Once the box is back and `doctor` passes:
 
 ```sh
 PYTHONPATH=controller python3 -m runnerbox failover --on --label <label> <owner>/<repo>
