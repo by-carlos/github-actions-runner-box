@@ -333,6 +333,53 @@ def test_conditional_request_304_returns_cached_body(env):
     assert all(r.headers.get("if-none-match") == '"v1"' for r in reqs[3:])
 
 
+def test_cache_drops_job_lists_of_runs_no_longer_listed(env):
+    client, fake, _, _ = env
+    listed = [1, 2]
+    base = f"/repos/{OWNER}/a/actions/runs"
+    fake.route(
+        "GET",
+        base,
+        (200, lambda req: {"workflow_runs": [{"id": i} for i in listed]}, {"ETag": '"runs"'}),
+    )
+    for run_id in (1, 2):
+        fake.route("GET", f"{base}/{run_id}/jobs", (200, {"jobs": []}, {"ETag": '"jobs"'}))
+    other = f"/repos/{OWNER}/b/actions/runs/1/jobs?per_page=100&page=1"
+    client._etags[other] = ('"b"', {"jobs": []})
+
+    def cached_job_runs():
+        return sorted(
+            key.split("/")[-2]
+            for key in client._etags
+            if key.endswith("page=1") and f"/{OWNER}/a/" in key and "/jobs?" in key
+        )
+
+    client.queued_jobs(f"{OWNER}/a")
+    assert cached_job_runs() == ["1", "2"]
+    listed.remove(1)
+    client.queued_jobs(f"{OWNER}/a")
+    assert cached_job_runs() == ["2"]
+    listed.clear()
+    client.queued_jobs(f"{OWNER}/a")
+    assert cached_job_runs() == []
+    assert other in client._etags  # another repository's entries are its own
+
+
+def test_unchanged_runner_list_is_a_304_from_the_cache(env):
+    client, fake, _, _ = env
+    path = f"/repos/{OWNER}/a/actions/runners"
+    runner = {"id": 1, "name": "runnerbox-box-1-1", "status": "online", "busy": False}
+    fake.route(
+        "GET",
+        path,
+        (200, {"runners": [runner]}, {"ETag": '"l1"'}),
+        (304, None, {"ETag": '"l1"'}),
+    )
+    first = client.runners(f"{OWNER}/a")
+    assert client.runners(f"{OWNER}/a") == first == [gh.Runner(1, runner["name"], "online", False)]
+    assert [r.headers.get("if-none-match") for r in fake.calls("GET", path)] == [None, '"l1"']
+
+
 def test_304_reuses_cached_repository(env):
     client, fake, _, _ = env
     fake.route(

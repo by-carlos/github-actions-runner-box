@@ -17,6 +17,11 @@ All notable changes to this project are documented here. The format is
 
 ### Fixed
 
+- The controller no longer keeps the job list of every run it has seen: once a
+  run is no longer listed, its cached list is dropped, so the memory it takes
+  stays with the runs that are active.
+- Checking which runners are registered no longer costs API quota when nothing
+  has changed: the request is now conditional.
 - A slot left on hold by a `doctor` that was killed is now reset before it can
   take a job again: the next `doctor` borrows it first and resets it, even when
   it cannot finish its own probes. `runnerbox status` says when a hold's doctor
