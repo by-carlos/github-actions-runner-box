@@ -491,6 +491,10 @@ runnerbox runner-upgrade <version> <sha256>
 It checks the download, drains, switches, starts the new runner once and pins
 it. If the first start fails it switches back by itself.
 
+After a switch, by `runner-upgrade` or by an installer run, two runner trees
+stay in `/opt/runnerbox/runner/`: the new one and the one in use just before.
+Older ones are deleted.
+
 The installer and `runner-upgrade` cannot run together. While one runs, the
 other refuses at once, changes nothing and names the lock,
 `/run/lock/runnerbox-upgrade.lock`: run it again when the first has finished.
