@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format is
 
 ## [Unreleased]
 
+### Fixed
+
+- A slot left on hold by a `doctor` that was killed is now reset before it can
+  take a job again: the next `doctor` borrows it first and resets it, even when
+  it cannot finish its own probes. `runnerbox status` says when a hold's doctor
+  is gone.
+
 ## [0.2.0]
 
 The metrics ports get an address list of their own, the project has a licence,
