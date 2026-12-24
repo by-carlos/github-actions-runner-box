@@ -11,7 +11,7 @@
 #     slot's drop directory;
 #   - on writable local mounts, files owned by the slot's own uid or by its
 #     subordinate ids (/etc/subuid); names are unlinked, links never followed;
-#   - the slot user's crontab, at jobs and keyrings.
+#   - the slot user's crontab, at jobs, linger mark and keyrings.
 #
 # If a process or a file survives, it writes the slot's `quarantined` marker,
 # logs the cause at error level and fails. A quarantine stays until root looks
@@ -111,24 +111,27 @@ is_slot_uid() {
 
 # slot_pids: processes with a real, effective, saved or filesystem uid of the
 # slot. Zombies are left out: they cannot be killed, their parent reaps them.
+# A process whose first thread has ended while others run shows as one too, but
+# with more than one thread, and it can be killed.
 # Fails when it could read no process at all: that proves nothing.
 slot_pids() {
-	local status key rest process_state id seen=0
+	local status key rest process_state threads id seen=0
 	local -a ids
 	for status in "$ROOT"/proc/[0-9]*/status; do
-		process_state="" ids=()
+		process_state="" threads=0 ids=()
 		# A process may be gone by the time its file is read.
 		while IFS=$'\t' read -r key rest; do
 			case $key in
 			State:) process_state=${rest%% *} ;;
-			Uid:)
-				read -r -a ids <<<"$rest"
+			Uid:) read -r -a ids <<<"$rest" ;;
+			Threads:) # after the other two
+				threads=$rest
 				break
 				;;
 			esac
 		done 2>/dev/null <"$status" || continue
 		seen=1
-		[[ $process_state != Z ]] || continue
+		[[ $process_state != Z ]] || ((threads > 1)) || continue
 		for id in "${ids[@]}"; do
 			if is_slot_uid "$id"; then
 				status=${status%/status}
@@ -188,7 +191,8 @@ clear_keyrings() {
 }
 
 wipe() {
-	rm -f -- "$cron/crontabs/$user"
+	# The linger mark would start a user manager for the slot at every boot.
+	rm -f -- "$cron/crontabs/$user" "$ROOT/var/lib/systemd/linger/$user"
 	local spool
 	for spool in "$cron/atjobs" "$cron/atspool"; do
 		[[ ! -d $spool ]] || find "$spool" -xdev -mindepth 1 "${owned[@]}" -delete
@@ -255,6 +259,11 @@ fi
 
 for dir in "$home" "$xdg"; do
 	mkdir -m 0700 -- "$dir"
+	chown "$uid:$gid" "$dir"
+done
+# The unit mounts these over the job's /tmp and /var/tmp.
+for dir in "$home/tmp" "$home/var-tmp"; do
+	mkdir -m 1777 -- "$dir"
 	chown "$uid:$gid" "$dir"
 done
 # The disk cap belongs to the project; the new home has to join it (plan D-29).

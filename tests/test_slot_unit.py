@@ -13,7 +13,8 @@ REPO = Path(__file__).resolve().parents[1]
 UNIT = REPO / "install" / "systemd" / "runnerbox-slot@.service"
 LIBEXEC = REPO / "install" / "libexec"
 
-# What the isolation spike ran every probe under (design D4).
+# What the isolation spike ran every probe under (design D4), and after it the
+# paths hidden from a job and its temporary directories (issue #45).
 HARDENING = {
     "User": ["rbslot%i"],
     "Group": ["rbslot%i"],
@@ -24,6 +25,8 @@ HARDENING = {
     "TemporaryFileSystem": ["/dev/shm /run/lock"],
     "ProtectSystem": ["strict"],
     "ReadWritePaths": ["-/srv/runnerbox/slots/%i -/run/runnerbox/xdg/%i"],
+    "InaccessiblePaths": ["-/run/dbus -/run/systemd/journal"],
+    "BindPaths": ["-/srv/runnerbox/slots/%i/tmp:/tmp -/srv/runnerbox/slots/%i/var-tmp:/var/tmp"],
     "UMask": ["0077"],
     "Delegate": ["yes"],
 }
@@ -60,7 +63,7 @@ def seconds(value: str) -> int:
     return int(number) * (60 if suffix == "min" else 1)
 
 
-def test_sets_every_hardening_option_of_the_spike(unit):
+def test_sets_every_hardening_option(unit):
     service = unit["Service"]
     assert {key: service.get(key) for key in HARDENING} == HARDENING
 
@@ -123,7 +126,8 @@ def test_reset_runs_in_the_hosts_mount_namespace(unit):
 
 def test_a_missing_slot_directory_does_not_stop_the_reset(unit):
     """A reset killed halfway leaves them missing; without "-" no command starts."""
-    paths = unit["Service"]["ReadWritePaths"][0].split()
+    service = unit["Service"]
+    paths = service["ReadWritePaths"][0].split() + service["BindPaths"][0].split()
     assert paths and all(path.startswith("-/") for path in paths)
 
 

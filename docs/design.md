@@ -399,14 +399,15 @@ Each slot is `runnerbox-slot@N.service` with `User=rbslotN`, `Restart=always`:
    *found by live verification*): remove `ready` first; kill every
    process whose real, effective or saved uid is the slot user **or in its
    subordinate id range** (scan `/proc/*/status`, repeat until none); remove
-   the user's crontab and at jobs; delete and recreate the slot home, the XDG
-   dir and the drop dir's contents (unlink only, never follow links); delete
-   files owned by the slot or its subordinate ids anywhere outside them
-   (`find -xdev` on writable mounts); clear the user's keyrings. **Verify**:
-   no process, no stray file. Only then write `ready`. If anything remains,
-   write `quarantined` and fail. Zombies (state `Z`) are skipped when
-   killing and verifying: they can't be killed, and their parent reaps them
-   once the parent is killed itself (§7-S1 lost its kill rounds to one).
+   the user's crontab, at jobs and linger mark; delete and recreate the slot
+   home, the XDG dir and the drop dir's contents (unlink only, never follow
+   links); delete files owned by the slot or its subordinate ids anywhere
+   outside them (`find -xdev` on writable mounts); clear the user's keyrings.
+   **Verify**: no process, no stray file. Only then write `ready`. If anything remains,
+   write `quarantined` and fail. Zombies (state `Z`, at most one
+   thread) are skipped when killing and verifying: they can't be killed, and
+   their parent reaps them once the parent is killed itself (§7-S1 lost its
+   kill rounds to one).
    A quarantine is not retried: the slot stays out until root removes the
    marker, whose modification time is the quarantine's age (D15).
 2. `ExecStart=run-slot N` (as `rbslotN`): wait for `jit` (the controller
@@ -437,7 +438,10 @@ Each slot is `runnerbox-slot@N.service` with `User=rbslotN`, `Restart=always`:
 Unit settings that close the leaks between slots: `ProtectProc=invisible`,
 `PrivateTmp=yes`, `PrivateIPC=yes`, `RemoveIPC=yes`,
 `TemporaryFileSystem=/dev/shm /run/lock`, `ProtectSystem=strict` with
-`ReadWritePaths=` for the slot's own paths, `UMask=0077`, `Delegate=yes`,
+`ReadWritePaths=` for the slot's own paths, `BindPaths=` that put `/tmp` and
+`/var/tmp` in the slot home, under its disk cap, `InaccessiblePaths=` for the
+system bus and the journal's sockets (both added after the spike, issue #45,
+and *not yet tried with rootless Docker*), `UMask=0077`, `Delegate=yes`,
 `MemoryMax=` mandatory, `RuntimeMaxSec=` only as an outer backstop (it
 counts from unit start, including the idle wait). **Not** set, because they
 break rootless Docker: `ProcSubset=pid` (it hides `/proc/sys`, and
@@ -451,9 +455,9 @@ counts the restart after a successful job too (*assumed; checked in live
 verification*). The slot user can't read the box config, so the installer
 writes the memory cap, the two timeouts and `RuntimeMaxSec=` into a drop-in
 for the unit. *Verified in a Proxmox VM by §7-S1 (2026-12-22):
-every setting above except restart pacing, `RuntimeMaxSec=` and the job
-timers, which a real runner tests (§7-S3). Whether `Delegate=yes` is needed
-was not tested.*
+every setting above except the two of issue #45, restart pacing,
+`RuntimeMaxSec=` and the job timers, which a real runner tests (§7-S3).
+Whether `Delegate=yes` is needed was not tested.*
 
 The controller derives slot state from the files: `ready` without `jit` =
 free; `jit` present = busy; `quarantined`, or neither ready nor busy for more

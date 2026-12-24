@@ -178,8 +178,8 @@ The ones that are easy to get wrong:
 that probe pass without proving anything, and `doctor` cannot tell.
 
 Start with `SLOTS=2`. The tested size is 1 vCPU, 2 GB of memory
-(`SLOT_MEMORY_MAX=2G`) and 15 GB of disk (`SLOT_DISK_GB=15`) per slot, plus
-1 GB of memory and 10 GB of disk for the box.
+(`SLOT_MEMORY_MAX=2G`) and 15 GB of disk (`SLOT_DISK_GB=15`, a job's `/tmp`
+included) per slot, plus 1 GB of memory and 10 GB of disk for the box.
 
 **`provisioner.env`** from
 [`provisioner.env.example`](../../provisioners/proxmox-vm/provisioner.env.example).

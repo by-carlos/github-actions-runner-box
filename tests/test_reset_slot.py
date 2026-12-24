@@ -10,13 +10,17 @@ checked. ``find`` and ``rm`` are real; the script never leaves the staged root.
 from __future__ import annotations
 
 import os
+import re
 import subprocess
+import sys
+import time
 from pathlib import Path
 
 import pytest
 
 REPO = Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "install" / "libexec" / "reset-slot"
+UNIT = REPO / "install" / "systemd" / "runnerbox-slot@.service"
 # Above the kernel's highest possible pid, should a real kill ever see one.
 SLOT_PID, SUBID_PID, SAVED_PID, OTHER_PID, ZOMBIE_PID = range(9_999_901, 9_999_906)
 
@@ -85,9 +89,14 @@ class Slot:
     def mounts(self, *lines: str) -> None:
         (self.stubs / "mounts").write_text("\n".join(lines) + "\n")
 
-    def process(self, pid: int, *uids: int, state: str = "S (sleeping)") -> None:
+    def process(
+        self, pid: int, *uids: int, state: str = "S (sleeping)", status: str | None = None
+    ) -> None:
         ids = "\t".join(str(uid) for uid in (list(uids) * 4)[:4])
-        status = f"Name:\tx\nUmask:\t0022\nState:\t{state}\nPid:\t{pid}\nUid:\t{ids}\nGid:\t0\n"
+        status = status or (
+            f"Name:\tx\nUmask:\t0022\nState:\t{state}\nPid:\t{pid}\n"
+            f"Uid:\t{ids}\nGid:\t0\nThreads:\t1\n"
+        )
         path = self.root / "proc" / str(pid)
         path.mkdir(parents=True)
         (path / "status").write_text(status)
@@ -129,15 +138,29 @@ def test_reset_leaves_an_empty_ready_slot(slot):
     proc = slot.run()
     assert proc.returncode == 0, proc.stderr
     assert slot.markers == {"ready"}
+    assert {path.name for path in slot.home.iterdir()} == {"tmp", "var-tmp"}
+    assert list(slot.xdg.iterdir()) == []
     for path in (slot.home, slot.xdg):
-        assert list(path.iterdir()) == []
         assert path.stat().st_mode & 0o777 == 0o700
     assert list(slot.drop.iterdir()) == []
     ids = f"{os.getuid()}:{os.getgid()}"
     assert [call.split(" |")[0] for call in slot.calls("chown")] == [
         f"chown {ids} {slot.home}",
         f"chown {ids} {slot.xdg}",
+        f"chown {ids} {slot.home}/tmp",
+        f"chown {ids} {slot.home}/var-tmp",
     ]
+
+
+def test_makes_the_directories_the_unit_mounts_over_tmp(slot):
+    """A missing one is skipped by the unit's "-", and the job's /tmp is read-only."""
+    (binds,) = re.findall(r"^BindPaths=(.*)$", UNIT.read_text(), re.MULTILINE)
+    sources = [bind.removeprefix("-").split(":")[0].replace("%i", "1") for bind in binds.split()]
+    assert slot.run().returncode == 0
+    assert len(sources) == 2
+    for source in sources:
+        path = slot.root / source.removeprefix("/")
+        assert path.stat().st_mode & 0o7777 == 0o1777, path
 
 
 def test_ready_goes_first_and_the_kill_comes_before_the_wipe(slot):
@@ -178,6 +201,31 @@ def test_kills_by_every_kind_of_uid_and_leaves_the_rest(slot):
     (call,) = slot.calls("kill")
     assert call.split(" |")[0] == f"kill -KILL {SLOT_PID} {SUBID_PID} {SAVED_PID}"
     assert (slot.root / f"proc/{OTHER_PID}").exists()
+
+
+def test_kills_a_process_whose_first_thread_has_ended(slot):
+    """The kernel shows it as a zombie, like one that has really ended. The status
+    is a real one, taken from such a process."""
+    code = (
+        "import ctypes, threading, time\n"
+        "threading.Thread(target=time.sleep, args=(60,)).start()\n"
+        "ctypes.CDLL(None).pthread_exit(None)\n"
+    )
+    with subprocess.Popen([sys.executable, "-c", code]) as proc:
+        try:
+            deadline = time.monotonic() + 20
+            status = ""
+            while "State:\tZ" not in status:
+                assert time.monotonic() < deadline, status
+                time.sleep(0.02)
+                status = Path(f"/proc/{proc.pid}/status").read_text()
+        finally:
+            proc.kill()
+    assert "Threads:\t2" in status
+    slot.process(SLOT_PID, status=status)
+    assert slot.run().returncode == 0
+    (call,) = slot.calls("kill")
+    assert call.split(" |")[0] == f"kill -KILL {SLOT_PID}"
 
 
 def test_process_that_survives_quarantines_the_slot(slot):
@@ -237,6 +285,14 @@ def test_cron_and_at_jobs_go(slot):
         job.touch()
     assert slot.run().returncode == 0
     assert not any(job.exists() for job in jobs)
+
+
+def test_the_mark_that_keeps_a_user_manager_running_goes(slot):
+    linger = slot.dir("var/lib/systemd/linger")
+    for user in ("rbslot1", "rbslot2"):
+        (linger / user).touch()
+    assert slot.run().returncode == 0
+    assert [path.name for path in linger.iterdir()] == ["rbslot2"]
 
 
 def test_files_of_others_and_other_places_are_left_alone(slot):
