@@ -71,7 +71,7 @@ Paths: `docs/`, `README.md`, `AGENTS.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CHA
 
 Paths: `.github/`, `tools/`, `tests/`, `pyproject.toml`
 
-- **No estate details in any tracked file or commit message; the pre-push hook and a full-history scan check local patterns, with the repository owner's account name as the one exception.** — pushed history is never rewritten. Revisit: never. Source: plan D-24
+- **No estate details in any tracked file or commit message; the pre-push hook and a full-history scan check local patterns. The one exception is the repository owner's account name where it is already public: this repository's own name, GitHub noreply addresses in commit authors and messages, the account in a GitHub merge subject, and profile links in `NOTICE` and `README.md`.** — pushed history is never rewritten. Revisit: never. Source: plan D-24
 - **`python3 tools/check.py` is the one check entry point, for people and CI.** — one definition of passing. Revisit: never. Source: plan D-7
 - **CI runs on GitHub-hosted runners, actions are pinned by commit and updated by Dependabot, and a scheduled workflow proposes runner bumps.** — the project's checks must not depend on the box. Revisit: if an install test needs its own runner. Source: design D5, D18
 - **Shell is tested through pytest, not bats.** — bats was not available where the tests run. Revisit: if shell tests become unwieldy. Source: plan D-6

@@ -21,12 +21,20 @@ Pattern file: one fixed string per line, matched case-insensitively; empty
 lines and lines starting with # are skipped. A match is reported by file
 and line (or commit) and the pattern's line number in the file, never by
 the pattern or the matching text, so the report itself leaks nothing.
+
+What is public about the owner anyway is blanked before matching, so an account
+name can be a pattern: this repository's own "<account>/<name>" (read from the
+origin URL), a GitHub noreply address in a commit's authors or message, the
+account in "Merge pull request #N from <account>/<branch>", and a profile link
+in NOTICE or README.md. The name anywhere else still matches, also in a link to
+another of the account's repositories.
 """
 
 from __future__ import annotations
 
 import argparse
 import importlib.util
+import re
 import shutil
 import subprocess
 import sys
@@ -35,6 +43,13 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 SAMPLE_CONFIG = REPO / "tests" / "box.env.sample"
 COMMIT_MARK = "\x1e"
+NOREPLY = re.compile(
+    r"(?<![\w.+-])(?:\d+\+)?[\w-]+(?:\[bot\])?@users\.noreply\.github\.com(?![\w.-])"
+)
+MERGE_SUBJECT = re.compile(r"^(Merge pull request #\d+ from )[\w-]+/")
+PROFILE_LINK = re.compile(r"https://github\.com/[\w-]+(?![\w./-])")
+PROFILE_FILES = ("NOTICE", "README.md")
+DIFF_HEADER = re.compile(r"^diff --(?:git a/.* b/|cc |combined )(.*)$")
 
 
 def git(*args: str) -> subprocess.CompletedProcess[bytes]:
@@ -75,10 +90,25 @@ def find(text: str, patterns: list[tuple[int, str]]) -> list[int]:
     return [number for number, pattern in patterns if pattern in lowered]
 
 
+def without_profile_link(line: str, name: str | None) -> str:
+    return PROFILE_LINK.sub("", line) if name in PROFILE_FILES else line
+
+
+def own_repository() -> re.Pattern[str] | None:
+    """Match this repository's own "<account>/<name>", public where it is hosted."""
+    url = git("config", "--get", "remote.origin.url").stdout.decode().strip()
+    slug = re.search(r"github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", url)
+    if not slug:
+        return None
+    end = r"(?![\w-]|\.(?!git\b)\w)"
+    return re.compile(rf"(?<![\w-]){re.escape(slug[1])}{end}", re.IGNORECASE)
+
+
 def scan_tracked(patterns: list[tuple[int, str]]) -> list[str]:
     listed = git("ls-files", "-z")
     if listed.returncode != 0:
         raise SystemExit(f"check: git ls-files failed: {listed.stderr.decode().strip()}")
+    own = own_repository()
     hits = []
     for name in filter(None, listed.stdout.decode().split("\0")):
         path = REPO / name
@@ -86,7 +116,8 @@ def scan_tracked(patterns: list[tuple[int, str]]) -> list[str]:
             continue
         text = path.read_bytes().decode("utf-8", errors="replace")
         for line_number, line in enumerate(text.splitlines(), 1):
-            for pattern_number in find(line, patterns):
+            public = own.sub("", line) if own else line
+            for pattern_number in find(without_profile_link(public, name), patterns):
                 hits.append(f"{name}:{line_number}: matches pattern line {pattern_number}")
     return hits
 
@@ -100,14 +131,25 @@ def scan_commits(patterns: list[tuple[int, str]], revs: list[str]) -> list[str]:
     )  # fmt: skip
     if log.returncode != 0:
         raise SystemExit(f"check: git log failed: {log.stderr.decode().strip()}")
+    own = own_repository()
     hits = []
     commit = "?"
+    name = None  # the file of the patch being read; None in authors and message
     # Not splitlines(): it also splits on COMMIT_MARK and loses the commit id.
     for line in log.stdout.decode("utf-8", errors="replace").split("\n"):
         if line.startswith(COMMIT_MARK):
             commit = line[1:13]
             line = line[1:]
-        for pattern_number in find(line, patterns):
+            name = None
+        if header := DIFF_HEADER.match(line):
+            name = header[1]
+        if own:
+            line = own.sub("", line)
+        if name is None:
+            text = MERGE_SUBJECT.sub(r"\1", NOREPLY.sub("", line))
+        else:
+            text = without_profile_link(line, name)
+        for pattern_number in find(text, patterns):
             hit = f"commit {commit}: matches pattern line {pattern_number}"
             if hit not in hits:
                 hits.append(hit)
