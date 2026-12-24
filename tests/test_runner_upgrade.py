@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import io
 import os
+import shutil
 import signal
 import subprocess
 import tarfile
@@ -261,3 +262,76 @@ def test_the_start_limit_is_cleared_before_the_restart_and_a_failure_is_ignored(
     unit = "runnerbox-controller.service"
     calls = [line for line in box.log if unit in line]
     assert calls == [f"systemctl reset-failed {unit}", f"systemctl try-restart {unit}"]
+
+
+# --- One upgrade at a time ----------------------------------------------------
+
+REFUSAL = "another install.sh or runner-upgrade is running on this box"
+
+
+def installer(box: Box) -> subprocess.Popen[str]:
+    box.write_config()
+    return subprocess.Popen(
+        ["bash", str(box.release / "install/install.sh"), "--config", str(box.config)],
+        env={
+            "PATH": f"{box.bin}:/usr/bin:/bin",
+            "RB_ROOT": str(box.root),
+            "MOCK_STATE": str(box.state),
+        },
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+
+
+def wait_for(proc: subprocess.Popen[str], text: str) -> None:
+    for line in proc.stdout:
+        if text in line:
+            return
+    pytest.fail(f"never said {text!r}")
+
+
+def test_runner_upgrade_refuses_while_the_installer_runs(box):
+    box.values["DRAIN_WAIT_MINUTES"] = "1"  # a missing lock fails, not hangs
+    box.write_config()
+    shutil.copyfile(box.config, box.path("/etc/runnerbox/box.env"))
+    sha256 = runner_tarball(box, NEW)
+    jit = box.write("/run/runnerbox/drop/1/jit", "x")
+    holder = installer(box)
+    try:
+        wait_for(holder, "waiting for slot 1")
+        proc = upgrade(box, NEW, sha256)
+        assert proc.returncode == 1
+        assert proc.stdout == ""
+        assert REFUSAL in proc.stderr
+        assert box.path(FLAG).exists()  # the installer's drain goes on
+        jit.unlink()
+        out, _ = holder.communicate(timeout=30)
+        assert holder.returncode == 0, out
+    finally:
+        holder.kill()
+    assert upgrade(box, NEW, sha256).returncode == 0  # the lock went with it
+
+
+def test_the_installer_refuses_while_runner_upgrade_runs(box):
+    box.values["DRAIN_WAIT_MINUTES"] = "1"  # a missing lock fails, not hangs
+    box.write_config()
+    shutil.copyfile(box.config, box.path("/etc/runnerbox/box.env"))
+    jit = box.write("/run/runnerbox/drop/2/jit", "x")
+    holder = start(box, NEW, runner_tarball(box, NEW))
+    try:
+        wait_for(holder, "waiting for slot 2")
+        (box.state / "log").write_text("")
+        proc = box.install()
+        assert proc.returncode == 1
+        assert REFUSAL in proc.stderr
+        assert box.log == []
+        assert box.path(FLAG).exists()  # runner-upgrade's drain goes on
+        dry = box.install("--dry-run")
+        assert dry.returncode == 0, dry.stderr
+        jit.unlink()
+        holder.communicate(timeout=30)
+        assert holder.returncode == 0
+    finally:
+        holder.kill()
+    assert not box.path(FLAG).exists()

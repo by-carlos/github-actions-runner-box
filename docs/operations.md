@@ -489,8 +489,14 @@ runnerbox runner-upgrade <version> <sha256>
 ```
 
 It checks the download, drains, switches, starts the new runner once and pins
-it. If the first start fails it switches back by itself. Do not run it while
-the installer runs: the first to finish ends the other's drain.
+it. If the first start fails it switches back by itself.
+
+The installer and `runner-upgrade` cannot run together. While one runs, the
+other refuses at once, changes nothing and names the lock,
+`/run/lock/runnerbox-upgrade.lock`: run it again when the first has finished.
+Do not remove that file. The lock goes with the process that holds it, and a
+file left behind blocks nothing. A `runner-upgrade` from 0.1.1 or earlier does
+not take the lock, so do not run it beside a newer installer.
 
 ## Going back to the kept runner
 

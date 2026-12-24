@@ -56,6 +56,10 @@ administrator's SSH keys: keep the box's console open until an SSH login works.
   the middle of a cycle: it pings before every attempt of a request. The
   heartbeat still waits for the end of the cycle, so it can be late. A runner's
   idle time now counts from its hand-out, not from the start of that cycle.
+- The installer and `runner-upgrade` can no longer run together: the second one
+  refuses, so neither ends the other's drain.
+- A second signal during the installer's abort, as a closing terminal can send,
+  no longer leaves the drain flag set.
 
 ## [0.1.1]
 

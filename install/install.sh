@@ -71,6 +71,9 @@ RB_TMP=$(mktemp -d)
 
 on_exit() {
 	local rc=$?
+	# A closing terminal can signal twice: the second one must not end the
+	# abort before it has removed the drain flag. The subshell inherits this.
+	trap '' HUP INT TERM
 	trap - EXIT
 	if [[ $UPGRADE_OPEN == 1 ]]; then
 		run_step step_upgrade_abort
@@ -98,12 +101,16 @@ finish_with() {
 }
 
 for step in "${STEPS[@]}"; do
-	if [[ $step == packages ]] && box_installed; then
-		echo "install.sh: this box is already installed: upgrading it"
-		UPGRADE=1
-		UPGRADE_OPEN=1
-		run_step step_upgrade_begin
-		log_step upgrade_begin "$STEP_RC" || finish_with 1
+	if [[ $step == packages ]]; then
+		# Preflight has passed, so this is root. A dry run changes nothing.
+		[[ $DRY_RUN == 1 ]] || lock_box || finish_with 1
+		if box_installed; then
+			echo "install.sh: this box is already installed: upgrading it"
+			UPGRADE=1
+			UPGRADE_OPEN=1
+			run_step step_upgrade_begin
+			log_step upgrade_begin "$STEP_RC" || finish_with 1
+		fi
 	fi
 	run_step "step_$step"
 	log_step "$step" "$STEP_RC" || finish_with "$STEP_RC"

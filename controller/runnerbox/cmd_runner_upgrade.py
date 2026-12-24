@@ -17,6 +17,9 @@ If step 4 or 5 fails, the link goes back to the previous tree and the box pin
 stays as it was. The drain ends on every way out. Slots need no restart: each
 job looks the ``current`` link up when it starts.
 
+It shares the drain flag with the installer, so both take one lock and the
+second to start refuses.
+
 Exit codes: 0 done, 1 failed (one line names the cause), 2 usage or bad config.
 """
 
@@ -24,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import fcntl
 import hashlib
 import os
 import re
@@ -33,6 +37,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Iterator
 from pathlib import Path
 
 from runnerbox import config
@@ -43,6 +48,7 @@ DEFAULT_DRAIN_WAIT = "30"  # minutes (plan D-22)
 DRAIN_POLL = 2.0  # seconds
 START_TIMEOUT = 60  # seconds
 NOBODY = 65534
+LOCK_FILE = "run/lock/runnerbox-upgrade.lock"  # RB_LOCK_FILE in install/lib/common.sh
 
 
 class UpgradeError(Exception):
@@ -76,6 +82,25 @@ def replace_file(path: Path, text: str) -> None:
         raise
 
 
+@contextlib.contextmanager
+def only_upgrade(path: Path) -> Iterator[None]:
+    """Hold the lock the installer takes too, or refuse at once."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # Root's alone, and never through a planted link.
+    fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise UpgradeError(
+                f"another install.sh or runner-upgrade is running on this box (lock /{LOCK_FILE});"
+                " nothing was changed; run it again when that one has finished"
+            ) from None
+        yield
+    finally:
+        os.close(fd)
+
+
 class RunnerUpgrade:
     """One upgrade of the box under ``root`` (paths: plan decision D-21)."""
 
@@ -87,9 +112,14 @@ class RunnerUpgrade:
         self.current = self.trees / "current"
         self.drop = root / "run/runnerbox/drop"
         self.drain = root / "run/runnerbox/drain"
+        self.lock = root / LOCK_FILE
         self.pin_text = f"VERSION={version}\nSHA256={sha256}\n"
 
     def run(self) -> None:
+        with only_upgrade(self.lock):
+            self._upgrade()
+
+    def _upgrade(self) -> None:
         minutes = self.drain_wait()
         previous = os.readlink(self.current) if self.current.is_symlink() else None
         pinned = self.pin.read_text() if self.pin.is_file() else ""

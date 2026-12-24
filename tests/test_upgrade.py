@@ -429,3 +429,41 @@ def test_growing_beyond_the_maximum_names_the_fix(box):
     )
     assert box.snapshot() == before
     assert trace(box) == []
+
+
+def test_a_second_signal_during_the_abort_still_ends_the_drain(box):
+    # A closing terminal can signal the process group twice. Slow the abort down,
+    # so that the second signal arrives while the flag is still there.
+    with (box.release / "install/lib/upgrade.sh").open("a") as step:
+        step.write(
+            'step_upgrade_abort() { touch "$MOCK_STATE/aborting"; sleep 1;'
+            ' drain_off; return "$(step_result)"; }\n'
+        )
+    jit(box, 1)
+    box.write_config()
+    env = {"PATH": f"{box.bin}:/usr/bin:/bin", "RB_ROOT": str(box.root)}
+    proc = subprocess.Popen(
+        ["bash", str(box.release / "install/install.sh"), "--config", str(box.config)],
+        env={**env, "MOCK_STATE": str(box.state)},
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        start_new_session=True,
+    )
+    for line in proc.stdout:
+        if "waiting for slot 1" in line:
+            break
+    os.killpg(proc.pid, signal.SIGHUP)
+    deadline = time.monotonic() + 20
+    while not (box.state / "aborting").exists():
+        assert time.monotonic() < deadline, "the abort never started"
+        time.sleep(0.02)
+    os.killpg(proc.pid, signal.SIGHUP)
+    os.killpg(proc.pid, signal.SIGTERM)
+    try:
+        out, _ = proc.communicate(timeout=20)
+    finally:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(proc.pid, signal.SIGKILL)
+    assert proc.returncode == 129, out
+    assert not box.path(FLAG).exists()
