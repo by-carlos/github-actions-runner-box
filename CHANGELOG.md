@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format is
 
 ## [Unreleased]
 
+### Changed
+
+- After a runner change, by `runner-upgrade` or by an installer run, runner
+  versions other than the current one and the one in use just before it are
+  deleted from `/opt/runnerbox/runner/`. Each one used to stay for good.
+
 ### Fixed
 
 - A slot left on hold by a `doctor` that was killed is now reset before it can

@@ -3,6 +3,7 @@
 # read-only (design D5 and D10 step 4). The pins are plan decision D-9: the
 # release pin ships with the installer, the box keeps its own copy, and a
 # newer box pin (an emergency `runnerbox runner-upgrade`) is never undone.
+# After a switch only the current tree and the one before it stay.
 # Step contract: install/lib/common.sh.
 
 RB_RUNNER_URL=https://github.com/actions/runner/releases/download
@@ -53,8 +54,29 @@ unpack_runner() { # <version> <sha256>
 	say "runner $1 unpacked, SHA-256 verified"
 }
 
+# delete_old_runners <current> <previous>: delete every other runner tree. The
+# previous one, in use just before the switch, is the way back.
+delete_old_runners() {
+	local trees tree name
+	trees=$(rb_path "$RB_RUNNER_DIR")
+	for tree in "$trees"/*; do
+		name=${tree##*/}
+		[[ -d $tree && ! -L $tree && $name =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue
+		[[ $name != "$1" && $name != "$2" ]] || continue
+		# A tree under its version's name is taken for whole (unpack_runner), so it
+		# loses that name before anything in it goes.
+		if run mv -T -- "$tree" "$trees/.partial.$name" &&
+			run chmod -R u+w -- "$trees/.partial.$name" &&
+			run rm -rf -- "$trees/.partial.$name"; then
+			dry_run || say "old runner $name deleted"
+		else
+			warn "old runner $name was not deleted"
+		fi
+	done
+}
+
 step_runner() {
-	local box_pin version sha256 link
+	local box_pin version sha256 link previous
 	read_pin "$HERE/runner.pin"
 	version=$PIN_VERSION sha256=$PIN_SHA256
 	box_pin=$(rb_path "$RB_PIN_FILE")
@@ -72,7 +94,8 @@ step_runner() {
 		fi
 	fi
 	unpack_runner "$version" "$sha256"
-	if [[ $(readlink -- "$link" || true) != "$version" ]]; then
+	previous=$(readlink -- "$link" || true)
+	if [[ $previous != "$version" ]]; then
 		if dry_run; then
 			run ln -s "$version" "$RB_RUNNER_DIR/current"
 		else
@@ -84,5 +107,8 @@ step_runner() {
 	fi
 	printf 'VERSION=%s\nSHA256=%s\n' "$version" "$sha256" >"$RB_TMP/runner.pin"
 	put_file "$RB_TMP/runner.pin" "$RB_PIN_FILE" 644 root:root
+	if [[ -n $previous && $previous != "$version" ]]; then
+		delete_old_runners "$version" "${previous##*/}"
+	fi
 	return "$(step_result)"
 }
