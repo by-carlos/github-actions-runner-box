@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format is
 
 ## [Unreleased]
 
+## [0.2.0]
+
+The metrics ports get an address list of their own, the project has a licence,
+and six defects are fixed. The first installer run of this version moves the
+administrator's SSH keys: keep the box's console open until an SSH login works.
+
 ### Added
 
 - Licence: PolyForm Noncommercial 1.0.0. Commercial use needs a licence from
