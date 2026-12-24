@@ -2,8 +2,10 @@
 """Mock ``gh`` for the failover tests.
 
 Appends each call as one line to $GH_MOCK_LOG. $GH_MOCK_FAIL lists repos whose
-variable calls fail (exit 1); $GH_MOCK_QUEUED is JSON mapping repo -> queued
-runs; $GH_MOCK_UNSET lists repos whose variable is already unset.
+variable calls fail (exit 1); $GH_MOCK_QUEUED, $GH_MOCK_PENDING and
+$GH_MOCK_IN_PROGRESS are JSON mapping repo -> runs in that status;
+$GH_MOCK_JOBS is JSON mapping run id -> jobs, and a run id it lacks makes its
+job listing fail; $GH_MOCK_UNSET lists repos whose variable is already unset.
 """
 
 import json
@@ -23,8 +25,21 @@ if args[:1] == ["variable"]:
         print("HTTP 404: Not Found", file=sys.stderr)
         sys.exit(1)
     sys.exit(0)
-if args[:2] == ["run", "list"]:
-    print(json.dumps(json.loads(os.environ.get("GH_MOCK_QUEUED", "{}")).get(repo, [])))
+if args[:2] == ["api", "--paginate"]:
+    path, _, query = args[2].partition("?")
+    parts = path.split("/")
+    if parts[-1] == "jobs":
+        jobs = json.loads(os.environ.get("GH_MOCK_JOBS", "{}"))
+        if parts[-2] not in jobs:
+            print("HTTP 502: Bad Gateway", file=sys.stderr)
+            sys.exit(1)
+        for job in jobs[parts[-2]]:
+            print(json.dumps(job["status"]))
+        sys.exit(0)
+    status = query.split("&")[0].removeprefix("status=").upper()
+    runs = json.loads(os.environ.get(f"GH_MOCK_{status}", "{}"))
+    for run in runs.get("/".join(parts[1:3]), []):
+        print(json.dumps([run["databaseId"], run["workflowName"], run["headBranch"]]))
     sys.exit(0)
 print(f"mock gh: unexpected call {args}", file=sys.stderr)
 sys.exit(3)
