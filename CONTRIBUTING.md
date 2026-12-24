@@ -20,8 +20,9 @@ python3 tools/check.py
 ```
 
 It runs ShellCheck, `ruff check`, `ruff format --check`, pytest and the
-installer's dry run. It exits 1 when a check fails or a tool is missing. CI
-runs the same command in a job named `check`, then actionlint and gitleaks.
+installer's dry run. It exits 1 when a check fails or a tool or library is
+missing. CI runs the same command in a job named `check`, then actionlint and
+gitleaks.
 
 ## Keep estate details out
 

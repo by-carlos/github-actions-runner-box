@@ -17,6 +17,11 @@ All notable changes to this project are documented here. The format is
 
 ### Fixed
 
+- The estate-pattern scan now sees what a merge commit changed, so a private
+  detail typed while resolving a conflict no longer passes the pre-push hook or
+  the history scan. It also names every matching commit, and `tools/check.py`
+  names a missing `jwt` or `cryptography` module with the command that installs
+  it.
 - The controller no longer keeps the job list of every run it has seen: once a
   run is no longer listed, its cached list is dropped, so the memory it takes
   stays with the runs that are active.

@@ -3,13 +3,15 @@
 
     python3 tools/check.py
         Run shellcheck, ruff (lint and format), pytest and the installer dry
-        run. Exit 0 when all pass, 1 when any fails or a tool is missing.
+        run. Exit 0 when all pass, 1 when any fails or a tool or a needed
+        Python module is missing.
 
     python3 tools/check.py --estate-patterns <file> [--commits -- <revs>...]
         Search for estate details (private host names, addresses, owners)
         listed in a local pattern file, normally .git/info/estate-patterns,
         which is never committed. Without --commits it searches the tracked
-        files; with --commits it searches the patches, messages and authors
+        files; with --commits it searches the patches (for a merge, what it
+        changed against all its parents), messages and authors
         of the commits `git log <revs>` lists (the pre-push hook passes the
         commits being pushed; `--commits -- --all` covers the whole
         history). Exit 0 when nothing matches, 1 on a match, 2 on a usage
@@ -90,15 +92,18 @@ def scan_tracked(patterns: list[tuple[int, str]]) -> list[str]:
 
 
 def scan_commits(patterns: list[tuple[int, str]], revs: list[str]) -> list[str]:
+    # --cc: without it a merge commit prints no patch, so text typed while
+    # resolving a conflict would pass the scan.
     log = git(
-        "log", "-p", "--no-color", "--no-ext-diff",
+        "log", "-p", "--cc", "--no-color", "--no-ext-diff",
         f"--format={COMMIT_MARK}%H%n%an <%ae>%n%cn <%ce>%n%B", *revs, "--",
     )  # fmt: skip
     if log.returncode != 0:
         raise SystemExit(f"check: git log failed: {log.stderr.decode().strip()}")
     hits = []
     commit = "?"
-    for line in log.stdout.decode("utf-8", errors="replace").splitlines():
+    # Not splitlines(): it also splits on COMMIT_MARK and loses the commit id.
+    for line in log.stdout.decode("utf-8", errors="replace").split("\n"):
         if line.startswith(COMMIT_MARK):
             commit = line[1:13]
             line = line[1:]
@@ -143,6 +148,10 @@ TOOLS = {
 }
 
 
+# Imported by the controller and its tests, installed from apt.
+MODULES = ("jwt", "cryptography")
+
+
 def shell_files() -> list[str]:
     listed = git("ls-files", "-z", "--cached", "--others", "--exclude-standard")
     files = []
@@ -173,8 +182,13 @@ def full_check() -> int:
     for tool in missing:
         hint = TOOLS.get(tool, "install python3-pytest (apt) or pytest (pip)")
         print(f"check: missing tool: {tool} - {hint}")
-    if missing:
-        print(f"check: FAILED - {len(missing)} tool(s) missing, nothing was run")
+    modules = [name for name in MODULES if importlib.util.find_spec(name) is None]
+    for module in modules:
+        hint = "install the apt packages (apt install python3-jwt python3-cryptography)"
+        print(f"check: missing module: {module} - {hint}")
+    if missing or modules:
+        count = len(missing) + len(modules)
+        print(f"check: FAILED - {count} tool(s) or module(s) missing, nothing was run")
         return 1
 
     scripts = shell_files()
