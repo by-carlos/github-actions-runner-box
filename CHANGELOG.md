@@ -11,6 +11,9 @@ All notable changes to this project are documented here. The format is
 - After a runner change, by `runner-upgrade` or by an installer run, runner
   versions other than the current one and the one in use just before it are
   deleted from `/opt/runnerbox/runner/`. Each one used to stay for good.
+- The guides say what ran on a real box before v0.1.0 and what did not, that only
+  the Proxmox provisioner applies `DNS_RESOLVER`, and that restarting
+  `runnerbox-nft` cuts off every running job.
 
 ### Fixed
 

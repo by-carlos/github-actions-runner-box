@@ -11,8 +11,10 @@
    GitHub App key to the VM over SSH;
 5. runs the installer, then `runnerbox doctor`, and exits with their result.
 
-So far it has been tested only against stand-ins for the Proxmox commands,
-never on a real host.
+Before v0.1.0 it ran three times on a real Proxmox host, with the VM behind a
+router segment, and the last two runs ended with a clean `doctor`. A VM on a flat
+LAN with your own firewall was not tried, nor was any change made since v0.1.0;
+those were tested only against stand-ins for the Proxmox commands.
 
 It never changes the host's bridges, VLANs, sysctls or firewall. The layer that
 keeps a rooted box off your LAN is the router's CI segment
