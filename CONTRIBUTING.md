@@ -68,10 +68,14 @@ be safe.
 
 ## Recording decisions
 
-The decisions and the options weighed against them are in
-[`docs/design.md`](docs/design.md), numbered D1 onwards. When a change alters
-one, edit that entry in the same pull request and say what was verified and
-what is assumed. Do not add a second copy elsewhere.
+Decisions in force are in [`DECISIONS.md`](DECISIONS.md), and the installer's in
+[`install/DECISIONS.md`](install/DECISIONS.md). When a change settles something
+future work must respect, add or edit the entry in the same pull request. Edit
+or delete an old entry in place: git keeps the history.
+
+[`docs/design.md`](docs/design.md) holds the options weighed for the design's
+decisions, numbered D1 onwards. Do not record a new decision there. When a change
+makes a statement in it wrong, correct that statement.
 
 ## Licence
 
