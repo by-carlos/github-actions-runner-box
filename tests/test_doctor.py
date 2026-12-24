@@ -428,6 +428,109 @@ def test_only_a_dead_doctors_marker_is_taken_over(box, capsys):
     assert not box.hold(2).exists()
 
 
+def killed_pid() -> int:
+    """The id of a process that was killed with SIGKILL and is gone."""
+    proc = subprocess.Popen(["sleep", "60"])
+    proc.kill()
+    proc.wait()
+    return proc.pid
+
+
+def kill_a_doctor_in_its_slot_probes(box: FakeBox) -> None:
+    """A real doctor, in a process of its own, that SIGKILL takes mid-probe."""
+
+    def die(command):
+        if command[0] == "setpriv":
+            os.kill(os.getpid(), signal.SIGKILL)
+
+    pid = os.fork()
+    if pid == 0:
+        try:
+            box.on_command = die
+            cmd_doctor.main([], box)
+        finally:
+            os._exit(1)  # never back into pytest
+    assert os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]) == -signal.SIGKILL
+    box.write_status()  # the child's clock ran ahead of this one's
+
+
+def test_a_killed_doctors_slot_is_reset_even_without_a_controller_cycle(box, capsys):
+    """The next doctor never gets the slot confirmed: it must still wipe it."""
+    kill_a_doctor_in_its_slot_probes(box)
+    assert box.hold(1).exists()
+    box.put("/run/runnerbox/drop/2/jit", SECRET)
+
+    def silent(seconds):
+        box.now += seconds
+
+    box.sleep = silent
+    held_at_reset = []
+
+    def watch(command):
+        if command[:2] == ["systemctl", "restart"]:
+            held_at_reset.append((command[2], box.hold(1).exists()))
+
+    box.on_command = watch
+    code, out = doctor(box, capsys, "--wait", "20")
+    assert code == 1
+    assert "no slot was free" in out
+    assert held_at_reset == [("runnerbox-slot@1.service", True)]
+    assert not box.held()
+
+
+def test_a_killed_doctors_slot_is_borrowed_first(box, capsys):
+    """Else a free slot before it keeps it on hold for ever.
+
+    It is reset before the probes too: a daemon may still be running there.
+    """
+    box.hold(2).write_text(f"{killed_pid()}\n")
+    steps = []
+
+    def watch(command):
+        if command[0] == "setpriv":
+            steps.append("probe")
+        elif command[:2] == ["systemctl", "restart"]:
+            steps.append(command[2])
+
+    box.on_command = watch
+    assert doctor(box, capsys)[0] == 0
+    reset = "runnerbox-slot@2.service"
+    assert steps == [reset, "probe", "probe", reset]
+    assert not box.held()
+
+
+def test_a_dead_hold_on_a_busy_slot_leaves_the_job_alone(box, capsys):
+    """The killed doctor had lost the race: the slot runs a job."""
+    box.hold(1).write_text(f"{killed_pid()}\n")
+    box.put("/run/runnerbox/drop/1/jit", SECRET)
+    assert doctor(box, capsys)[0] == 0
+    restarted = [c[2] for c in box.commands if c[:2] == ["systemctl", "restart"]]
+    assert restarted == ["runnerbox-slot@2.service"]
+    assert box.hold(1).exists()  # for the doctor after the job
+
+
+@pytest.mark.parametrize("dead", [False, True], ids=["new", "taken-over"])
+def test_the_hold_marker_is_readable_by_the_controller(box, capsys, dead):
+    """``status`` needs the holder's id; the directory keeps everybody else out."""
+    if dead:
+        box.hold(1).write_text(f"{killed_pid()}\n")
+    modes = []
+
+    def watch(command):
+        if command[0] == "setpriv":
+            mode = box.hold(1).stat().st_mode & 0o777
+            modes.append((mode, box.hold(1).read_text()))
+
+    box.on_command = watch
+    mask = os.umask(0o077)
+    try:
+        assert doctor(box, capsys)[0] == 0
+    finally:
+        os.umask(mask)
+    assert set(modes) == {(0o644, f"{os.getpid()}\n")}
+    assert [p.name for p in box.hold(1).parent.iterdir()] == ["ready"]
+
+
 # --- The outside-layer flag and its timer ----------------------------------------------
 
 

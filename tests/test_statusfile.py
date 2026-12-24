@@ -35,6 +35,7 @@ def test_the_status_file_shows_what_the_box_is_doing(make, pem):  # noqa: F811
     assert status["last_poll"] == {"at": NOW, "github": "ok", "detail": ""}
     assert status["health"] == {"state": "ok", "failing": [], "warnings": []}
     assert [(s["slot"], s["state"]) for s in status["slots"]] == [(1, "free"), (2, "starting")]
+    assert [s["orphaned"] for s in status["slots"]] == [False, False]
     assert set(status["quota"]) == {"limit", "remaining", "reset_at"}
     assert status["runner"] == {
         "version": VERSION,

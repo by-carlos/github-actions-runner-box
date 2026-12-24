@@ -8,7 +8,8 @@ slot anything: it reads these files (paths in plan decision D-21).
 * ``ready`` without ``jit`` -- **free**: the slot can take a runner.
 * ``jit`` present -- **busy**: the slot holds a runner, idle or running a job.
 * the ``hold`` marker -- **held**: root ``doctor`` is probing the slot; it is
-  never free, whatever else is there.
+  never free, whatever else is there. It names ``doctor``'s process; once that
+  is gone the hold is **orphaned**, until the next ``doctor`` resets the slot.
 * ``quarantined`` -- **unusable**: the reset could not verify a clean slot.
 * neither ready nor busy -- **starting** (the reset is running), and
   **unusable** once that has lasted more than ``STUCK_AFTER`` seconds.
@@ -77,6 +78,7 @@ class Slot:
     number: int
     state: SlotState
     since: float | None = None  # when the current unusable or quarantined spell began
+    orphaned: bool = False  # held by a doctor that is gone
 
     def age(self, now: float) -> float:
         return 0.0 if self.since is None else max(0.0, now - self.since)
@@ -87,6 +89,22 @@ def _mtime(path: Path) -> float | None:
         return path.stat().st_mtime
     except FileNotFoundError:
         return None
+
+
+def holder_gone(hold: Path) -> bool:
+    """True when the process the hold marker names is no more.
+
+    Signal 0 only asks. The controller may not signal root's ``doctor``, and
+    is told so: the process is there. ``/proc`` would not show it at all
+    (``ProtectProc=``). A marker that names no process proves nothing.
+    """
+    try:
+        os.kill(int(hold.read_text()), 0)
+    except ProcessLookupError:
+        return True
+    except (OSError, ValueError):
+        pass
+    return False
 
 
 @dataclass
@@ -114,7 +132,7 @@ class SlotReader:
             return Slot(slot, SlotState.BUSY)
         if (state_dir / HOLD).exists():
             self._neither_since.pop(slot, None)
-            return Slot(slot, SlotState.HELD)
+            return Slot(slot, SlotState.HELD, orphaned=holder_gone(state_dir / HOLD))
         if (state_dir / READY).is_file():
             self._neither_since.pop(slot, None)
             return Slot(slot, SlotState.FREE)

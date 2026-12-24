@@ -118,6 +118,7 @@ def build(
                 "slot": s.number,
                 "state": s.state.value,
                 "age_seconds": None if s.since is None else int(s.age(now)),
+                "orphaned": s.orphaned,
             }
             for s in slots
         ],

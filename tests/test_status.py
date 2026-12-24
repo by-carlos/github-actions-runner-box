@@ -138,6 +138,18 @@ def test_health_reasons_come_with_the_frozen_sections(status):
     ]
 
 
+def test_a_hold_whose_doctor_is_gone_shows(status):
+    status["slots"] = [
+        {"slot": 1, "state": "held", "age_seconds": None, "orphaned": False},
+        {"slot": 2, "state": "held", "age_seconds": None, "orphaned": True},
+    ]
+    shown = cmd_status.lines(status, NOW, "box1")
+    assert shown[1] == "slot 1: held"
+    assert shown[2] == (
+        "slot 2: held by a doctor that is gone; run runnerbox doctor as root to reset it"
+    )
+
+
 def test_control_characters_do_not_reach_the_terminal(status):
     status["heartbeat"].update(result="failed", error="\x1b[2Jgone\nok   all: fine")
     shown = "\n".join(cmd_status.lines(status, NOW, "box1"))

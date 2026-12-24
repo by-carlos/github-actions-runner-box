@@ -136,7 +136,10 @@ def lines(status: dict, now: float, box: str) -> list[str]:
     out = [f"box {box}: {state}"]
     for slot in status["slots"]:
         lasting = f" for {fmt_age(slot['age_seconds'])}" if slot["age_seconds"] else ""
-        out.append(f"slot {slot['slot']}: {slot['state']}{lasting}")
+        what = slot["state"]
+        if slot.get("orphaned"):  # an older controller's file has no such key
+            what += " by a doctor that is gone; run runnerbox doctor as root to reset it"
+        out.append(f"slot {slot['slot']}: {what}{lasting}")
     out.append(f"queued jobs: {sum(status['queued'].values())}")
     out.append(f"last poll: {fmt_age(now - poll['at'])} ago, GitHub {poll['github']}")
     if quota.get("limit") is None:
