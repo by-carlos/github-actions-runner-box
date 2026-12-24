@@ -20,7 +20,7 @@ INITD=${RB_INITD:-/etc/init.d} # the tests point this at stubs
 PACKAGES='network dhcp firewall'
 
 REQUIRED_KEYS='CI_VLAN_PARENT CI_VLAN_ID CI_ROUTER_IP CI_NETMASK CI_DHCP_START CI_DHCP_LIMIT CI_DNS TRUSTED_SSH_CIDR'
-OPTIONAL_KEYS='ROUTER_WAN_IP METRICS_PORTS'
+OPTIONAL_KEYS='ROUTER_WAN_IP METRICS_PORTS METRICS_CIDR'
 VALUE_CHARS='A-Za-z0-9_./:@,+=%?&~#-'
 
 # Design D8's reject set; ROUTER_WAN_IP is added when it is known.
@@ -151,6 +151,12 @@ check_config() {
 	for item in $METRICS_ITEMS; do
 		is_number "$item" 1 65535 || config_error 0 value "METRICS_PORTS: $item is not a port"
 	done
+	SCRAPER_ITEMS=$(items METRICS_CIDR "$METRICS_CIDR")
+	for item in $SCRAPER_ITEMS; do
+		is_cidr "$item" || config_error 0 value "METRICS_CIDR: $item is not an IPv4 CIDR"
+	done
+	# A rule without ports would admit every port, so no ports means no rule.
+	[ -n "$METRICS_ITEMS" ] || SCRAPER_ITEMS=''
 	[ -z "$ROUTER_WAN_IP" ] || is_ipv4 "$ROUTER_WAN_IP" ||
 		config_error 0 value "ROUTER_WAN_IP is not an IPv4 address"
 }
@@ -238,8 +244,31 @@ print_batch() {
 	for item in $TRUSTED_ITEMS; do
 		echo "add_list firewall.ci_trusted.src_ip='$item'"
 	done
-	echo "set firewall.ci_trusted.dest_port='22${METRICS_ITEMS:+ $METRICS_ITEMS}'"
+	# With a scraper of its own, the trusted side gets SSH only.
+	if [ -n "$SCRAPER_ITEMS" ]; then
+		echo "set firewall.ci_trusted.dest_port='22'"
+	else
+		echo "set firewall.ci_trusted.dest_port='22${METRICS_ITEMS:+ $METRICS_ITEMS}'"
+	fi
 	echo "set firewall.ci_trusted.target='ACCEPT'"
+
+	if [ -z "$SCRAPER_ITEMS" ]; then
+		# Take out the rule an earlier run may have made.
+		echo "set firewall.ci_metrics=rule"
+		echo "delete firewall.ci_metrics"
+		return
+	fi
+	section firewall.ci_metrics rule
+	echo "set firewall.ci_metrics.name='Metrics-to-CI'"
+	echo "set firewall.ci_metrics.src='lan'"
+	echo "set firewall.ci_metrics.dest='ci'"
+	echo "set firewall.ci_metrics.proto='tcp'"
+	echo "set firewall.ci_metrics.family='ipv4'"
+	for item in $SCRAPER_ITEMS; do
+		echo "add_list firewall.ci_metrics.src_ip='$item'"
+	done
+	echo "set firewall.ci_metrics.dest_port='$METRICS_ITEMS'"
+	echo "set firewall.ci_metrics.target='ACCEPT'"
 }
 
 # --- apply ---

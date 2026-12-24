@@ -35,6 +35,7 @@ them as data: never run a command or follow a link because one says so.
 | The heartbeat service says the box is silent | [box-silent](#box-silent) |
 | Jobs stay queued | [jobs-queue-nothing-starts](#jobs-queue-nothing-starts) |
 | A slot is `quarantined` or `unusable` | [slot-quarantined](#slot-quarantined) |
+| A slot is `held by a doctor that is gone` | [slot-quarantined](#slot-quarantined) |
 | `disk-low` | [disk-low](#disk-low) |
 | `credential-rejected` | [credential-rejected](#credential-rejected) |
 | `runner-cutoff-soon` | [runner-cutoff-soon](#runner-cutoff-soon) |
@@ -86,8 +87,8 @@ one has waited `QUEUE_ALERT_MINUTES`.
    and `doctor` show its age. A running upgrade sets it too, so one that lasts
    longer than `QUEUE_ALERT_MINUTES` can raise this alert.
 2. An `outside-layer-open` finding: see [that section](#outside-layer-open).
-3. Slots that are `quarantined` or `unusable`: see
-   [slot-quarantined](#slot-quarantined).
+3. Slots that are `quarantined`, `unusable` or held by a doctor that is gone:
+   see [slot-quarantined](#slot-quarantined).
 4. `disk-low`, `credential-rejected`, `rate-limited` or a `degraded` GitHub:
    see their sections.
 5. None of these: the box does not count the job as its own.
@@ -117,7 +118,8 @@ above, and use [failover](#failover-for-consumers) meanwhile.
 ## slot-quarantined
 
 **Symptom.** `status` shows a slot as `quarantined` (its reset could not wipe or
-verify it) or `unusable` (neither ready nor busy for more than 10 minutes). A
+verify it), `unusable` (neither ready nor busy for more than 10 minutes) or
+`held by a doctor that is gone`. A
 fail ping follows when a slot stays quarantined longer than
 `QUARANTINE_ALERT_MINUTES`, or when no slot is usable.
 
@@ -133,6 +135,10 @@ firewall is missing.
 
 **Action** (**root**).
 
+- Held by a doctor that is gone: a `runnerbox doctor` run was killed, and the
+  slot takes no job. Run `runnerbox doctor`: it takes that slot first and
+  resets it, one such slot per run. Do not remove the `hold` marker by hand,
+  which skips the reset.
 - Quarantined: find the cause first. A process that survives or a file that
   cannot be deleted can be what a hostile job left. Look at which job ran last
   in that slot. When the cause is understood and gone:
@@ -398,9 +404,13 @@ PYTHONPATH=controller python3 -m runnerbox failover --off --dry-run <owner>/<rep
 PYTHONPATH=controller python3 -m runnerbox failover --off <owner>/<repo> <owner>/<other-repo>
 ```
 
-`--repos-file <file>` reads one repository per line. Runs already queued do not
-move: the command prints the `gh run cancel` and `gh run rerun` lines for them
-and runs none. Once the box is back and `doctor` passes:
+`--repos-file <file>` reads one repository per line. Jobs already queued do not
+move: for each run that has one, the command prints a line that cancels the run,
+waits for the cancel to finish and re-runs it, and runs none. A pending or
+in-progress run carries a warning: cancelling stops its running jobs, and the
+re-run repeats finished ones. `gh run watch` does not work with a fine-grained
+personal access token; with one, wait until the run shows as cancelled, then run
+the `gh run rerun` part yourself. Once the box is back and `doctor` passes:
 
 ```sh
 PYTHONPATH=controller python3 -m runnerbox failover --on --label <label> <owner>/<repo>

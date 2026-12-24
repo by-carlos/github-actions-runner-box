@@ -23,6 +23,15 @@ table inet runnerbox {
 		elements = { @TRUSTED@ }
 	}
 
+	# Who may read the metrics ports: METRICS_CIDR, or the trusted addresses
+	# while that is empty.
+	set scrapers {
+		type ipv4_addr
+		flags interval
+		auto-merge
+		elements = { @SCRAPERS@ }
+	}
+
 	# What jobs may not reach. The rootless network helper runs as the slot
 	# user, so this covers container traffic too. No accept for established
 	# flows may ever come before these rules.
@@ -61,6 +70,6 @@ table inet runnerbox {
 		iif "lo" accept
 		ct state established,related accept
 		ip saddr @trusted tcp dport 22 accept
-		ip saddr @trusted tcp dport { @METRICS_PORTS@ } accept
+		ip saddr @scrapers tcp dport { @METRICS_PORTS@ } accept
 	}
 }

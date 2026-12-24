@@ -67,6 +67,7 @@ VALUES = {
     "ADMIN_SSH_KEYS_FILE": "/run/runnerbox-staged/admin-keys.pub",
     "HEARTBEAT_URL": "https://hc.example.invalid/ping/test",
     "METRICS_LISTEN": "",
+    "METRICS_CIDR": "",
     "NODE_EXPORTER": "no",
 }
 TRACE_HOOKS = """

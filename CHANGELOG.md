@@ -6,10 +6,32 @@ All notable changes to this project are documented here. The format is
 
 ## [Unreleased]
 
+### Fixed
+
+- A slot left on hold by a `doctor` that was killed is now reset before it can
+  take a job again: the next `doctor` borrows it first and resets it, even when
+  it cannot finish its own probes. `runnerbox status` says when a hold's doctor
+  is gone.
+- `runnerbox failover` also lists a pending or in-progress run that has a queued
+  job, with a warning that cancelling stops its running jobs.
+- The lines `failover` prints wait for a cancel to finish before the re-run.
+- A workflow or branch name can no longer add a line or a terminal control
+  character to what `failover` prints.
+
+## [0.2.0]
+
+The metrics ports get an address list of their own, the project has a licence,
+and six defects are fixed. The first installer run of this version moves the
+administrator's SSH keys: keep the box's console open until an SSH login works.
+
 ### Added
 
 - Licence: PolyForm Noncommercial 1.0.0. Commercial use needs a licence from
   the owner, and outside contributions need a written agreement first.
+- `METRICS_CIDR`, for the box and the router script: the addresses that may
+  read the metrics ports. They get no SSH, and `TRUSTED_SSH_CIDR` then gives SSH
+  only. While it is empty nothing changes. Earlier versions refuse a config
+  that holds the key, so remove it before going back to one.
 
 ### Fixed
 

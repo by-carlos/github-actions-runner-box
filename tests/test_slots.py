@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import subprocess
 import threading
 from types import SimpleNamespace
 
@@ -50,6 +51,33 @@ def test_hold_marker_is_never_free(paths):
     slot = SlotReader(paths).read(1, NOW)
     assert slot.state is SlotState.HELD
     assert slot.state.usable
+
+
+@pytest.mark.parametrize(
+    ("marker", "orphaned"),
+    [("dead", True), ("alive", False), ("", False), ("not a number", False)],
+)
+def test_a_hold_is_orphaned_only_when_its_process_is_gone(paths, marker, orphaned):
+    if marker == "dead":
+        proc = subprocess.Popen(["true"])
+        proc.wait()
+        marker = str(proc.pid)
+    elif marker == "alive":
+        marker = str(os.getpid())
+    (paths.state_dir(1) / "hold").write_text(marker)
+    slot = SlotReader(paths).read(1, NOW)
+    assert (slot.state, slot.orphaned) == (SlotState.HELD, orphaned)
+
+
+def test_another_users_process_still_holds_its_slot(paths, monkeypatch):
+    """The controller may not signal root's doctor: that means it is there."""
+
+    def refused(pid, number):
+        raise PermissionError
+
+    monkeypatch.setattr(sl.os, "kill", refused)
+    (paths.state_dir(1) / "hold").write_text("1\n")
+    assert not SlotReader(paths).read(1, NOW).orphaned
 
 
 def test_quarantined_is_unusable_with_the_marker_age(paths):

@@ -8,14 +8,79 @@ included, can run any code on the box. The box is built so that this reaches
 nothing else: not your network, not the GitHub credential, not the next job and
 not the job running beside it.
 
-**Status: v0.1.1 is the current release.** Before v0.1.0, the first release,
+**Status: v0.2.0 is the current release.** Before v0.1.0, the first release,
 the Proxmox provisioner built a fresh VM behind a router segment, and on that VM
 `doctor` passed as root before and after a reboot, a job from a private
 repository ran, and a job from a public repository got no runner. A killed
 runner, a forced quarantine and a silent controller were tried too. Upgrades,
 rollback, `runner-upgrade`, slot removal, the metrics page, node_exporter and
 the OpenWrt script have only been tested against stand-ins. The
-[fixes in v0.1.1](CHANGELOG.md) have not been tried on a real box either.
+[changes in v0.2.0](CHANGELOG.md) have not been tried on a real box either.
+
+## How it works
+
+When you push code, GitHub runs automatic checks on it, such as tests. Each
+check is a **job**, and a job needs a computer to run on. By default GitHub
+lends you one of its own. This project lets jobs run on a box you own instead.
+
+```mermaid
+flowchart TB
+  PC["💻 Your computer<br/>you change some code"]
+  subgraph GH["☁️ GitHub"]
+    PR["🔀 Pull request"]
+    JOB["📋 Job<br/>for example: run the tests"]
+    SW{"🔘 Is the repository's<br/>CI_RUNNER switch set?"}
+    HOSTED["🖥️ GitHub's own machine<br/>runs the job"]
+    QUEUE["⏳ Waits in line with<br/>the label runnerbox"]
+    CHECK["✅ or ❌ on the pull request"]
+  end
+  subgraph HOME["🏠 Your place"]
+    BOX["📦 Runner box<br/>runs the job, then wipes the slot clean"]
+  end
+  PC -- "1. git push" --> PR
+  PR -- "2. starts" --> JOB
+  JOB -- "3. where do I run?" --> SW
+  SW -- "no" --> HOSTED
+  SW -- "yes" --> QUEUE
+  QUEUE -- "4. the box asks for work<br/>and gets the job" --> BOX
+  BOX -- "5. result" --> CHECK
+  HOSTED -- "5. result" --> CHECK
+```
+
+- **Your code never goes straight to the box.** The job downloads it from
+  GitHub, as it would on GitHub's own machines.
+- **The box always makes the call.** It keeps asking GitHub for work, so nothing
+  on the internet needs a way in to your network.
+- **Your workflow files stay in your repositories.** They say what to run; the
+  box only supplies the computer.
+
+### What sends a job to the box
+
+A repository does not know the box exists. Its job asks for a machine with a
+label, and the box takes jobs that carry its label. All three must be true:
+
+| What | Where you set it |
+|---|---|
+| The box accepts the repository: it is private and not a fork, the GitHub App is installed on it, and it is in `REPO_ALLOWLIST` if you use that list | The App's page on GitHub, and `box.env` on the box |
+| The job looks at the switch | Its `runs-on` line, in the repository's workflow file ([the line to copy](#quick-start)) |
+| The switch is on: `CI_RUNNER` holds the box's label, such as `runnerbox` | The repository's Actions variables on GitHub |
+
+**To turn it off,** delete the `CI_RUNNER` variable: new jobs go back to GitHub's
+machines. **Turn it on last:** if the box does not accept the repository yet, its
+jobs wait in line and nothing picks them up. Dependabot's pull requests stay on
+GitHub's machines either way.
+
+### Inside the box
+
+1. A small controller on the box polls GitHub for queued jobs. Nothing has to
+   reach the box from the internet.
+2. For each job it asks GitHub for a single-use runner configuration and hands
+   it to a free slot.
+3. The slot starts its own rootless Docker daemon and a pinned runner inside
+   its own network namespace, runs one job and exits.
+4. Before the slot takes another job, a reset running as root kills what is
+   left, wipes the slot and checks the result. A slot that does not come out
+   clean is quarantined.
 
 ```mermaid
 flowchart LR
@@ -53,18 +118,6 @@ flowchart LR
 - **The gap.** Runner managers that scale (GARM, actions-runner-controller)
   need Kubernetes, LXD/Incus or a cloud provider. Homelab scripts install one
   persistent runner with no Docker and no isolation.
-
-## How it works
-
-1. A small controller on the box polls GitHub for queued jobs. Nothing has to
-   reach the box from the internet.
-2. For each job it asks GitHub for a single-use runner configuration and hands
-   it to a free slot.
-3. The slot starts its own rootless Docker daemon and a pinned runner inside
-   its own network namespace, runs one job and exits.
-4. Before the slot takes another job, a reset running as root kills what is
-   left, wipes the slot and checks the result. A slot that does not come out
-   clean is quarantined.
 
 ## Is it for me?
 

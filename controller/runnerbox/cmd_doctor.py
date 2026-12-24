@@ -57,7 +57,15 @@ from runnerbox.config import ConfigError
 from runnerbox.daemon import BoxPaths, fmt_age
 from runnerbox.health import DEGRADED, Reason, section
 from runnerbox.probes import REACHED, Probe, Result
-from runnerbox.slots import HOLD, JIT, READY, SlotPaths, SlotReader, SlotState
+from runnerbox.slots import (
+    HOLD,
+    JIT,
+    READY,
+    SlotPaths,
+    SlotReader,
+    SlotState,
+    holder_gone,
+)
 
 EXIT_FAILED = 1
 EXIT_USAGE = 2
@@ -584,20 +592,30 @@ def _run_root_probes(box: Box, report: Report, targets: Targets) -> None:
 # --- Borrowing a slot ---------------------------------------------------------------
 
 
-def _take_hold(box: Box, slot: int) -> bool:
-    """Write the hold marker with this process's id; False when it is taken."""
-    hold = box.slots.state_dir(slot) / HOLD
-    with suppress(OSError, ValueError):
-        # A killed doctor's marker would keep the slot out of service for ever.
-        if not Path(f"/proc/{int(hold.read_text())}").exists():
-            hold.unlink()
+def _take_hold(box: Box, slot: int) -> tuple[bool, bool]:
+    """Write the hold marker with this process's id.
+
+    Returns whether the slot is now held, and whether the marker was taken
+    over from a doctor that is gone and may have used the slot.
+    """
+    state = box.slots.state_dir(slot)
+    hold = state / HOLD
+    # A killed doctor's marker would keep the slot out of service for ever.
+    stale = holder_gone(hold)
+    # Written aside, so that the marker is never there without its id.
+    own = state / f"{HOLD}.{os.getpid()}"
     try:
-        fd = os.open(hold, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC, 0o640)
+        own.write_text(f"{os.getpid()}\n")
+        own.chmod(0o644)  # the controller reads it; the directory keeps others out
+        if stale:
+            os.replace(own, hold)  # never a moment without a marker
+        else:
+            os.link(own, hold)  # fails when the slot is held
     except FileExistsError:
-        return False
-    with os.fdopen(fd, "w") as f:
-        f.write(f"{os.getpid()}\n")
-    return True
+        return False, False
+    finally:
+        own.unlink(missing_ok=True)
+    return True, stale
 
 
 def _confirmed(box: Box, slot: int, deadline: float) -> bool:
@@ -628,13 +646,18 @@ def held_slot(box: Box, report: Report, slots: int, wait: float) -> Iterator[int
     deadline = box.clock() + wait
     reader = SlotReader(box.slots)
     while True:
-        for slot in range(1, slots + 1):
-            state = reader.read(slot, box.clock()).state
-            if state not in (SlotState.FREE, SlotState.HELD):
+        found = reader.read_all(range(1, slots + 1), box.clock())
+        # A gone doctor's slot first: nothing else resets it.
+        for seen in sorted(found, key=lambda s: not s.orphaned):
+            if seen.state not in (SlotState.FREE, SlotState.HELD):
                 continue
+            slot = seen.number
             held = used = False
             try:
-                held = _take_hold(box, slot)
+                held, used = _take_hold(box, slot)  # used: by a doctor that is gone
+                if used:  # wipe it, and its daemon, before this doctor borrows it
+                    _give_back(box, report, slot)
+                    used = False
                 if held and _confirmed(box, slot, deadline):
                     used = True
                     yield slot

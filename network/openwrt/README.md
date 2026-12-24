@@ -14,7 +14,8 @@ It creates:
 - a zone `ci`: input rejected except DHCP, forwarding to `wan` only, and a
   reject rule for private and special-use addresses in front of it;
 - a rule that lets the trusted LAN hosts reach the box on SSH and, when set,
-  the metrics ports.
+  the metrics ports. With `METRICS_CIDR` set, a second rule gives the metrics
+  ports to those addresses only, without SSH, and the trusted hosts keep SSH.
 
 There is one batch for fw3 (OpenWrt 21.02) and fw4 (22.03 and later). The
 settings it writes were applied and compared on 21.02.7 and 25.12.7; the
@@ -155,11 +156,12 @@ To remove the segment:
 
 ```sh
 for s in network.ci_dev network.ci dhcp.ci firewall.ci firewall.ci_dhcp \
-    firewall.ci_reject firewall.ci_wan firewall.ci_trusted; do
+    firewall.ci_reject firewall.ci_wan firewall.ci_trusted firewall.ci_metrics; do
     uci delete $s
 done
 uci commit network; uci commit dhcp; uci commit firewall
 /etc/init.d/network reload; /etc/init.d/dnsmasq reload; /etc/init.d/firewall reload
 ```
 
-Also delete `network.ci_vlan` if you added it.
+`uci: Entry not found` for `firewall.ci_metrics` is fine: that rule exists only
+with `METRICS_CIDR` set. Also delete `network.ci_vlan` if you added it.
