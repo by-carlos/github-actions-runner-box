@@ -11,7 +11,7 @@
 #     slot's drop directory;
 #   - on writable local mounts, files owned by the slot's own uid or by its
 #     subordinate ids (/etc/subuid); names are unlinked, links never followed;
-#   - the slot user's crontab, at jobs and keyrings.
+#   - the slot user's crontab, at jobs, keyrings and lingering flag.
 #
 # If a process or a file survives, it writes the slot's `quarantined` marker,
 # logs the cause at error level and fails. A quarantine stays until root looks
@@ -58,6 +58,7 @@ xdg=$ROOT/run/runnerbox/xdg/$slot
 slots=$ROOT/srv/runnerbox/slots
 home=$slots/$slot
 cron=$ROOT/var/spool/cron
+linger=$ROOT/var/lib/systemd/linger/$user
 
 # The drop directory is only emptied: the installer made it with its modes.
 empty_drop() { find "$drop" -ignore_readdir_race -mindepth 1 -delete; }
@@ -110,25 +111,28 @@ is_slot_uid() {
 }
 
 # slot_pids: processes with a real, effective, saved or filesystem uid of the
-# slot. Zombies are left out: they cannot be killed, their parent reaps them.
+# slot. Zombies are left out: they cannot be killed, their parent reaps them. A
+# process whose first thread has ended while others run shows as one too, so only
+# a zombie without other threads counts as dead.
 # Fails when it could read no process at all: that proves nothing.
 slot_pids() {
-	local status key rest process_state id seen=0
+	local status key rest process_state threads id seen=0
 	local -a ids
 	for status in "$ROOT"/proc/[0-9]*/status; do
-		process_state="" ids=()
+		process_state="" threads=0 ids=()
 		# A process may be gone by the time its file is read.
 		while IFS=$'\t' read -r key rest; do
 			case $key in
 			State:) process_state=${rest%% *} ;;
-			Uid:)
-				read -r -a ids <<<"$rest"
+			Uid:) read -r -a ids <<<"$rest" ;;
+			Threads:) # comes after the other two
+				threads=$rest
 				break
 				;;
 			esac
 		done 2>/dev/null <"$status" || continue
 		seen=1
-		[[ $process_state != Z ]] || continue
+		[[ $process_state != Z ]] || ((threads > 1)) || continue
 		for id in "${ids[@]}"; do
 			if is_slot_uid "$id"; then
 				status=${status%/status}
@@ -188,7 +192,8 @@ clear_keyrings() {
 }
 
 wipe() {
-	rm -f -- "$cron/crontabs/$user"
+	# With the flag, logind starts a user manager for the slot at every boot.
+	rm -f -- "$cron/crontabs/$user" "$linger"
 	local spool
 	for spool in "$cron/atjobs" "$cron/atspool"; do
 		[[ ! -d $spool ]] || find "$spool" -xdev -mindepth 1 "${owned[@]}" -delete
@@ -216,7 +221,7 @@ verify() {
 	mapfile -t pids < <(slot_pids)
 	wait "$!" || problems+=("the process list could not be read")
 	((${#pids[@]} == 0)) || problems+=("${#pids[@]} process(es) left:$(some "${pids[@]}")")
-	for path in "$home" "$xdg"; do
+	for path in "$home" "$xdg" "$linger"; do
 		[[ ! -e $path && ! -L $path ]] || problems+=("$path could not be deleted")
 	done
 	# A search that hit an error proves nothing. Another slot deleting its files
@@ -255,6 +260,11 @@ fi
 
 for dir in "$home" "$xdg"; do
 	mkdir -m 0700 -- "$dir"
+	chown "$uid:$gid" "$dir"
+done
+# The unit mounts these over /tmp and /var/tmp.
+for dir in "$home/tmp" "$home/var-tmp"; do
+	mkdir -m 1777 -- "$dir"
 	chown "$uid:$gid" "$dir"
 done
 # The disk cap belongs to the project; the new home has to join it (plan D-29).
