@@ -168,6 +168,13 @@ def test_next_name_runs_above_every_taken_sequence():
     assert next_name(BOX, 1, taken) == "runnerbox-box1-1-10"
 
 
+@pytest.mark.parametrize(("last_seq", "seq"), [(3, 10), (9, 10), (12, 13)])
+def test_next_name_runs_above_the_last_one_used(last_seq, seq):
+    assert next_name(BOX, 1, [], last_seq) == runner_name(BOX, 1, last_seq + 1)
+    taken = ["runnerbox-box1-1-4", "runnerbox-box1-2-9"]
+    assert next_name(BOX, 1, taken, last_seq) == runner_name(BOX, 1, seq)
+
+
 # --- cleanup --------------------------------------------------------------
 
 IDLE = 300.0

@@ -168,7 +168,7 @@ The ones that are easy to get wrong:
 | `GITHUB_APP_KEY_FILE` | `/etc/runnerbox/app-key.pem` with the provisioner |
 | `RUNNER_LABELS` | the label your jobs will use, for example `runnerbox` |
 | `SLOT_DISK_SHARED` | `no` with the provisioner |
-| `DNS_RESOLVER` | a public resolver, for example one of the router's `CI_DNS` |
+| `DNS_RESOLVER` | a public resolver, for example one of the router's `CI_DNS`. Only the provisioner applies it; [without Proxmox](#without-proxmox) you set the VM's resolver yourself |
 | `ROUTER_WAN_IP` | the router's fixed public address, or empty |
 | `TRUSTED_SSH_CIDR` | your workstation and the hypervisor |
 | `PROBE_TRUSTED_TARGET` | a port that **is listening** on the hypervisor, for example its web interface, `192.0.2.20:8006` |
@@ -228,10 +228,17 @@ codes. It also explains why you must not snapshot or replicate this VM.
 
 ### Without Proxmox
 
-On your own fresh Ubuntu 24.04 VM: turn IPv6 off, mount a separate XFS
-filesystem with `prjquota` on `/srv/runnerbox/slots`, put the release, `box.env`,
-the public keys and the App key (on a tmpfs such as `/run`) on it, then as
-root:
+On your own fresh Ubuntu 24.04 VM: turn IPv6 off, set the VM's DNS resolver to a
+public one, mount a separate XFS filesystem with `prjquota` on
+`/srv/runnerbox/slots`, put the release, `box.env`, the public keys and the App
+key (on a tmpfs such as `/run`) on it.
+
+Do not leave the resolver to DHCP, and do not count on `DNS_RESOLVER`, which the
+installer does not apply. A resolver on your LAN is blocked by a correct outside
+layer, so jobs resolve nothing. Without that layer, it tells jobs the names of
+your LAN's hosts.
+
+Then as root:
 
 ```sh
 bash runnerbox-<version>/install/install.sh --config box.env --dry-run

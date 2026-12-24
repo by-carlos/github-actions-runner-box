@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format is
 
 ## [Unreleased]
 
+### Changed
+
+- After a runner change, by `runner-upgrade` or by an installer run, runner
+  versions other than the current one and the one in use just before it are
+  deleted from `/opt/runnerbox/runner/`. Each one used to stay for good.
+- The guides say what ran on a real box before v0.1.0 and what did not, that only
+  the Proxmox provisioner applies `DNS_RESOLVER`, and that restarting
+  `runnerbox-nft` cuts off every running job.
+
 ### Fixed
 
 - The controller no longer keeps the job list of every run it has seen: once a
@@ -22,6 +31,10 @@ All notable changes to this project are documented here. The format is
 - The lines `failover` prints wait for a cancel to finish before the re-run.
 - A workflow or branch name can no longer add a line or a terminal control
   character to what `failover` prints.
+- The metrics page records how long each job took on a busy box too. Runner
+  names were reused as soon as a slot was free, so on a one-slot box a finished
+  job looked as if it was still running. A name is now used once while the
+  controller runs.
 
 ## [0.2.0]
 

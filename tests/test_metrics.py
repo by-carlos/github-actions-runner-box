@@ -249,6 +249,36 @@ def test_queue_time_and_duration_of_a_job_this_box_ran(page):
     assert len(b.fake.calls("GET", f"/repos/{REPO}/actions/jobs/1")) == 2
 
 
+def test_a_busy_one_slot_box_records_every_duration(page):
+    b = page(slots=1)
+    b.ready(1)
+    jobs = {n: f"job{n}" for n in (1, 2, 3)}
+
+    def queued(numbers) -> None:
+        b.queue()
+        listed = [
+            {"id": n, "status": "queued", "name": jobs[n], "labels": ["linux"]} for n in numbers
+        ]
+        b.fake.route("GET", f"/repos/{REPO}/actions/runs/9/jobs", (200, {"jobs": listed}))
+
+    queued([1, 2, 3])
+    turn(b)
+    for n in jobs:
+        runner = b.mints()[-1].body["name"]
+        queued([m for m in jobs if m > n])
+        job_answer(b, n, runner=runner, started=10)
+        turn(b)  # job n runs, and the page learns which runner took it
+        job_answer(b, n, runner=runner, started=10, completed=10 + n * 60)
+        b.jit(1).unlink()  # the slot's reset; the next job gets it in the same cycle
+        turn(b)
+        turn(b)  # the slot is busy again, and job n still gets its duration
+        s = scrape(b)
+        assert value(s, "runnerbox_job_duration_seconds_count", **job_labels(jobs[n])) == 1
+        assert value(s, "runnerbox_job_duration_seconds_sum", **job_labels(jobs[n])) == n * 60
+    names = [mint.body["name"] for mint in b.mints()]
+    assert names == [f"runnerbox-box1-1-{n}" for n in jobs]
+
+
 class Client:
     """Answers ``job_run`` from a table and counts the lookups."""
 
