@@ -170,9 +170,10 @@ Three privilege levels, and what each can reach:
 3. **One Proxmox-only script** — rejected: the owner reframed the product as
    portable on 2026-12-19.
 
-**The seam.** A provisioner produces a reachable fresh box with the outside
-filtering applied, then runs `install/install.sh` with the **box config file**
-and reports the installer's exit code and `doctor` result. It reads the same
+**The seam.** A provisioner produces a reachable fresh box, then runs
+`install/install.sh` with the **box config file** and reports the installer's
+exit code and `doctor` result. It applies no outside filtering: that layer is in
+place before it runs, and the root probes only check it (D8, D12). It reads the same
 box config for anything it must size (`SLOTS`, `SLOTS_MAX`, disk per slot), so
 the two can't disagree. Its own config adds platform inputs: CPU, RAM, disk,
 bridge, VLAN tag, address, firewall CIDRs. The installer's preflight checks
@@ -182,14 +183,14 @@ naming the fix when it isn't there.
 Proposed tree:
 
 ```
-install/            install.sh, lib/*.sh, systemd/, nftables/, box.env.example
+install/            install.sh, lib/*.sh, systemd/, nftables/, box.env.example, DECISIONS.md
 controller/         Python package: runnerbox (controller, doctor, status)
 provisioners/
   proxmox-vm/       provision.sh, provisioner.env.example, README.md
 network/
   openwrt/          ci-segment.sh, network.env.example, README.md
 docs/               design.md, threat-model.md, operations.md, guide/
-tests/              shell (bats) and Python (pytest)
+tests/              pytest, for Python and, through subprocess, for shell
 AGENTS.md README.md CHANGELOG.md CONTRIBUTING.md SECURITY.md LICENSE DECISIONS.md
 ```
 
@@ -369,11 +370,11 @@ API.
   its registration deleted, and the slot reset.
 - **Offline registrations** with the controller's prefix that no slot holds
   are deleted after the idle timeout. An unused JIT registration is listed
-  as an `offline` runner as soon as it is minted. Until GitHub is shown to
-  remove such registrations on its own, the controller's deletion is the
-  mechanism, not a safety net. *Spike S2 kept one registration (minted
-  2026-12-20T20:44Z) to see whether GitHub removes it later; the parked check
-  records the answer here.*
+  as an `offline` runner as soon as it is minted. GitHub removes an unused one
+  by itself after about a day, so the controller's deletion keeps the list
+  clean and GitHub's is the safety net. *One observation, not a documented limit:
+  a registration minted 2026-12-20T20:44Z was still listed on 2026-12-22 at 01:46Z
+  and gone at 02:06Z, about 29 hours after it was minted.*
 
 #### Slot units and files
 
@@ -809,7 +810,7 @@ Steps (each idempotent, logged `[step] … ok/changed/fail`):
 
 **Upgrade** = run the newer release's installer. It creates the drain flag,
 waits (capped, default 30 min) until no slot holds a `jit` or is still being
-reset, replaces files, keeps the previous runner tree, restarts slot by slot,
+reset, replaces files, keeps the previous runner tree, restarts the slots,
 removes the drain flag.
 **Rollback** = run the older release's installer the same way. Config keys
 are only ever added; a removed key is ignored for one release first. Changing
@@ -958,7 +959,9 @@ younger than `QUEUE_ALERT_MINUTES` (default 15).
   pinged over the internet egress the box already has. Healthy → success ping.
   Unhealthy → fail ping with a reason: `credential-rejected`, `rate-limited`,
   `no-usable-slots`, `queue-stuck`, `runner-cutoff-soon`, `disk-low`,
-  `outside-layer-open` (a scheduled root probe got through, D8). GitHub
+  `outside-layer-open` (a scheduled root probe got through, D8),
+  `slot-quarantined-long` (a slot stayed quarantined longer than
+  `QUARANTINE_ALERT_MINUTES`, default 60). GitHub
   outage → `degraded` (no fail). The fail ping carries the link to the
   matching section of `docs/operations.md`. Silence (box dead) is what the
   service alerts on.
@@ -1043,10 +1046,10 @@ timeout-minutes: 30
   level (D8), and consumers. `AGENTS.md` follows the same rules, so an agent
   can help an operator check or build either outside layer; the project
   builds only the router one. Per-topic guides follow as they grow.
-- **CI on GitHub-hosted runners**: ShellCheck, `bats`, ruff and pytest,
-  actionlint, gitleaks (allowlisting `*.example` and the placeholder pattern),
-  `install.sh --dry-run`. A real install on a hosted VM comes in a later
-  release.
+- **CI on GitHub-hosted runners**: ShellCheck, ruff, pytest (which also runs the
+  shell scripts, through subprocess), actionlint, gitleaks (allowlisting
+  `*.example` and the placeholder pattern), `install.sh --dry-run`. A real
+  install on a hosted VM comes in a later release.
 - **Dependabot** for GitHub Actions (SHA-pinned, 7-day cooldown); the runner
   tarball is bumped by the scheduled workflow (D5).
 - Placeholders: `KEY=[placeholder: what goes here]` in every template.

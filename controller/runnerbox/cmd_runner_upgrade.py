@@ -11,7 +11,8 @@ release of this project. It also goes back to an earlier version. In order:
    previous tree stays for a rollback;
 4. start the new runner once (``first_start``);
 5. write the box pin, so the installer keeps this version (plan decision D-9);
-6. end the drain.
+6. end the drain;
+7. delete the runner trees that are neither this version nor the previous one.
 
 If step 4 or 5 fails, the link goes back to the previous tree and the box pin
 stays as it was. The drain ends on every way out. Slots need no restart: each
@@ -48,11 +49,16 @@ DEFAULT_DRAIN_WAIT = "30"  # minutes (plan D-22)
 DRAIN_POLL = 2.0  # seconds
 START_TIMEOUT = 60  # seconds
 NOBODY = 65534
+VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+", re.ASCII)
 LOCK_FILE = "run/lock/runnerbox-upgrade.lock"  # RB_LOCK_FILE in install/lib/common.sh
 
 
 class UpgradeError(Exception):
     """The upgrade failed; the message is the one line the operator sees."""
+
+
+class Stopped(UpgradeError):
+    """A signal asked the upgrade to stop."""
 
 
 def say(text: str) -> None:
@@ -139,6 +145,13 @@ class RunnerUpgrade:
         say(f"runner {self.version} is installed and pinned")
         if previous not in (None, self.version):
             say(f"runner {previous} is kept for a rollback")
+            try:
+                self.delete_old_trees(keep={self.version, Path(previous).name})
+            except Stopped as err:
+                raise UpgradeError(
+                    f"{err}; runner {self.version} is installed and pinned, but old runners are"
+                    " left; the next change of version deletes them"
+                ) from err
 
     def drain_wait(self) -> int:
         minutes = config.load(self.config).get("DRAIN_WAIT_MINUTES") or DEFAULT_DRAIN_WAIT
@@ -228,6 +241,35 @@ class RunnerUpgrade:
         os.replace(new, self.current)  # switches the link in one move
         say(f"current runner is {version}")
 
+    def delete_old_trees(self, keep: set[str]) -> None:
+        """Delete every runner tree not in ``keep``: the version now current and
+        pinned, and the one in use just before the switch, which is the way back.
+
+        The upgrade is done by now, so a tree that cannot go is only reported.
+        """
+        # What a stopped run left (``.partial.*``) sorts first and so goes first: it
+        # can hold the name a tree needs below. The lock is held, so none is in use.
+        for tree in sorted(self.trees.iterdir()):
+            left = tree.name.startswith(".partial.")
+            if tree.name in keep or tree.is_symlink():
+                continue
+            if not left and not VERSION.fullmatch(tree.name):
+                continue
+            # A tree under its version's name is taken for whole (``unpack``), so
+            # it loses that name before anything in it goes.
+            gone = tree if left else self.trees / f".partial.{tree.name}"
+            try:
+                if not left:
+                    tree.rename(gone)
+                call("chmod", "-R", "u+w", gone)
+                call("rm", "-rf", "--", gone)
+            except Stopped:
+                raise
+            except (UpgradeError, OSError) as err:
+                say(f"old runner {tree.name} was not deleted: {err}")
+            else:
+                say(f"old runner {tree.name} deleted")
+
     def first_start(self) -> None:
         """Start the runner's own program once and have it say its version.
 
@@ -272,11 +314,11 @@ def _on_signal(number: int, _frame: object) -> None:
     # The way out must not be interrupted by a second signal.
     for other in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
         signal.signal(other, signal.SIG_IGN)
-    raise UpgradeError(f"stopped by {signal.Signals(number).name}")
+    raise Stopped(f"stopped by {signal.Signals(number).name}")
 
 
 def _version(text: str) -> str:
-    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", text, re.ASCII):
+    if not VERSION.fullmatch(text):
         raise argparse.ArgumentTypeError("expected a version such as 2.339.1")
     return text
 
