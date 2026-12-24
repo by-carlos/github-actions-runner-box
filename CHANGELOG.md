@@ -17,6 +17,10 @@ All notable changes to this project are documented here. The format is
 - The lines `failover` prints wait for a cancel to finish before the re-run.
 - A workflow or branch name can no longer add a line or a terminal control
   character to what `failover` prints.
+- The metrics page records how long each job took on a busy box too. Runner
+  names were reused as soon as a slot was free, so on a one-slot box a finished
+  job looked as if it was still running. A name is now used once while the
+  controller runs.
 
 ## [0.2.0]
 
