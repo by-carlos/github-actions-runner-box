@@ -60,6 +60,7 @@ from runnerbox.demand import (
     idle_runners,
     next_name,
     orphan_registrations,
+    parse_name,
     per_repo_cap,
     queued_by_repo,
     shortfall,
@@ -347,6 +348,7 @@ class Daemon:
         self._needs_rebuild = True
         self._first_seen: dict[tuple[str, int], float] = {}
         self._last_repo: str | None = None
+        self._last_seq = 0  # the highest number in a runner name since the start
         self._dirty = False
         self._stop = False
         self._reload = False
@@ -561,16 +563,24 @@ class Daemon:
             raise refusals[0]
         return answers
 
+    def _next_name(self, slot: int, taken: Iterable[str]) -> str:
+        """A runner name not used since the start: the metrics tell a job that is
+        still running from a finished one by its runner's name."""
+        box = self.settings.box
+        name = next_name(box, slot, taken, self._last_seq)
+        self._last_seq = parse_name(name, box)[1]
+        return name
+
     def _hand_off(self, repo: str, slot: int, taken: set[str], report: CycleReport) -> None:
         s = self.settings
         self._last_repo = repo  # it had its turn, so a refusal cannot hold up the others
-        name = next_name(s.box, slot, taken)
+        name = self._next_name(slot, taken)
         try:
             try:
                 jit = self.client.mint_jit(repo, name, s.labels)
             except RunnerNameTaken:
                 taken |= {r.name for r in self.client.runners(repo)}
-                name = next_name(s.box, slot, taken)
+                name = self._next_name(slot, taken)
                 log.warning("runner name taken on %s; retrying as %s", repo, name)
                 jit = self.client.mint_jit(repo, name, s.labels)
         except RunnerNameTaken as exc:

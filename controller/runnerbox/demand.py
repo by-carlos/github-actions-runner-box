@@ -157,15 +157,17 @@ def parse_name(name: str, box: str) -> tuple[int, int] | None:
     return int(match.group(1)), int(match.group(2))
 
 
-def next_name(box: str, slot: int, taken: Iterable[str]) -> str:
+def next_name(box: str, slot: int, taken: Iterable[str], last_seq: int = 0) -> str:
     """A name for a new runner in ``slot``, above every sequence number taken.
 
     ``taken`` holds the names in the ledger and, after a ``RunnerNameTaken``
-    answer, the names registered on GitHub. The sequence runs per box, so a
-    name is never reused across slots either.
+    answer, the names registered on GitHub. ``last_seq`` is the highest number
+    the controller has used, so a name does not come back once its runner is
+    gone. The sequence runs per box, so a name is never reused across slots
+    either.
     """
     seqs = [parsed[1] for parsed in (parse_name(n, box) for n in taken) if parsed]
-    return runner_name(box, slot, max(seqs, default=0) + 1)
+    return runner_name(box, slot, max([last_seq, *seqs]) + 1)
 
 
 # --- Cleanup --------------------------------------------------------------
