@@ -57,6 +57,10 @@ class UpgradeError(Exception):
     """The upgrade failed; the message is the one line the operator sees."""
 
 
+class Stopped(UpgradeError):
+    """A signal asked the upgrade to stop."""
+
+
 def say(text: str) -> None:
     print(text, flush=True)
 
@@ -141,7 +145,13 @@ class RunnerUpgrade:
         say(f"runner {self.version} is installed and pinned")
         if previous not in (None, self.version):
             say(f"runner {previous} is kept for a rollback")
-            self.delete_old_trees(keep={self.version, Path(previous).name})
+            try:
+                self.delete_old_trees(keep={self.version, Path(previous).name})
+            except Stopped as err:
+                raise UpgradeError(
+                    f"{err}; runner {self.version} is installed and pinned, but old runners are"
+                    " left; the next change of version deletes them"
+                ) from err
 
     def drain_wait(self) -> int:
         minutes = config.load(self.config).get("DRAIN_WAIT_MINUTES") or DEFAULT_DRAIN_WAIT
@@ -237,16 +247,24 @@ class RunnerUpgrade:
 
         The upgrade is done by now, so a tree that cannot go is only reported.
         """
+        # What a stopped run left (``.partial.*``) sorts first and so goes first: it
+        # can hold the name a tree needs below. The lock is held, so none is in use.
         for tree in sorted(self.trees.iterdir()):
-            if tree.name in keep or tree.is_symlink() or not VERSION.fullmatch(tree.name):
+            left = tree.name.startswith(".partial.")
+            if tree.name in keep or tree.is_symlink():
+                continue
+            if not left and not VERSION.fullmatch(tree.name):
                 continue
             # A tree under its version's name is taken for whole (``unpack``), so
             # it loses that name before anything in it goes.
-            gone = self.trees / f".partial.{tree.name}"
+            gone = tree if left else self.trees / f".partial.{tree.name}"
             try:
-                tree.rename(gone)
+                if not left:
+                    tree.rename(gone)
                 call("chmod", "-R", "u+w", gone)
                 call("rm", "-rf", "--", gone)
+            except Stopped:
+                raise
             except (UpgradeError, OSError) as err:
                 say(f"old runner {tree.name} was not deleted: {err}")
             else:
@@ -296,7 +314,7 @@ def _on_signal(number: int, _frame: object) -> None:
     # The way out must not be interrupted by a second signal.
     for other in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
         signal.signal(other, signal.SIG_IGN)
-    raise UpgradeError(f"stopped by {signal.Signals(number).name}")
+    raise Stopped(f"stopped by {signal.Signals(number).name}")
 
 
 def _version(text: str) -> str:

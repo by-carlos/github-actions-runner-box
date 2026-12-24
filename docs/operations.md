@@ -499,7 +499,8 @@ it. If the first start fails it switches back by itself.
 
 After a switch, by `runner-upgrade` or by an installer run, two runner trees
 stay in `/opt/runnerbox/runner/`: the new one and the one in use just before.
-Older ones are deleted.
+Older ones are deleted. If that is interrupted, the new runner stays in use and
+the next change of version deletes the rest.
 
 The installer and `runner-upgrade` cannot run together. While one runs, the
 other refuses at once, changes nothing and names the lock,

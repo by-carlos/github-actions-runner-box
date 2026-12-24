@@ -59,6 +59,8 @@ unpack_runner() { # <version> <sha256>
 delete_old_runners() {
 	local trees tree name
 	trees=$(rb_path "$RB_RUNNER_DIR")
+	# What a stopped run left can hold the name a tree needs below.
+	dry_run || rm -rf -- "$trees"/.partial.* || warn "an unfinished runner tree was not deleted"
 	for tree in "$trees"/*; do
 		name=${tree##*/}
 		[[ -d $tree && ! -L $tree && $name =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue

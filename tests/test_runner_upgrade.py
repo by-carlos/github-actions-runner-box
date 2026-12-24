@@ -15,6 +15,7 @@ import shutil
 import signal
 import subprocess
 import tarfile
+import time
 
 import pytest
 
@@ -285,6 +286,60 @@ def test_an_installer_run_that_switches_deletes_the_older_trees(box):
     proc = box.install()  # a re-run switches nothing and deletes nothing
     assert proc.returncode == 0, proc.stderr
     assert trees(box) == [NEW, newer]
+
+
+def leave_partial(box: Box, version: str) -> None:
+    """What a deletion that was stopped halfway leaves behind."""
+    part = box.path(f"/opt/runnerbox/runner/.partial.{version}")
+    part.mkdir()
+    (part / "run.sh").write_text("")
+
+
+def test_a_signal_during_the_deletion_stops_it_and_the_next_switch_finishes_it(box):
+    assert upgrade(box, NEW, runner_tarball(box, NEW)).returncode == 0
+    box.path("/opt/runnerbox/runner/2.302.9").mkdir()  # a second old one, for later
+    began = box.state / "rm-began"
+    (box.bin / "rm").write_text(f"#!/bin/sh\n: >'{began}'\nexec sleep 30\n")
+    (box.bin / "rm").chmod(0o755)
+    newer = "2.303.0"
+    proc = start(box, newer, runner_tarball(box, newer))
+    deadline = time.monotonic() + 30
+    while not began.exists() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    proc.send_signal(signal.SIGTERM)
+    _, err = proc.communicate(timeout=20)
+    assert proc.returncode == 1
+    assert err == (
+        f"runner-upgrade: stopped by SIGTERM; runner {newer} is installed and pinned,"
+        " but old runners are left; the next change of version deletes them\n"
+    )
+    assert current(box) == newer
+    assert not box.path(FLAG).exists()
+    assert trees(box) == [f".partial.{VERSION}", NEW, "2.302.9", newer]
+    (box.bin / "rm").unlink()
+    # The leftover does not block its version from being deleted under its own name.
+    box.path(f"/opt/runnerbox/runner/{VERSION}").mkdir()
+    proc = upgrade(box, "2.304.0", runner_tarball(box, "2.304.0"))
+    assert proc.returncode == 0, proc.stderr
+    assert "not deleted" not in proc.stdout
+    assert trees(box) == [newer, "2.304.0"]
+
+
+def test_an_installer_run_that_switches_clears_a_stopped_deletion(box):
+    assert upgrade(box, NEW, runner_tarball(box, NEW)).returncode == 0
+    newer = "2.302.0"
+    sha256 = runner_tarball(box, newer)
+    # Already unpacked, so only the deletion can clear the leftover.
+    box.path(f"/opt/runnerbox/runner/{newer}").mkdir()
+    leave_partial(box, VERSION)
+    (box.release / "install/runner.pin").write_text(f"VERSION={newer}\nSHA256={sha256}\n")
+    before = trees(box)
+    dry = box.install("--dry-run")
+    assert dry.returncode == 0, dry.stderr
+    assert trees(box) == before
+    proc = box.install()
+    assert proc.returncode == 0, proc.stderr
+    assert (current(box), trees(box)) == (newer, [NEW, newer])
 
 
 def test_an_installer_rerun_keeps_the_newer_box_pin(box):
