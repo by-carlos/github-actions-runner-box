@@ -561,6 +561,7 @@ class GitHubClient:
             for run in runs:
                 if run["id"] not in run_ids:
                     run_ids.append(run["id"])
+        self._forget_runs(repo, run_ids)
         labels = None if box_labels is None else [SELF_HOSTED, *box_labels]
         jobs = []
         for run_id in run_ids:
@@ -572,6 +573,21 @@ class GitHubClient:
                     continue
                 jobs.append(Job(repo, run_id, job["id"], job.get("name", ""), job_labels))
         return jobs
+
+    def _forget_runs(self, repo: str, listed: list[int]) -> None:
+        """Drop the cached job lists of ``repo``'s runs that are no longer listed.
+
+        Without this the cache would keep the jobs of every run ever seen.
+        """
+        prefix = f"/repos/{repo}/actions/runs/"
+        keep = {str(run_id) for run_id in listed}
+        stale = [
+            key
+            for key in self._etags
+            if key.startswith(prefix) and key.removeprefix(prefix).split("/")[0] not in keep
+        ]
+        for key in stale:
+            del self._etags[key]
 
     def job_run(self, repo: str, job_id: int) -> JobRun:
         """One job's runner and times, for the metrics page (design D15)."""
@@ -618,10 +634,14 @@ class GitHubClient:
         return True
 
     def runners(self, repo: str) -> list[Runner]:
-        """Registered runners of a repository, for ledger rebuild and cleanup."""
+        """Registered runners of a repository, for ledger rebuild and cleanup.
+
+        Read every poll, so conditional: an unchanged list costs no quota.
+        """
+        path = f"/repos/{repo}/actions/runners"
         return [
             Runner(int(r["id"]), r["name"], r.get("status", ""), bool(r.get("busy")))
-            for r in self._paged(f"/repos/{repo}/actions/runners", "runners")
+            for r in self._paged(path, "runners", etag=True)
         ]
 
     def runner_deprecation(self, repo: str, version: str) -> dict:
