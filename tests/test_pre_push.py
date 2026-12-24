@@ -118,6 +118,47 @@ def test_no_pattern_file_skips_with_a_warning(work):
     assert "estate scan skipped" in result.stderr
 
 
+def commit_file(work: Path, name: str, content: str, message: str) -> None:
+    (work / name).write_text(content)
+    git(work, "add", name)
+    git(work, "commit", "-q", "-m", message)
+
+
+def scan_history(work: Path) -> subprocess.CompletedProcess[str]:
+    command = ["python3", "tools/check.py", "--estate-patterns", ".git/info/estate-patterns"]
+    command += ["--commits", "--", "HEAD"]
+    return subprocess.run(command, cwd=work, capture_output=True, text=True, check=False, env=ENV)
+
+
+def short_id(work: Path, rev: str) -> str:
+    return git(work, "rev-parse", rev).stdout.strip()[:12]
+
+
+def test_pattern_typed_while_resolving_a_merge_conflict_is_refused(work):
+    commit_file(work, "a.txt", "base\n", "base")
+    git(work, "switch", "-q", "-c", "topic")
+    commit_file(work, "a.txt", "topic\n", "topic side")
+    git(work, "switch", "-q", "main")
+    commit_file(work, "a.txt", "main\n", "main side")
+    assert push(work).returncode == 0
+    assert git(work, "merge", "-q", "topic", check=False).returncode != 0  # conflict
+    commit_file(work, "a.txt", f"{PATTERN}\n", "merge topic")
+
+    scan = scan_history(work)
+    assert scan.returncode == 1, scan.stdout + scan.stderr
+    assert f"commit {short_id(work, 'HEAD')}: matches pattern line 2" in scan.stdout
+    assert push(work).returncode != 0
+
+
+def test_every_matching_commit_is_named(work):
+    commit_file(work, "a.txt", "one\n", f"first {PATTERN}")
+    commit_file(work, "a.txt", "two\n", f"second {PATTERN}")
+    scan = scan_history(work)
+    assert scan.returncode == 1
+    for rev in ("HEAD", "HEAD~1"):
+        assert f"commit {short_id(work, rev)}: matches pattern line 2" in scan.stdout
+
+
 def test_tracked_file_scan(work):
     check = ["python3", "tools/check.py", "--estate-patterns", ".git/info/estate-patterns"]
     clean = subprocess.run(check, cwd=work, capture_output=True, text=True, check=False)
