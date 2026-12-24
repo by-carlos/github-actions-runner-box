@@ -20,10 +20,12 @@ All notable changes to this project are documented here. The format is
 - A job can no longer reach three things outside its slot: the system bus, which
   could start processes outside the slot's memory limit and again at every boot;
   the journal's sockets, which took lines without the `[untrusted ...]` mark; and
-  the root filesystem, which its `/tmp` and `/var/tmp` could fill. Both now count
-  toward `SLOT_DISK_GB`.
+  the root filesystem, which its `/tmp` and `/var/tmp` could fill. Those
+  two directories now count toward `SLOT_DISK_GB`.
 - The reset also kills a process whose first thread has ended, which it took for
   a dead one, and removes a slot user's linger mark.
+- The pre-push hook no longer refuses the repository owner's own commits when the
+  pattern file lists a part of their account name.
 - The estate-pattern scan now sees what a merge commit changed, so a private
   detail typed while resolving a conflict no longer passes the pre-push hook or
   the history scan. It also names every matching commit, and `tools/check.py`

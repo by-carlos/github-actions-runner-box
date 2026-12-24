@@ -18,8 +18,10 @@
         error or a missing pattern file.
 
 Pattern file: one fixed string per line, matched case-insensitively; empty
-lines and lines starting with # are skipped. A match is reported by file
-and line (or commit) and the pattern's line number in the file, never by
+lines and lines starting with # are skipped. In the author and committer
+lines of commits made by the GitHub account that owns `origin`, known by its
+noreply address, a part of that account's name is no match. A match is
+reported by file and line (or commit) and the pattern's line number in the file, never by
 the pattern or the matching text, so the report itself leaks nothing.
 """
 
@@ -27,6 +29,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import re
 import shutil
 import subprocess
 import sys
@@ -91,6 +94,19 @@ def scan_tracked(patterns: list[tuple[int, str]]) -> list[str]:
     return hits
 
 
+def origin_owner() -> str:
+    """The account that owns `origin` on GitHub, in lower case; empty if none."""
+    url = git("config", "--get", "remote.origin.url").stdout.decode().strip()
+    found = re.match(r"(?:https://(?:[^/@]*@)?|ssh://git@|git@)github\.com[:/]([\w-]+)/", url)
+    return found[1].lower() if found else ""
+
+
+def is_account(identity: str, account: str) -> bool:
+    """Whether a `Name <address>` line has the account's GitHub noreply address."""
+    address = rf"<(\d+\+)?{re.escape(account)}@users\.noreply\.github\.com>$"
+    return bool(account) and re.search(address, identity.lower()) is not None
+
+
 def scan_commits(patterns: list[tuple[int, str]], revs: list[str]) -> list[str]:
     # --cc: without it a merge commit prints no patch, so text typed while
     # resolving a conflict would pass the scan.
@@ -102,12 +118,20 @@ def scan_commits(patterns: list[tuple[int, str]], revs: list[str]) -> list[str]:
         raise SystemExit(f"check: git log failed: {log.stderr.decode().strip()}")
     hits = []
     commit = "?"
+    owner = origin_owner()
+    identities = 0  # how many of the next lines name the author or the committer
     # Not splitlines(): it also splits on COMMIT_MARK and loses the commit id.
     for line in log.stdout.decode("utf-8", errors="replace").split("\n"):
         if line.startswith(COMMIT_MARK):
             commit = line[1:13]
             line = line[1:]
-        for pattern_number in find(line, patterns):
+            identities = 2
+            known = ""
+        else:
+            # The owner's commits all carry that name, and it is public.
+            known = owner if identities and is_account(line, owner) else ""
+            identities = max(0, identities - 1)
+        for pattern_number in find(line, [p for p in patterns if p[1] not in known]):
             hit = f"commit {commit}: matches pattern line {pattern_number}"
             if hit not in hits:
                 hits.append(hit)

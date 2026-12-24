@@ -40,8 +40,9 @@ pre-push hook once per clone:
 git config core.hooksPath tools/hooks
 ```
 
-The hook refuses a push whose commits hold one of them. To scan the tracked
-files by hand:
+The hook refuses a push whose commits hold one of them. The one exception is the
+name of the GitHub account that owns `origin`, in the author and committer lines
+of commits made with its noreply address. To scan the tracked files by hand:
 
 ```sh
 python3 tools/check.py --estate-patterns .git/info/estate-patterns

@@ -39,7 +39,7 @@ def work(tmp_path: Path) -> Path:
         GIT_COMMITTER_NAME="Test",
         GIT_COMMITTER_EMAIL="test@example.invalid",
     )
-    remote = tmp_path / "remote.git"
+    remote = tmp_path / "remote" / "box.git"
     work = tmp_path / "work"
     git(tmp_path, "init", "-q", "--bare", "-b", "main", str(remote))
     git(tmp_path, "init", "-q", "-b", "main", str(work))
@@ -47,7 +47,9 @@ def work(tmp_path: Path) -> Path:
     shutil.copy2(REPO / "tools" / "check.py", work / "tools" / "check.py")
     shutil.copy2(REPO / "tools" / "hooks" / "pre-push", work / "tools" / "hooks" / "pre-push")
     git(work, "config", "core.hooksPath", "tools/hooks")
-    git(work, "remote", "add", "origin", str(remote))
+    # A GitHub address, for which git uses the bare repository instead.
+    git(work, "config", f"url.{remote.parent}/.insteadOf", "https://github.com/example-owner/")
+    git(work, "remote", "add", "origin", "https://github.com/example-owner/box.git")
     (work / ".git" / "info" / "estate-patterns").write_text(f"# local only\n{PATTERN}\n")
     (work / "README").write_text("clean\n")
     git(work, "add", ".")
@@ -148,6 +150,47 @@ def test_pattern_typed_while_resolving_a_merge_conflict_is_refused(work):
     assert scan.returncode == 1, scan.stdout + scan.stderr
     assert f"commit {short_id(work, 'HEAD')}: matches pattern line 2" in scan.stdout
     assert push(work).returncode != 0
+
+
+OWNER_EMAIL = "1234567+example-owner@users.noreply.github.com"
+
+
+def commit_as(work: Path, name: str, email: str, message: str = "a change") -> None:
+    for role in ("AUTHOR", "COMMITTER"):
+        ENV.update({f"GIT_{role}_NAME": name, f"GIT_{role}_EMAIL": email})
+    commit_file(work, "a.txt", "fine\n", message)
+
+
+@pytest.fixture
+def owner_listed(work):
+    """The pattern file also lists a part of the repository owner's account name."""
+    assert push(work).returncode == 0  # the first commit's own text says "owner"
+    with (work / ".git/info/estate-patterns").open("a") as handle:
+        handle.write("Owner\n")
+    return work
+
+
+def test_the_owners_own_commits_can_be_pushed(owner_listed):
+    commit_as(owner_listed, "Owner Person", OWNER_EMAIL)
+    result = push(owner_listed)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize(
+    ("name", "email", "message"),
+    [
+        ("Owner Person", "owner@example.invalid", "a change"),
+        ("Owner Person", "1+not-example-owner@users.noreply.github.com", "a change"),
+        ("Owner Person", f"{OWNER_EMAIL}.example.invalid", "a change"),
+        (f"Owner at {PATTERN}", OWNER_EMAIL, "a change"),
+        ("Owner Person", OWNER_EMAIL, "ask the owner"),
+        ("Owner Person", OWNER_EMAIL, f"a change\n\nOwner Person <{OWNER_EMAIL}>"),
+    ],
+    ids=["other-address", "other-account", "longer-domain", "other-pattern", "message", "trailer"],
+)
+def test_nothing_else_about_the_owner_is_let_through(owner_listed, name, email, message):
+    commit_as(owner_listed, name, email, message)
+    assert push(owner_listed).returncode != 0
 
 
 def test_every_matching_commit_is_named(work):
