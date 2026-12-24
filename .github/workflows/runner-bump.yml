@@ -8,11 +8,16 @@
 #
 # One pull request per runner version: closing it unmerged skips that version.
 # A run by hand proposes the change against the branch it is run on.
+#
+# Optional: set the repository secret RUNNER_BUMP_PING_URL to the ping address of
+# a dead-man's-switch check (Healthchecks style: a failed run pings <url>/fail).
+# Only scheduled runs ping, so silence means the schedule stopped firing.
 name: Runner bump
 
 on:
   schedule:
-    - cron: "23 6 * * 1" # Mondays, 06:23 UTC
+    - cron: "0 6 * * 1" # Mondays, 06:00 in the timezone below
+      timezone: "Pacific/Auckland"
   workflow_dispatch:
 
 permissions: {}
@@ -116,3 +121,16 @@ jobs:
           EOF
           gh pr create --repo "$GITHUB_REPOSITORY" --base "$GITHUB_REF_NAME" --head "$branch" \
             --title "$title" --body-file "$RUNNER_TEMP/body.md"
+
+      - name: Ping the heartbeat
+        if: ${{ !cancelled() && github.event_name == 'schedule' }}
+        env:
+          PING_URL: ${{ secrets.RUNNER_BUMP_PING_URL }}
+          STATUS: ${{ job.status }}
+        run: |
+          set -euo pipefail
+          [[ -n $PING_URL ]] || exit 0
+          url=${PING_URL%/}
+          [[ $STATUS == success ]] || url=$url/fail
+          curl -fsS --proto '=https' --retry 3 -m 10 -o /dev/null "$url" ||
+            echo "::warning::the heartbeat ping was not delivered"
