@@ -151,9 +151,11 @@ firewall is missing.
   also clears the marker.
 - Firewall not loaded: `nft -f /etc/runnerbox/runnerbox.nft`, then check
   `nft list table inet runnerbox`. If `systemctl status runnerbox-nft` shows that
-  the unit failed, run `systemctl start runnerbox-nft` too. **Do not restart that
-  unit while jobs run**: every slot depends on it, so a restart stops them all and
-  cuts off every running job.
+  the unit failed, run `systemctl start runnerbox-nft` too, then
+  `systemctl start runnerbox-slot@<N>` for each slot: one that failed with the
+  unit does not come back by itself. **Do not restart that unit while jobs run**:
+  every slot depends on it, so a restart stops them all and cuts off every
+  running job.
 
 **Escalate** if the slot is quarantined again. If you cannot explain what
 survived, treat the box as compromised: replace the App key and the box in
