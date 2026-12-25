@@ -118,10 +118,14 @@ On a real Proxmox host, behind a router segment, before v0.1.0 was released:
 - jobs from a private repository, and a public repository that got no runner;
 - three drills: a killed runner, a forced quarantine and a silent controller.
 
-Tested against stand-ins only: upgrades, rollback, `runner-upgrade`, removing a
-slot, the metrics page, node_exporter, and `ci-segment.sh` on a real router. The
-firewall for a flat LAN is documented and not tested at all. Changes made after
-v0.1.0 have not been tried on a real box either.
+Since v0.1.0, on a box: upgrades with the installer, `runner-upgrade`, a scrape
+of the metrics ports, and the slot sandbox changes of v0.2.1 with real jobs and
+a reboot.
+
+Tested against stand-ins only: rollback, removing a slot, and `ci-segment.sh` on
+a real router. The firewall for a flat LAN is documented and not tested at all.
+Other changes made after v0.1.0 have not been checked one by one on a real
+box.
 
 On your own box, `runnerbox doctor` as root is the check that the network layers
 hold.

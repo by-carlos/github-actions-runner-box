@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format is
 
 ## [Unreleased]
 
+## [0.2.1]
+
+The ways a job could reach outside its slot's sandbox are closed, and a number
+of smaller defects are fixed. Job steps that run outside a container lose the
+system bus and the box's journal: check your workflows for this before you
+upgrade.
+
 ### Changed
 
 - Job steps that run outside a container can no longer use the system bus
