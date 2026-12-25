@@ -386,7 +386,7 @@ privilege owns:
 | `/run/runnerbox/state/N/` | `root:runnerbox` 0750 | root (reset) | `ready` marker, `quarantined` marker |
 | `/run/runnerbox/drop/N/` | `runnerbox:rbslotN` 0750 | controller | `jit` (0640) |
 | `/srv/runnerbox/slots/N/` (slot home) | `rbslotN` 0700, parent 0711 | slot user | workspace, runner copy, Docker data |
-| `/run/runnerbox/xdg/N/` | `rbslotN` 0700 | slot user | rootless Docker socket |
+| `/run/runnerbox/xdg/N/` | `rbslotN` 0700 | slot user | rootless Docker socket; in the slot a directory of its home is mounted here (issue #45) |
 
 Each slot is `runnerbox-slot@N.service` with `User=rbslotN`, `Restart=always`:
 
@@ -437,10 +437,11 @@ Each slot is `runnerbox-slot@N.service` with `User=rbslotN`, `Restart=always`:
 Unit settings that close the leaks between slots: `ProtectProc=invisible`,
 `PrivateIPC=yes`, `RemoveIPC=yes`,
 `TemporaryFileSystem=/dev/shm /run/lock`, `ProtectSystem=strict` with
-`ReadWritePaths=` for the slot's own paths, `BindPaths=` that put `/tmp` and
-`/var/tmp` in the slot home, `InaccessiblePaths=` for the system bus and the
+`ReadWritePaths=` for the slot's own paths, `BindPaths=` that put `/tmp`,
+`/var/tmp` and the XDG dir in the slot home, `InaccessiblePaths=` for the system bus and the
 journal's sockets (*both amended 2026-12-25, issue #45: `PrivateTmp=yes` left the
-temporary directories on the root filesystem without a cap*),
+temporary directories on the root filesystem without a cap, and the XDG dir was on
+the box's `/run`*),
 `UMask=0077`, `Delegate=yes`, `MemoryMax=` mandatory, `RuntimeMaxSec=` only as
 an outer backstop (it counts from unit start, including the idle wait). **Not** set, because they
 break rootless Docker: `ProcSubset=pid` (it hides `/proc/sys`, and

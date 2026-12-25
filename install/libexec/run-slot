@@ -92,9 +92,9 @@ socket=$XDG_RUNTIME_DIR/docker.sock
 upper=$HOME/runner-upper
 cd "$HOME"
 
-# The unit mounts two directories of the slot home here, under the slot's disk
-# cap. Without them these are the host's own, shared by the slots and uncapped.
-for pair in tmp:tmp var/tmp:var-tmp; do
+# The unit mounts three directories of the slot home here, under the slot's disk
+# cap. Without them these are the host's own, on filesystems the box needs.
+for pair in tmp:tmp var/tmp:var-tmp "run/runnerbox/xdg/$slot:xdg"; do
 	if [[ ! $ROOT/${pair%:*} -ef $HOME/${pair#*:} ]]; then
 		err "/${pair%:*} is not the slot's own directory: not starting"
 		exit 1

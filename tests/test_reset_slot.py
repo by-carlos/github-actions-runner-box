@@ -134,7 +134,10 @@ def test_reset_leaves_an_empty_ready_slot(slot):
         assert path.stat().st_mode & 0o777 == 0o700
     assert list(slot.xdg.iterdir()) == []
     temporary = [slot.home / "tmp", slot.home / "var-tmp"]
-    assert sorted(slot.home.iterdir()) == temporary
+    runtime = slot.home / "xdg"
+    assert sorted(slot.home.iterdir()) == [*temporary, runtime]
+    assert list(runtime.iterdir()) == []
+    assert runtime.stat().st_mode & 0o7777 == 0o700
     for path in temporary:
         assert list(path.iterdir()) == []
         assert path.stat().st_mode & 0o7777 == 0o1777
@@ -145,6 +148,7 @@ def test_reset_leaves_an_empty_ready_slot(slot):
         f"chown {ids} {slot.xdg}",
         f"chown {ids} {slot.home}/tmp",
         f"chown {ids} {slot.home}/var-tmp",
+        f"chown {ids} {slot.home}/xdg",
     ]
 
 

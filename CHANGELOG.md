@@ -23,8 +23,9 @@ All notable changes to this project are documented here. The format is
 
 - A job can no longer start a user manager that runs outside its slot's limits and
   comes back at every boot, write journal lines without the `[untrusted …]` mark,
-  or fill the root filesystem through `/tmp` and `/var/tmp`. The reset also finds
-  a process whose first thread has ended (#45).
+  fill the root filesystem through `/tmp` and `/var/tmp`, or fill the box's `/run`
+  through the slot's runtime directory. The reset also finds a process whose first
+  thread has ended (#45).
 - The estate-pattern scan now sees what a merge commit changed, so a private
   detail typed while resolving a conflict no longer passes the pre-push hook or
   the history scan. It also names every matching commit, and `tools/check.py`

@@ -262,11 +262,13 @@ for dir in "$home" "$xdg"; do
 	mkdir -m 0700 -- "$dir"
 	chown "$uid:$gid" "$dir"
 done
-# The unit mounts these over /tmp and /var/tmp.
+# The unit mounts these over /tmp, /var/tmp and the runtime directory.
 for dir in "$home/tmp" "$home/var-tmp"; do
 	mkdir -m 1777 -- "$dir"
 	chown "$uid:$gid" "$dir"
 done
+mkdir -m 0700 -- "$home/xdg"
+chown "$uid:$gid" "$home/xdg"
 # The disk cap belongs to the project; the new home has to join it (plan D-29).
 read -r mount fstype options < <(findmnt -n -o TARGET,FSTYPE,OPTIONS -T "$slots") || true
 if [[ ${fstype:-} == xfs && ${options:-} == *prjquota* ]]; then

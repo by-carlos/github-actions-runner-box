@@ -23,8 +23,11 @@ HARDENING = {
     "RemoveIPC": ["yes"],
     "TemporaryFileSystem": ["/dev/shm /run/lock"],
     "ProtectSystem": ["strict"],
-    "ReadWritePaths": ["-/srv/runnerbox/slots/%i -/run/runnerbox/xdg/%i"],
-    "BindPaths": ["-/srv/runnerbox/slots/%i/tmp:/tmp -/srv/runnerbox/slots/%i/var-tmp:/var/tmp"],
+    "ReadWritePaths": ["-/srv/runnerbox/slots/%i"],
+    "BindPaths": [
+        "-/srv/runnerbox/slots/%i/tmp:/tmp -/srv/runnerbox/slots/%i/var-tmp:/var/tmp",
+        "-/srv/runnerbox/slots/%i/xdg:/run/runnerbox/xdg/%i",
+    ],
     "InaccessiblePaths": ["-/run/dbus /run/systemd/journal"],
     "UMask": ["0077"],
     "Delegate": ["yes"],

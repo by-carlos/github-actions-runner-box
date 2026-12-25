@@ -69,12 +69,16 @@ class Slot:
         self.home = self.root / "srv/runnerbox/slots/1"
         self.drop = self.root / "run/runnerbox/drop/1"
         tree = self.root / "opt/runnerbox/runner"
-        for path in (self.home, self.drop, self.root / "run/runnerbox/xdg/1", tree / "2.300.0"):
+        for path in (self.home, self.drop, self.root / "run/runnerbox/xdg", tree / "2.300.0"):
             path.mkdir(parents=True)
         (tree / "current").symlink_to("2.300.0")
-        # What the reset makes and the unit mounts over /tmp and /var/tmp.
+        # What the reset makes and the unit mounts over the box's own.
         (self.root / "var").mkdir()
-        for name, target in (("tmp", "tmp"), ("var-tmp", "var/tmp")):
+        for name, target in (
+            ("tmp", "tmp"),
+            ("var-tmp", "var/tmp"),
+            ("xdg", "run/runnerbox/xdg/1"),
+        ):
             (self.home / name).mkdir()
             (self.root / target).symlink_to(self.home / name)
         settings = {
@@ -344,8 +348,8 @@ def test_unreadable_configuration_still_runs_with_unknown_tags(slot):
     assert "[untrusted job=none repo=unknown log=dockerd.log] the daemon's log" in output
 
 
-@pytest.mark.parametrize("name", ["tmp", "var/tmp"])
-def test_refuses_to_start_on_the_hosts_own_temporary_directories(slot, name):
+@pytest.mark.parametrize("name", ["tmp", "var/tmp", "run/runnerbox/xdg/1"])
+def test_refuses_to_start_on_the_hosts_own_directories(slot, name):
     """systemd skips a bind mount whose source is missing, and then leaves the
     host's own directory in place, writable (issue #45)."""
     (slot.root / name).unlink()
