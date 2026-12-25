@@ -13,17 +13,22 @@ REPO = Path(__file__).resolve().parents[1]
 UNIT = REPO / "install" / "systemd" / "runnerbox-slot@.service"
 LIBEXEC = REPO / "install" / "libexec"
 
-# What the isolation spike ran every probe under (design D4).
+# What the isolation spike ran every probe under (design D4), and since issue #45
+# the capped temporary directories and the hidden bus and journal.
 HARDENING = {
     "User": ["rbslot%i"],
     "Group": ["rbslot%i"],
     "ProtectProc": ["invisible"],
-    "PrivateTmp": ["yes"],
     "PrivateIPC": ["yes"],
     "RemoveIPC": ["yes"],
     "TemporaryFileSystem": ["/dev/shm /run/lock"],
     "ProtectSystem": ["strict"],
-    "ReadWritePaths": ["-/srv/runnerbox/slots/%i -/run/runnerbox/xdg/%i"],
+    "ReadWritePaths": ["-/srv/runnerbox/slots/%i"],
+    "BindPaths": [
+        "-/srv/runnerbox/slots/%i/tmp:/tmp -/srv/runnerbox/slots/%i/var-tmp:/var/tmp",
+        "-/srv/runnerbox/slots/%i/xdg:/run/runnerbox/xdg/%i",
+    ],
+    "InaccessiblePaths": ["-/run/dbus /run/systemd/journal"],
     "UMask": ["0077"],
     "Delegate": ["yes"],
 }
@@ -63,6 +68,12 @@ def seconds(value: str) -> int:
 def test_sets_every_hardening_option_of_the_spike(unit):
     service = unit["Service"]
     assert {key: service.get(key) for key in HARDENING} == HARDENING
+
+
+def test_temporary_directories_have_no_uncapped_fallback(unit):
+    """systemd would make PrivateTmp='s directories on the root filesystem, which
+    has no quota."""
+    assert "PrivateTmp" not in unit["Service"]
 
 
 def test_sets_none_that_breaks_rootless_docker(unit):

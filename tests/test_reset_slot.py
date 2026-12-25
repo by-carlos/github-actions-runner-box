@@ -85,9 +85,10 @@ class Slot:
     def mounts(self, *lines: str) -> None:
         (self.stubs / "mounts").write_text("\n".join(lines) + "\n")
 
-    def process(self, pid: int, *uids: int, state: str = "S (sleeping)") -> None:
+    def process(self, pid: int, *uids: int, state: str = "S (sleeping)", threads: int = 1) -> None:
         ids = "\t".join(str(uid) for uid in (list(uids) * 4)[:4])
         status = f"Name:\tx\nUmask:\t0022\nState:\t{state}\nPid:\t{pid}\nUid:\t{ids}\nGid:\t0\n"
+        status += f"Threads:\t{threads}\nSigQ:\t0/1\n"
         path = self.root / "proc" / str(pid)
         path.mkdir(parents=True)
         (path / "status").write_text(status)
@@ -130,13 +131,24 @@ def test_reset_leaves_an_empty_ready_slot(slot):
     assert proc.returncode == 0, proc.stderr
     assert slot.markers == {"ready"}
     for path in (slot.home, slot.xdg):
-        assert list(path.iterdir()) == []
         assert path.stat().st_mode & 0o777 == 0o700
+    assert list(slot.xdg.iterdir()) == []
+    temporary = [slot.home / "tmp", slot.home / "var-tmp"]
+    runtime = slot.home / "xdg"
+    assert sorted(slot.home.iterdir()) == [*temporary, runtime]
+    assert list(runtime.iterdir()) == []
+    assert runtime.stat().st_mode & 0o7777 == 0o700
+    for path in temporary:
+        assert list(path.iterdir()) == []
+        assert path.stat().st_mode & 0o7777 == 0o1777
     assert list(slot.drop.iterdir()) == []
     ids = f"{os.getuid()}:{os.getgid()}"
     assert [call.split(" |")[0] for call in slot.calls("chown")] == [
         f"chown {ids} {slot.home}",
         f"chown {ids} {slot.xdg}",
+        f"chown {ids} {slot.home}/tmp",
+        f"chown {ids} {slot.home}/var-tmp",
+        f"chown {ids} {slot.home}/xdg",
     ]
 
 
@@ -178,6 +190,22 @@ def test_kills_by_every_kind_of_uid_and_leaves_the_rest(slot):
     (call,) = slot.calls("kill")
     assert call.split(" |")[0] == f"kill -KILL {SLOT_PID} {SUBID_PID} {SAVED_PID}"
     assert (slot.root / f"proc/{OTHER_PID}").exists()
+
+
+def test_process_whose_first_thread_has_ended_is_killed(slot):
+    """It shows as a zombie while its other threads run (issue #45)."""
+    slot.process(SLOT_PID, os.getuid(), state="Z (zombie)", threads=2)
+    assert slot.run().returncode == 0
+    (call,) = slot.calls("kill")
+    assert call.split(" |")[0] == f"kill -KILL {SLOT_PID}"
+
+
+def test_process_whose_first_thread_has_ended_quarantines_when_it_survives(slot):
+    slot.process(SLOT_PID, os.getuid(), state="Z (zombie)", threads=2)
+    (slot.stubs / "unkillable").write_text(f"{SLOT_PID}\n")
+    proc = slot.run()
+    assert proc.returncode == 1
+    assert f"QUARANTINED: 1 process(es) left: {SLOT_PID}" in proc.stderr
 
 
 def test_process_that_survives_quarantines_the_slot(slot):
@@ -237,6 +265,28 @@ def test_cron_and_at_jobs_go(slot):
         job.touch()
     assert slot.run().returncode == 0
     assert not any(job.exists() for job in jobs)
+
+
+def test_lingering_goes_for_this_slot_only(slot):
+    """root owns the file, so the search by owner does not find it."""
+    linger = slot.dir("var/lib/systemd/linger")
+    for user in ("rbslot1", "rbslot2"):
+        (linger / user).touch()
+    assert slot.run().returncode == 0
+    assert [path.name for path in linger.iterdir()] == ["rbslot2"]
+
+
+def test_lingering_that_cannot_be_removed_quarantines_the_slot(slot):
+    linger = slot.dir("var/lib/systemd/linger")
+    (linger / "rbslot1").touch()
+    linger.chmod(0o555)
+    try:
+        proc = slot.run()
+    finally:
+        linger.chmod(0o755)
+    assert proc.returncode == 1
+    assert slot.markers == {"quarantined"}
+    assert "linger/rbslot1 could not be deleted" in proc.stderr
 
 
 def test_files_of_others_and_other_places_are_left_alone(slot):

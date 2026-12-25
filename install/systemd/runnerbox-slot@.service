@@ -16,9 +16,9 @@ Type=exec
 User=rbslot%i
 Group=rbslot%i
 # "+": as root. It skips most of the sandbox below, but not the mounts of
-# ReadWritePaths= and TemporaryFileSystem=. The reset deletes the slot's
-# directories, which fails on a mount point, and has to see the host's own
-# files, so it enters the host's mount namespace.
+# ReadWritePaths=, BindPaths= and TemporaryFileSystem=. The reset deletes the
+# slot's directories, which fails on a mount point, and has to see the host's
+# own files, so it enters the host's mount namespace.
 ExecStartPre=+/opt/runnerbox/libexec/reset-slot --check-table %i
 ExecStartPre=+/usr/bin/nsenter --target 1 --mount -- /opt/runnerbox/libexec/reset-slot %i
 ExecStart=/opt/runnerbox/libexec/run-slot %i
@@ -46,14 +46,26 @@ Delegate=yes
 
 # What keeps the slots apart (verified by the isolation spike).
 ProtectProc=invisible
-PrivateTmp=yes
 PrivateIPC=yes
 RemoveIPC=yes
 TemporaryFileSystem=/dev/shm /run/lock
 ProtectSystem=strict
 # "-": a new slot has no home before its first reset, and a reset killed halfway
-# leaves both missing; the next one recreates them.
-ReadWritePaths=-/srv/runnerbox/slots/%i -/run/runnerbox/xdg/%i
+# leaves it missing; the next one recreates it.
+ReadWritePaths=-/srv/runnerbox/slots/%i
+# Not PrivateTmp=: its directories are on the root filesystem, without a quota.
+# Nor the runtime directory on /run itself, a tmpfs the box needs: a slot's memory
+# cap can be more than it holds. The reset makes these three in the slot home, so
+# they count toward the slot's disk cap. "-" for the same reason as above; systemd
+# then leaves the host's own directory in place, writable, so run-slot refuses to
+# start on that one.
+BindPaths=-/srv/runnerbox/slots/%i/tmp:/tmp -/srv/runnerbox/slots/%i/var-tmp:/var/tmp
+BindPaths=-/srv/runnerbox/slots/%i/xdg:/run/runnerbox/xdg/%i
+# On the system bus a job could have logind start a user manager for the slot
+# user, outside this unit; on the journal's sockets it could log lines without
+# the "untrusted" mark. The directories, not the sockets in them: a socket that
+# is made again would be in view. This unit's own output is connected before.
+InaccessiblePaths=-/run/dbus /run/systemd/journal
 UMask=0077
 # Left out because each breaks rootless Docker: ProcSubset=pid,
 # NoNewPrivileges=, DynamicUser=, PrivateDevices=. So does any option that
