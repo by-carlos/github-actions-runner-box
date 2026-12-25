@@ -124,6 +124,8 @@ class FakeBox(Box):
             text = json.dumps([{"prefsrc": NET.address}])
         elif command[0] == "sshd":
             text = "permitrootlogin no\nallowusers admin\n"
+            if not self.path("/run/sshd").is_dir():
+                code, text = 255, "Missing privilege separation directory: /run/sshd\r\n"
         elif command[0] == "sudo":
             code, text = 1, "User admin is not allowed to run sudo on box."
         elif command[-1] == "--print-net-flags":
@@ -740,6 +742,37 @@ def test_an_admin_in_a_root_group_fails(admin, capsys):
     code, out = doctor(admin, capsys, "--passive")
     assert code == 1
     assert "FAIL sudo for admin: is in the group docker" in out
+
+
+def test_ssh_users_are_read_before_the_first_ssh_connection(box, capsys):
+    # With ssh.socket, nothing makes /run/sshd until someone connects.
+    folder = box.path("/run/sshd")
+    assert not folder.exists()
+    kept = os.umask(0o077)
+    try:
+        code, out = doctor(box, capsys, "--passive")
+    finally:
+        os.umask(kept)
+    assert code == 0
+    assert "SSH users: admin" in out
+    assert folder.stat().st_mode & 0o7777 == 0o755
+
+
+def test_an_existing_sshd_directory_is_left_alone(box, capsys):
+    # sshd refuses one that others can write in, and doctor must not hide that.
+    folder = box.path("/run/sshd")
+    folder.mkdir()
+    folder.chmod(0o777)
+    doctor(box, capsys, "--passive")
+    assert folder.stat().st_mode & 0o7777 == 0o777
+
+
+def test_sshd_refusing_its_settings_fails_and_says_why(box, capsys):
+    box.answers["sshd -T"] = (255, "conf: line 3: Bad option\x1b\r\nconf: terminating\r\n")
+    code, out = doctor(box, capsys, "--passive")
+    assert code == 1
+    want = "sshd's settings are not readable: conf: line 3: Bad option?; conf: terminating\n"
+    assert f"FAIL SSH users: {want}" in out
 
 
 @pytest.mark.parametrize("users", ["", "allowusers admin other\n", "allowusers admin*\n"])

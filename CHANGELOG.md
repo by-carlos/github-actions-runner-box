@@ -21,6 +21,10 @@ All notable changes to this project are documented here. The format is
 
 ### Fixed
 
+- `runnerbox doctor`, run as root, no longer fails its `SSH users` check on a
+  box nobody has connected to since it booted. sshd does not print its settings
+  while `/run/sshd` is missing, so `doctor` now creates it, as the installer
+  does. When sshd still refuses, the finding shows sshd's own error.
 - A job can no longer start a user manager that runs outside its slot's limits and
   comes back at every boot, write journal lines without the `[untrusted …]` mark,
   fill the root filesystem through `/tmp` and `/var/tmp`, or fill the box's `/run`
