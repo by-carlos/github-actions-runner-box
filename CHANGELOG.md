@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format is
 
 ### Changed
 
+- Job steps that run outside a container can no longer use the system bus
+  (`hostnamectl`, `timedatectl`) or log to the box's journal (`logger`, Docker's
+  `journald` log driver), and what they write to `/tmp` and `/var/tmp` counts
+  toward `SLOT_DISK_GB`.
 - After a runner change, by `runner-upgrade` or by an installer run, runner
   versions other than the current one and the one in use just before it are
   deleted from `/opt/runnerbox/runner/`. Each one used to stay for good.
@@ -21,6 +25,11 @@ All notable changes to this project are documented here. The format is
   box nobody has connected to since it booted. sshd does not print its settings
   while `/run/sshd` is missing, so `doctor` now creates it, as the installer
   does. When sshd still refuses, the finding shows sshd's own error.
+- A job can no longer start a user manager that runs outside its slot's limits and
+  comes back at every boot, write journal lines without the `[untrusted …]` mark,
+  fill the root filesystem through `/tmp` and `/var/tmp`, or fill the box's `/run`
+  through the slot's runtime directory. The reset also finds a process whose first
+  thread has ended (#45).
 - The estate-pattern scan now sees what a merge commit changed, so a private
   detail typed while resolving a conflict no longer passes the pre-push hook or
   the history scan. It also names every matching commit, and `tools/check.py`

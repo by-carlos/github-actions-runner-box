@@ -386,7 +386,7 @@ privilege owns:
 | `/run/runnerbox/state/N/` | `root:runnerbox` 0750 | root (reset) | `ready` marker, `quarantined` marker |
 | `/run/runnerbox/drop/N/` | `runnerbox:rbslotN` 0750 | controller | `jit` (0640) |
 | `/srv/runnerbox/slots/N/` (slot home) | `rbslotN` 0700, parent 0711 | slot user | workspace, runner copy, Docker data |
-| `/run/runnerbox/xdg/N/` | `rbslotN` 0700 | slot user | rootless Docker socket |
+| `/run/runnerbox/xdg/N/` | `rbslotN` 0700 | slot user | rootless Docker socket; in the slot a directory of its home is mounted here (issue #45) |
 
 Each slot is `runnerbox-slot@N.service` with `User=rbslotN`, `Restart=always`:
 
@@ -394,9 +394,9 @@ Each slot is `runnerbox-slot@N.service` with `User=rbslotN`, `Restart=always`:
    unless the box's nftables table is loaded, so a slot never runs without
    layer 3 (D8). The unit also `Requires=` the unit that loads the table.
 1. `ExecStartPre=+nsenter --target 1 --mount -- reset-slot N` (root, in the
-   host's mount namespace: `+` alone still gets the unit's `ReadWritePaths=`
-   and `TemporaryFileSystem=` mounts, and a mount point can't be deleted —
-   *found by live verification*): remove `ready` first; kill every
+   host's mount namespace: `+` alone still gets the unit's `ReadWritePaths=`,
+   `BindPaths=` and `TemporaryFileSystem=` mounts, and a mount point can't be
+   deleted — *found by live verification*): remove `ready` first; kill every
    process whose real, effective or saved uid is the slot user **or in its
    subordinate id range** (scan `/proc/*/status`, repeat until none); remove
    the user's crontab and at jobs; delete and recreate the slot home, the XDG
@@ -435,11 +435,15 @@ Each slot is `runnerbox-slot@N.service` with `User=rbslotN`, `Restart=always`:
    There is no separate stop-time wipe: the reset happens before every use.
 
 Unit settings that close the leaks between slots: `ProtectProc=invisible`,
-`PrivateTmp=yes`, `PrivateIPC=yes`, `RemoveIPC=yes`,
+`PrivateIPC=yes`, `RemoveIPC=yes`,
 `TemporaryFileSystem=/dev/shm /run/lock`, `ProtectSystem=strict` with
-`ReadWritePaths=` for the slot's own paths, `UMask=0077`, `Delegate=yes`,
-`MemoryMax=` mandatory, `RuntimeMaxSec=` only as an outer backstop (it
-counts from unit start, including the idle wait). **Not** set, because they
+`ReadWritePaths=` for the slot's own paths, `BindPaths=` that put `/tmp`,
+`/var/tmp` and the XDG dir in the slot home, `InaccessiblePaths=` for the system bus and the
+journal's sockets (*both amended 2026-12-25, issue #45: `PrivateTmp=yes` left the
+temporary directories on the root filesystem without a cap, and the XDG dir was on
+the box's `/run`*),
+`UMask=0077`, `Delegate=yes`, `MemoryMax=` mandatory, `RuntimeMaxSec=` only as
+an outer backstop (it counts from unit start, including the idle wait). **Not** set, because they
 break rootless Docker: `ProcSubset=pid` (it hides `/proc/sys`, and
 `dockerd-rootless.sh` sets `net.ipv4.ip_forward` in its namespace —
 *verified by §7-S1*), `NoNewPrivileges=`, `DynamicUser=`, `PrivateDevices=`
