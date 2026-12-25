@@ -3,7 +3,8 @@
 Healthy means, each cycle: the controller authenticated to GitHub, at least
 one slot is ready or busy, and the oldest queued matching job is younger than
 ``QUEUE_ALERT_MINUTES``. ``evaluate`` turns what a cycle saw into the fail
-reasons of design D15's fixed set, plus ``slot-quarantined-long`` (D-26).
+reasons of design D15's fixed set, plus ``slot-quarantined-long`` (D-26) and
+``upgrade-failed``.
 
 A slot counts against ``no-usable-slots`` only once it is unusable as design
 D4 defines it: quarantined, or neither ready nor busy for more than ten
@@ -39,6 +40,7 @@ class Reason(StrEnum):
     DISK_LOW = "disk-low"
     QUEUE_STUCK = "queue-stuck"
     RUNNER_CUTOFF_SOON = "runner-cutoff-soon"
+    UPGRADE_FAILED = "upgrade-failed"
 
 
 # Findings that are not fail-ping reasons, but have an anchor too.
@@ -59,6 +61,7 @@ ANCHORS: dict[str, str] = {
     HEARTBEAT_SILENT: "box-silent",
     Reason.SLOT_QUARANTINED_LONG: "slot-quarantined",
     Reason.OUTSIDE_LAYER_OPEN: "outside-layer-open",
+    Reason.UPGRADE_FAILED: "upgrade-failed",
 }
 
 OPERATIONS_DOC = "docs/operations.md"
@@ -121,13 +124,15 @@ def evaluate(
     queue_alert: float,
     quarantine_alert: float,
     cutoff: str,
+    upgrade_failed: bool = False,
 ) -> Health:
     """The box's health from one cycle.
 
     ``github`` is the daemon's GitHub state, ``oldest_queued`` the age of the
     oldest queued matching job (None when there is none, or none was asked
-    for), and ``cutoff`` the runner's deprecation level (``ok``, ``warn`` or
-    ``fail``).
+    for), ``cutoff`` the runner's deprecation level (``ok``, ``warn`` or
+    ``fail``), and ``upgrade_failed`` whether the box's last upgrade left a marker
+    that means so (``update_state``).
     """
     found = {
         Reason.OUTSIDE_LAYER_OPEN: outside_layer,
@@ -141,6 +146,7 @@ def evaluate(
         Reason.DISK_LOW: disk_low,
         Reason.QUEUE_STUCK: oldest_queued is not None and oldest_queued >= queue_alert,
         Reason.RUNNER_CUTOFF_SOON: cutoff == "fail",
+        Reason.UPGRADE_FAILED: upgrade_failed,
     }
     return Health(
         failing=tuple(reason for reason, is_found in found.items() if is_found),

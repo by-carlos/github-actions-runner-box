@@ -3,6 +3,8 @@
 Everything comes from the controller's secret-free status file, so the admin
 user needs no privilege. The checks on that file that ``doctor`` makes too
 (the heartbeat's age, the drain flag, the controller's own silence) live here.
+The box's version and its last update come from the installer's own record
+(``update_state``), so they show when the controller is down too.
 
 Exit codes: 0 shown (whatever the box's health), 1 no usable status file,
 2 usage.
@@ -12,13 +14,22 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from runnerbox import update_state
 from runnerbox.daemon import BoxPaths, box_name, fmt_age
-from runnerbox.health import ANCHORS, DEGRADED, DRAIN_STALE, HEARTBEAT_SILENT, section
+from runnerbox.health import (
+    ANCHORS,
+    DEGRADED,
+    DRAIN_STALE,
+    HEARTBEAT_SILENT,
+    Reason,
+    section,
+)
 
 OK, INFO, SKIP, WARN, FAIL = "ok", "info", "skip", "warn", "FAIL"
 
@@ -128,6 +139,40 @@ def day(at: float | None) -> str:
     return "none known" if at is None else time.strftime("%Y-%m-%d", time.gmtime(at))
 
 
+def moment(at: float | None) -> str:
+    if at is None:
+        return "at an unknown time"
+    return time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(at))
+
+
+def update_lines(folder: Path, now: float) -> list[str]:
+    """The installed version and the last update: from, to, when and how it went."""
+    try:
+        os.listdir(folder)
+    except FileNotFoundError:
+        return ["version: not recorded"]
+    except OSError:
+        return ["version: not readable: run this as root or in the group runnerbox-admin"]
+    out = [f"version: {update_state.read_version(folder) or 'not recorded'}"]
+    marker, last = update_state.read_marker(folder), update_state.read_last(folder)
+    if marker is not None and marker.state == update_state.UPGRADING:
+        text = f"{marker.origin} to {marker.target}, started {moment(marker.started)}"
+        text += ", did not finish" if marker.failed(now) else ", under way"
+        out.append(f"last update: {text}")
+    elif last is not None:
+        result = last.state
+        if result == update_state.NOT_STARTED:
+            result = "did not start, nothing was replaced"
+        text = f"{last.origin} to {last.target}, {moment(last.ended)}, {result}"
+        out.append(f"last update: {text}" + (f" (step {last.step})" if last.step else ""))
+    if marker is not None and marker.failed(now):
+        where, step = section(Reason.UPGRADE_FAILED), f" at {marker.step}" if marker.step else ""
+        out.append(
+            f"the update to {marker.target} failed{step}: no job until one succeeds; see {where}"
+        )
+    return [clean(line) for line in out]
+
+
 def lines(status: dict, now: float, box: str) -> list[str]:
     poll, quota, key, runner = (status[k] for k in ("last_poll", "quota", "key", "runner"))
     controller, state = controller_finding(status, now), status["health"]["state"]
@@ -168,15 +213,20 @@ def lines(status: dict, now: float, box: str) -> list[str]:
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="runnerbox status", description="the box at a glance")
     parser.add_argument("--status-file", type=Path, default=BoxPaths().status)
+    parser.add_argument("--update-dir", type=Path, default=BoxPaths().update)
     args = parser.parse_args(argv)
+    now = time.time()
+    updates = update_lines(args.update_dir, now)
     try:
-        shown = lines(load(args.status_file), time.time(), box_name())
+        shown = lines(load(args.status_file), now, box_name())
     except StatusUnreadable as exc:
+        print("\n".join(updates), flush=True)
         print(f"runnerbox status: {exc}", file=sys.stderr)
         return 1
     except (KeyError, TypeError) as exc:
         name = type(exc).__name__
+        print("\n".join(updates), flush=True)
         print(f"runnerbox status: {args.status_file} is incomplete ({name})", file=sys.stderr)
         return 1
-    print("\n".join(shown))
+    print("\n".join([shown[0], *updates, *shown[1:]]))
     return 0

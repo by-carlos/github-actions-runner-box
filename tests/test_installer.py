@@ -24,12 +24,13 @@ REPO = Path(__file__).resolve().parents[1]
 MOCK = REPO / "tests" / "mocks" / "box-command"
 MOCKED = [
     "apparmor_parser", "apt-get", "chown", "curl", "df", "dpkg-query", "findmnt", "gpasswd",
-    "gpg", "groupadd", "id", "nft", "sshd", "stat", "sudo", "sysctl", "systemctl",
+    "gpg", "groupadd", "id", "nft", "sshd", "stat", "sudo", "sync", "sysctl", "systemctl",
     "systemd-detect-virt", "systemd-tmpfiles", "uname", "useradd", "userdel", "usermod",
     "xfs_quota",
 ]  # fmt: skip
 STEPS = [
     "preflight", "packages", "users", "runner", "controller", "hardening", "node_exporter", "units",
+    "record",
 ]  # fmt: skip
 VERSION = "2.300.0"
 SSH_KEYS = "/etc/ssh/authorized_keys.d/boxadmin"  # what sshd reads for the admin
@@ -243,6 +244,7 @@ def test_dry_run_prints_every_step_and_changes_nothing(box):
         "hardening planned",
         "node_exporter ok",
         "units planned",
+        "record planned",
     ]
     assert box.snapshot() == before
     assert box.log == []
@@ -278,6 +280,7 @@ def test_fresh_install_exits_0(box):
         "hardening changed",
         "node_exporter ok",
         "units changed",
+        "record changed",
     ]
     assert "doctor ran" in proc.stdout
     assert proc.stdout.endswith("install.sh: done\n")
@@ -294,7 +297,9 @@ def test_second_run_changes_no_file(box):
     before = box.snapshot()
     proc = box.install()
     assert proc.returncode == 0, proc.stderr
-    assert box.snapshot() == before
+    after = box.snapshot()
+    assert after.pop("var/lib/runnerbox-update/last")  # this run is an upgrade
+    assert after == before
     assert step_lines(proc) == [
         "preflight ok",
         "upgrade_begin changed",
@@ -306,13 +311,14 @@ def test_second_run_changes_no_file(box):
         "node_exporter ok",
         "upgrade_finish changed",
         "units changed",  # the units are restarted
+        "record changed",
     ]
     assert box.log == [
         "systemctl reset-failed runnerbox-controller.service",
         "systemctl try-restart runnerbox-controller.service",
         "systemctl reset-failed runnerbox-controller.service",
         "systemctl restart runnerbox-controller.service runnerbox-nft.service"
-        " runnerbox-probe.timer",
+        " runnerbox-probe.timer runnerbox-update.socket",
         "systemctl restart runnerbox-slot@1.service",
         "systemctl restart runnerbox-slot@2.service",
     ]
@@ -560,10 +566,11 @@ def test_units_follow_from_their_files(box):
         "runnerbox-controller.service",
         "runnerbox-nft.service",
         "runnerbox-probe.timer",
+        "runnerbox-update.socket",
         "runnerbox-slot@1.service",
         "runnerbox-slot@2.service",
     ]
-    assert box.log[-1] == "systemctl start " + " ".join(enabled)
+    assert "systemctl start " + " ".join(enabled) in box.log
     assert box.mode("/etc/systemd/system/runnerbox-probe.service") == "644 root:root"
 
 
@@ -701,7 +708,7 @@ def test_files_are_only_written_where_root_alone_can_write(box):
         for name in chain:
             mode, owner = box.mode(name).split()
             assert owner.startswith("root:") and not int(mode, 8) & 0o022, f"{name}: {mode} {owner}"
-            assert not name.startswith(("/home", "/srv", "/var/lib/runnerbox")), name
+            assert not name.startswith(("/home", "/srv", "/var/lib/runnerbox/")), name
     assert "/etc/ssh/authorized_keys.d" in parents
 
 

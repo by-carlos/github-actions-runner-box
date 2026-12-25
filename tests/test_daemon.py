@@ -105,6 +105,7 @@ class Box:
             outside_layer=tmp_path / "outside-layer-open",
             slots=SlotPaths(tmp_path / "state", tmp_path / "drop", tmp_path / "slots"),
             status=tmp_path / "status.json",
+            update=tmp_path / "update",
         )
         for n in range(1, slots + 1):
             for d in (self.paths.slots.state_dir(n), self.paths.slots.drop_dir(n)):
@@ -309,6 +310,61 @@ def test_a_drained_box_with_a_stuck_job_sends_a_fail_ping(box):
     b.clock.now += b.daemon.settings.queue_alert
     b.daemon.report_health(b.daemon.cycle())
     assert Reason.QUEUE_STUCK in sent[-1].failing
+    assert b.mints() == []
+
+
+def mark_upgrade(b: Box, started: float, state: str = "upgrading") -> None:
+    b.paths.update.mkdir(exist_ok=True)
+    text = f"STATE={state}\nFROM=1.0.0\nTO=1.1.0\nSTARTED={int(started)}\n"
+    (b.paths.update / "marker").write_text(text + ("STEP=units\n" if state == "failed" else ""))
+
+
+@pytest.mark.parametrize(
+    ("age", "state", "fails", "said"),
+    [
+        (60, "upgrading", False, "under way for 60s"),
+        (1800, "upgrading", False, "under way for 30min"),
+        (1801, "upgrading", True, "failed: not minting"),
+        (-1801, "upgrading", True, "failed: not minting"),  # the clock was set back
+        (60, "failed", True, "failed at units: not minting"),
+        (60, "nonsense", True, "failed: not minting"),
+    ],
+)
+def test_an_upgrade_marker_stops_minting(box, caplog, age, state, fails, said):
+    b = box()
+    b.ready(1)
+    b.queue()
+    mark_upgrade(b, NOW - age, state)
+    report = b.daemon.cycle()
+    assert (b.mints(), report.minting, report.upgrade_failed) == ([], False, fails)
+    (line,) = logged(caplog, logging.ERROR if fails else logging.WARNING)
+    assert line.startswith("upgrade from 1.0.0 to 1.1.0 ") and said in line
+    (b.paths.update / "marker").unlink()
+    b.daemon.cycle()
+    assert len(b.mints()) == 1
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can read every file")
+def test_a_marker_that_cannot_be_read_counts_as_failed(box):
+    b = box()
+    b.ready(1)
+    b.queue()
+    mark_upgrade(b, NOW)
+    (b.paths.update / "marker").chmod(0)
+    assert b.daemon.cycle().upgrade_failed
+    assert b.mints() == []
+
+
+def test_the_marker_outlives_a_restart_of_the_controller(box):
+    b = box()
+    b.ready(1)
+    b.queue()
+    mark_upgrade(b, NOW - 60, "failed")
+    assert b.daemon.cycle().upgrade_failed
+    b.daemon.close()
+    b.daemon = Daemon(b.daemon.settings, b.client, b.paths, clock=b.clock, statvfs=b.statvfs)
+    b.daemon.start()
+    assert b.daemon.cycle().upgrade_failed
     assert b.mints() == []
 
 

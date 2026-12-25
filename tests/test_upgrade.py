@@ -88,7 +88,7 @@ def test_order_drain_wait_replace_restart_slot_by_slot_undrain(box):
         "drain=on files=old systemctl try-restart runnerbox-controller.service",
         "drain=on files=new systemctl reset-failed runnerbox-controller.service",
         "drain=on files=new systemctl restart runnerbox-controller.service runnerbox-nft.service"
-        " runnerbox-probe.timer",
+        " runnerbox-probe.timer runnerbox-update.socket",
         "drain=on files=new systemctl restart runnerbox-slot@1.service",
         "drain=on files=new systemctl restart runnerbox-slot@2.service",
     ]

@@ -28,6 +28,7 @@ SLUGS = (
     "reboot-mid-job",
     "required-checks-blocked",
     "outside-layer-open",
+    "upgrade-failed",
 )
 
 

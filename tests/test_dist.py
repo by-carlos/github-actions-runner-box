@@ -91,9 +91,27 @@ def test_layout_and_exclusions(repo: Path, tmp_path: Path) -> None:
     assert tarball.name == "runnerbox-1.2.3.tar.gz"
     assert names(tarball) == [
         "runnerbox-1.2.3/README.md",
+        "runnerbox-1.2.3/VERSION",
         "runnerbox-1.2.3/install/box.env.example",
         "runnerbox-1.2.3/install/install.sh",
     ]
+
+
+def test_the_tarball_names_its_version(repo: Path, tmp_path: Path) -> None:
+    versions = ("1.2.3", "1.2.3-rc.4")
+    for version in versions:
+        tarball, digest = dist.build(repo, version, tmp_path / "out")
+        with tarfile.open(tarball) as tar:
+            assert tar.extractfile(f"runnerbox-{version}/VERSION").read() == f"{version}\n".encode()
+        assert dist.build(repo, version, tmp_path / "again")[1] == digest
+
+
+def test_a_committed_version_file_is_refused(repo: Path, tmp_path: Path) -> None:
+    (repo / "VERSION").write_text("9.9.9\n")
+    git(repo, "add", "VERSION")
+    git(repo, "commit", "-q", "-m", "version")
+    with pytest.raises(dist.DistError, match="must not be committed"):
+        dist.build(repo, "1.2.3", tmp_path / "out")
 
 
 def test_owner_mode_and_time_are_fixed(repo: Path, tmp_path: Path) -> None:
@@ -103,7 +121,7 @@ def test_owner_mode_and_time_are_fixed(repo: Path, tmp_path: Path) -> None:
     assert {(m.uid, m.gid, m.uname, m.gname, m.mtime) for m in members} == {
         (0, 0, "root", "root", WHEN)
     }
-    assert [oct(m.mode) for m in members] == ["0o644", "0o644", "0o755"]
+    assert [oct(m.mode) for m in members] == ["0o644", "0o644", "0o644", "0o755"]
 
 
 def test_working_tree_changes_stay_out(repo: Path, tmp_path: Path) -> None:

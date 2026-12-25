@@ -36,6 +36,7 @@ stat)
 	exit 0
 	;;
 df) printf 'Avail\n%s\n' "${MOCK_DISK_FREE:-50000}"; exit 0 ;;
+sync) exit 0 ;; # every file of the machine that runs the tests
 systemd-detect-virt)
 	echo "${MOCK_CONTAINER:-none}"
 	[[ -n ${MOCK_CONTAINER:-} ]]

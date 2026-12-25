@@ -238,6 +238,36 @@ def test_a_bad_config_exits_2(box, capsys):
     assert cmd_doctor.main([], box) == 2
 
 
+@pytest.mark.parametrize(
+    ("state", "age", "level", "said"),
+    [
+        (None, 0, "ok  ", "none left unfinished"),
+        ("upgrading", 60, "info", "from 1.0.0 to 1.1.0, under way"),
+        ("upgrading", 1801, "FAIL", "from 1.0.0 to 1.1.0 did not finish"),
+        ("failed", 60, "FAIL", "from 1.0.0 to 1.1.0 failed at units"),
+    ],
+)
+@pytest.mark.parametrize("passive", [True, False])
+def test_an_upgrade_marker(box, capsys, state, age, level, said, passive):
+    if state:
+        text = f"STATE={state}\nFROM=1.0.0\nTO=1.1.0\nSTARTED={int(NOW) - age}\n"
+        text += "STEP=units\n" if state == "failed" else ""
+        box.put("/var/lib/runnerbox-update/marker", text)
+    code, out = doctor(box, capsys, *(["--passive"] if passive else []))
+    assert code == (1 if level == "FAIL" else 0)
+    (line,) = [line for line in out.splitlines() if " upgrade: " in line]
+    assert line.startswith(f"{level} upgrade: {said}")
+    assert ("; see docs/operations.md#upgrade-failed" in line) is (level == "FAIL")
+
+
+def test_a_repaired_upgrade_does_not_fail_on_an_old_status_file(box, capsys):
+    box.status["health"].update(
+        state="failing", failing=[{"reason": "upgrade-failed", "section": "x"}]
+    )
+    box.write_status()
+    assert "upgrade-failed" not in doctor(box, capsys, "--passive")[1]
+
+
 # --- What the probe lists hold ------------------------------------------------------
 
 
