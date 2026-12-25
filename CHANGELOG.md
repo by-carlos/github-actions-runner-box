@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format is
 
 ## [Unreleased]
 
+### Changed
+
+- The controller asks GitHub about four repositories at once and keeps its
+  connections open between reads, so a check takes less time when the box
+  serves many repositories. It now connects to `api.github.com` directly: a
+  proxy set in the controller's environment is no longer used.
+
 ## [0.2.1]
 
 The ways a job could reach outside its slot's sandbox are closed, and a number
