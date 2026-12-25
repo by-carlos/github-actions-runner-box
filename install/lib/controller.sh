@@ -136,6 +136,7 @@ step_controller() {
 	ensure_dir "$RB_ETC" 750 "root:$RB_USER"
 	ensure_dir "$RB_OPT" 755 root:root
 	ensure_dir "$RB_LIBEXEC_DIR" 755 root:root
+	ensure_update_dir
 	install_package
 	install_command
 	for script in "$HERE"/libexec/*; do

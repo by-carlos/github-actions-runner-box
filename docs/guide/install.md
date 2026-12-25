@@ -190,7 +190,7 @@ on it.
 **Administrator's public keys:** one file with the SSH public keys that may log
 in to the box. The installer keeps its own copy in
 `/etc/runnerbox/admin-keys.pub`, so the file you name may be gone by the next
-run ([upgrade](../operations.md#upgrading-the-box)).
+run ([upgrade](../operations.md#from-the-console)).
 
 ## 4. Provision
 
@@ -257,7 +257,16 @@ On the box's console, as root. On a VM the provisioner built, run
 runnerbox doctor
 ```
 
-It must end with `doctor: passed`. Over SSH as the admin:
+It must end with `doctor: passed`. If the installer had ended with exit code 4,
+run it again now that `doctor` passes: only then does the box record its version,
+which later [updates](../operations.md#upgrading-the-box) need. As root, with the
+release the provisioner left in `/root`:
+
+```sh
+bash /root/runnerbox-<version>/install/install.sh --config /etc/runnerbox/box.env
+```
+
+Over SSH as the admin:
 
 ```sh
 runnerbox status

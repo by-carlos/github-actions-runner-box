@@ -30,6 +30,9 @@ RB_LIBEXEC_DIR=$RB_OPT/libexec
 RB_RUNNER_DIR=$RB_OPT/runner
 RB_COMMAND=/usr/local/bin/runnerbox
 RB_VAR=/var/lib/runnerbox
+# Root's own, unlike RB_VAR: the controller obeys what is in it (record.sh).
+RB_UPDATE_DIR=/var/lib/runnerbox-update
+RB_UPDATER=$RB_LIBEXEC_DIR/update-box
 RB_RUN=/run/runnerbox
 RB_SLOTS_DIR=/srv/runnerbox/slots
 RB_UNIT_DIR=/etc/systemd/system
@@ -38,6 +41,7 @@ RB_SLOT_UNIT=runnerbox-slot
 # and replace files. controller/runnerbox/cmd_runner_upgrade.py takes it too.
 RB_LOCK_FILE=/run/lock/runnerbox-upgrade.lock
 RB_CONTROLLER_UNIT=runnerbox-controller.service
+RB_UPDATE_SOCKET=runnerbox-update.socket
 # The installed copy of ADMIN_SSH_KEYS_FILE: the file it came from may be gone
 # by the next run.
 RB_ADMIN_KEYS_FILE=$RB_ETC/admin-keys.pub

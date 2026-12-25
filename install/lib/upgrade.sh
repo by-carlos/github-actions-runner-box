@@ -3,7 +3,8 @@
 # install.sh calls
 #   step_upgrade_begin    before any file is replaced: set the drain flag, so
 #                         the controller hands out no more jobs, and wait until
-#                         every slot is idle (at most DRAIN_WAIT_MINUTES)
+#                         every slot is idle (at most DRAIN_WAIT_MINUTES); then
+#                         write the upgrade marker (record.sh)
 #   step_upgrade_finish   once the new files are in place and the other units
 #                         restarted: restart slot by slot, remove the slots
 #                         above SLOTS, then end the drain
@@ -134,6 +135,7 @@ step_upgrade_begin() {
 	run systemctl try-restart "$RB_CONTROLLER_UNIT" ||
 		warn "the controller did not restart; it hands out nothing while it is down"
 	wait_until_idle "$((10#$minutes))"
+	mark_upgrading
 	return "$(step_result)"
 }
 

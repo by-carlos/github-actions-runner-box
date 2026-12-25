@@ -4,7 +4,8 @@
     python3 tools/dist.py --version 1.2.3 --out <directory> [--ref <commit>]
 
 Writes runnerbox-<version>.tar.gz and runnerbox-<version>.tar.gz.sha256.
-Everything sits under one top directory, runnerbox-<version>/.
+Everything sits under one top directory, runnerbox-<version>/. A VERSION file
+there names the version: the installer records it on the box.
 
 The content comes from the commit (HEAD unless --ref names another), never
 from the working tree: uncommitted edits and untracked files can't get in.
@@ -32,6 +33,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 VERSION = re.compile(r"(0|[1-9]\d*)(\.(0|[1-9]\d*)){2}(-[0-9A-Za-z.-]+)?", re.ASCII)
+VERSION_FILE = "VERSION"
 EXCLUDED_DIRS = (".plan/",)
 EXCLUDED_NAMES = ("*.pem", "*.key", "*.env", "HANDOFF.md")
 MODES = {"100644": 0o644, "100755": 0o755}
@@ -93,7 +95,10 @@ def build(repo: Path, version: str, out: Path, ref: str = "HEAD") -> tuple[Path,
     commit_id = commit.decode().strip()
     mtime = int(git(repo, "show", "-s", "--format=%ct", commit_id))
     top = f"runnerbox-{version}"
-    data = pack(committed_files(repo, commit_id), top, mtime)
+    files = committed_files(repo, commit_id)
+    if any(path == VERSION_FILE for path, _, _ in files):
+        raise DistError(f"{VERSION_FILE}: the build writes this file; it must not be committed")
+    data = pack([*files, (VERSION_FILE, 0o644, f"{version}\n".encode())], top, mtime)
     digest = hashlib.sha256(data).hexdigest()
     out.mkdir(parents=True, exist_ok=True)
     tarball = out / f"{top}.tar.gz"

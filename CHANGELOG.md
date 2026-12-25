@@ -6,6 +6,24 @@ All notable changes to this project are documented here. The format is
 
 ## [Unreleased]
 
+A box can update itself to a published version when its admin asks, and a failed
+upgrade no longer leaves it taking jobs. The upgrade to this version is still
+done from the console.
+
+### Added
+
+- `runnerbox upgrade <version> <sha256> <version it replaces>`, run by the admin
+  without root, installs a published version. The same command goes back to any
+  older version that has it. The box refuses, changing nothing, when the version
+  it replaces, the tag, the SHA-256 or the box's settings do not fit.
+- `runnerbox status` shows the installed version and the last update: from, to,
+  when, the result and the step that failed.
+- The `upgrade-failed` alert. When an upgrade fails or is interrupted after it
+  began to replace files, the box takes no job, also after a reboot, until an
+  upgrade succeeds. This includes one whose final `doctor` fails, also from the
+  console: run the installer again once the cause is gone.
+- Tags `vX.Y.Z-rc.N` publish a pre-release.
+
 ### Changed
 
 - The controller asks GitHub about four repositories at once and keeps its

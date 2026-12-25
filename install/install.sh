@@ -12,12 +12,14 @@
 # already installed this is an upgrade: step_upgrade_begin runs before any
 # step replaces files, step_upgrade_finish replaces the plain start of the
 # slots in the units step, and step_upgrade_abort runs on every exit in
-# between, signals included. A dry run prints the plan and changes nothing.
+# between, signals included. Any end but success also marks the upgrade as failed
+# (record.sh), and the box then takes no job. A dry run prints the plan and
+# changes nothing.
 set -euo pipefail
 umask 022 # files that hold secrets start as mktemp's 0600
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-STEPS=(preflight packages users runner controller hardening node_exporter units)
+STEPS=(preflight packages users runner controller hardening node_exporter units record)
 
 usage() {
 	echo "usage: install.sh --config <file> [--dry-run]" >&2
@@ -63,10 +65,12 @@ config_check || exit 2
 check_controller_config || exit 2
 
 # UPGRADE: this box was installed before. UPGRADE_OPEN: begin was called and
-# finish has not succeeded yet, so leaving now must call abort.
+# finish has not succeeded yet, so leaving now must call abort. RB_FAILED_AT: the
+# step to name when the upgrade fails here.
 UPGRADE=0
 UPGRADE_OPEN=0
-export UPGRADE
+RB_FAILED_AT=""
+export UPGRADE RB_FAILED_AT
 RB_TMP=$(mktemp -d)
 
 on_exit() {
@@ -75,6 +79,12 @@ on_exit() {
 	# abort before it has removed the drain flag. The subshell inherits this.
 	trap '' HUP INT TERM
 	trap - EXIT
+	# Before the drain ends: no moment in between when the box takes a job.
+	if [[ $rc != 0 && $UPGRADE == 1 && $DRY_RUN != 1 ]]; then
+		[[ $rc != 4 ]] || RB_FAILED_AT=doctor
+		run_step mark_failed
+		[[ $STEP_RC == 10 ]] || echo "install.sh: could not record the failure in $RB_UPDATE_DIR" >&2
+	fi
 	if [[ $UPGRADE_OPEN == 1 ]]; then
 		run_step step_upgrade_abort
 		log_step upgrade_abort "$STEP_RC" || true
@@ -108,10 +118,12 @@ for step in "${STEPS[@]}"; do
 			echo "install.sh: this box is already installed: upgrading it"
 			UPGRADE=1
 			UPGRADE_OPEN=1
+			RB_FAILED_AT=upgrade_begin
 			run_step step_upgrade_begin
 			log_step upgrade_begin "$STEP_RC" || finish_with 1
 		fi
 	fi
+	RB_FAILED_AT=$step
 	run_step "step_$step"
 	log_step "$step" "$STEP_RC" || finish_with "$STEP_RC"
 done

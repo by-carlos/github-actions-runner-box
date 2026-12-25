@@ -1,0 +1,18 @@
+# One update of the box (design D10), started by runnerbox-update.socket. The
+# updater reads one line from the connection, checks the release it names,
+# answers, and runs that release's installer.
+[Unit]
+Description=Runner box update
+After=network-online.target
+Wants=network-online.target
+# A failed one leaves nothing behind; its log is in the journal.
+CollectMode=inactive-or-failed
+
+[Service]
+ExecStart=/opt/runnerbox/libexec/update-box
+StandardInput=socket
+StandardOutput=journal
+StandardError=journal
+# No time limit: the installer waits for running jobs (DRAIN_WAIT_MINUTES).
+# No sandbox: the installer writes everywhere a console would let it, and its
+# doctor starts units, namespaces and probes of its own.

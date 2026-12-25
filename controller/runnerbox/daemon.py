@@ -14,10 +14,11 @@ to do and hands single-use JIT configurations to free slots:
    ``IDLE_TIMEOUT``, of an idle runner whose repository is no longer served,
    and of an offline registration of this box's that no slot holds.
 5. Find the queued jobs, which the health check ages. Unless the drain flag or
-   the outside-layer flag is set (plan D-21), compute the shortfall, give free
-   slots round-robin and, for each grant, mint a JIT configuration and write it
-   into the slot. A slot whose filesystem is below the free-space or free-inode
-   threshold (plan D-22) is not handed out.
+   the outside-layer flag is set (plan D-21), or an upgrade has not ended well
+   (``update_state``), compute the shortfall, give free slots round-robin and,
+   for each grant, mint a JIT configuration and write it into the slot. A slot
+   whose filesystem is below the free-space or free-inode threshold (plan D-22)
+   is not handed out.
 
 After each cycle the service loop reports the box's health (design D15): it
 sends the heartbeat (``heartbeat``), checks the runner's deprecation dates
@@ -54,7 +55,7 @@ from enum import StrEnum
 from pathlib import Path
 
 from runnerbox import config as config_mod
-from runnerbox import metrics, statusfile
+from runnerbox import metrics, statusfile, update_state
 from runnerbox.config import ConfigError, get_list
 from runnerbox.demand import (
     allocate,
@@ -219,6 +220,7 @@ class BoxPaths:
     runner_current: Path = Path("/opt/runnerbox/runner/current")
     runner_pin: Path = Path("/etc/runnerbox/runner.pin")
     slot_cgroups: Path = Path("/sys/fs/cgroup/system.slice")
+    update: Path = Path("/var/lib/runnerbox-update")
 
 
 # --- systemd notify -------------------------------------------------------
@@ -290,6 +292,7 @@ class CycleReport:
     detail: str = ""
     slots: list[Slot] = field(default_factory=list)
     flags: dict[str, float] = field(default_factory=dict)  # flag name -> age in seconds
+    upgrade_failed: bool = False
     disk_low: list[int] = field(default_factory=list)
     queued: dict[str, int] = field(default_factory=dict)
     repos: list[str] = field(default_factory=list)  # served now; empty when GitHub failed
@@ -406,6 +409,7 @@ class Daemon:
         self._log_slots(report.slots, now)
         self._forget_reset_slots()
         report.flags = self._stop_flags(now)
+        self._look_for_upgrade(report, now)
         report.disk_low = self._disk_low(report.slots)
         try:
             self._github(report, now)
@@ -476,6 +480,21 @@ class Daemon:
             level = logging.ERROR if name == "outside-layer" else logging.WARNING
             log.log(level, "%s flag %s set for %s: not minting", name, path, fmt_age(age))
         return flags
+
+    def _look_for_upgrade(self, report: CycleReport, now: float) -> None:
+        """An upgrade that has not ended well stops the hand-out, after a reboot too."""
+        marker = update_state.read_marker(self.paths.update)
+        if marker is None:
+            return
+        age = max(0.0, now - marker.started) if marker.started is not None else 0.0
+        report.flags["upgrade"] = age
+        report.upgrade_failed = marker.failed(now)
+        what = f"upgrade from {marker.origin} to {marker.target}"
+        if report.upgrade_failed:
+            where = f" at {marker.step}" if marker.step else ""
+            log.error("%s failed%s: not minting until one succeeds", what, where)
+        else:
+            log.warning("%s under way for %s: not minting", what, fmt_age(age))
 
     def _disk_low(self, slots: Iterable[Slot]) -> list[int]:
         low = []
@@ -699,6 +718,7 @@ class Daemon:
             queue_alert=s.queue_alert,
             quarantine_alert=s.quarantine_alert,
             cutoff=self.deprecation.level(now),
+            upgrade_failed=report.upgrade_failed,
         )
         self.heartbeat.send(s.heartbeat_url, health, now)
         status = statusfile.build(

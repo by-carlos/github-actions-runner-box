@@ -195,3 +195,84 @@ def test_main_prints_the_file(tmp_path, capsys, status):
     path.write_text(json.dumps(status))
     assert cmd_status.main(["--status-file", str(path)]) == 0
     assert "slot 2: quarantined" in capsys.readouterr().out
+
+
+# --- the version and the last update -----------------------------------------
+
+START = 1_700_000_000  # 2023-11-14 22:13 UTC
+UPDATE = f"FROM=1.0.0\nTO=1.1.0\nSTARTED={START}\n"
+SHUT = "no job until one succeeds; see docs/operations.md#upgrade-failed"
+
+
+@pytest.mark.parametrize(
+    ("last", "marker", "age", "expected"),
+    [
+        (None, None, 0, []),
+        (
+            f"RESULT=done\n{UPDATE}ENDED={START + 600}\n",
+            None,
+            900,
+            ["last update: 1.0.0 to 1.1.0, 2023-11-14 22:23 UTC, done"],
+        ),
+        (
+            f"RESULT=failed\n{UPDATE}ENDED={START + 600}\nSTEP=units\n",
+            f"STATE=failed\n{UPDATE}STEP=units\n",
+            900,
+            [
+                "last update: 1.0.0 to 1.1.0, 2023-11-14 22:23 UTC, failed (step units)",
+                f"the update to 1.1.0 failed at units: {SHUT}",
+            ],
+        ),
+        (
+            f"RESULT=not-started\n{UPDATE}ENDED={START + 600}\nSTEP=upgrade_begin\n",
+            None,
+            900,
+            [
+                "last update: 1.0.0 to 1.1.0, 2023-11-14 22:23 UTC,"
+                " did not start, nothing was replaced (step upgrade_begin)"
+            ],
+        ),
+        (
+            None,
+            f"STATE=upgrading\n{UPDATE}",
+            900,
+            ["last update: 1.0.0 to 1.1.0, started 2023-11-14 22:13 UTC, under way"],
+        ),
+        (
+            None,
+            f"STATE=upgrading\n{UPDATE}",
+            1801,
+            [
+                "last update: 1.0.0 to 1.1.0, started 2023-11-14 22:13 UTC, did not finish",
+                f"the update to 1.1.0 failed: {SHUT}",
+            ],
+        ),
+    ],
+    ids=["none", "done", "failed", "not-started", "under-way", "cut-off"],
+)
+def test_the_version_and_the_last_update(tmp_path, last, marker, age, expected):
+    (tmp_path / "version").write_text("1.1.0\n")
+    for name, text in (("last", last), ("marker", marker)):
+        if text:
+            (tmp_path / name).write_text(text)
+    assert cmd_status.update_lines(tmp_path, START + age) == ["version: 1.1.0", *expected]
+
+
+def test_a_box_without_a_record_says_so(tmp_path):
+    assert cmd_status.update_lines(tmp_path / "none", NOW) == ["version: not recorded"]
+    assert cmd_status.update_lines(tmp_path, NOW) == ["version: not recorded"]
+
+
+@pytest.mark.parametrize("controller_ran", [True, False])
+def test_main_shows_the_version_with_or_without_a_controller(
+    tmp_path, capsys, status, controller_ran
+):
+    (tmp_path / "version").write_text("1.1.0\n")
+    path = tmp_path / "status.json"
+    if controller_ran:
+        path.write_text(json.dumps(status))
+    code = cmd_status.main(["--status-file", str(path), "--update-dir", str(tmp_path)])
+    shown = capsys.readouterr().out.splitlines()
+    assert code == (0 if controller_ran else 1)
+    assert "version: 1.1.0" in shown
+    assert shown[0].startswith("box ") is controller_ran

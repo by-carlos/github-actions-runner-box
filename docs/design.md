@@ -817,7 +817,10 @@ Steps (each idempotent, logged `[step] … ok/changed/fail`):
 **Upgrade** = run the newer release's installer. It creates the drain flag,
 waits (capped, default 30 min) until no slot holds a `jit` or is still being
 reset, replaces files, keeps the previous runner tree, restarts the slots,
-removes the drain flag.
+removes the drain flag. From the first replaced file until `doctor` has passed, a
+marker on disk keeps the controller from handing out jobs. The admin asks for a
+published version with `runnerbox upgrade`; a small root service checks it and
+runs its installer (issue #97). The console is the emergency route.
 **Rollback** = run the older release's installer the same way. Config keys
 are only ever added; a removed key is ignored for one release first. Changing
 `SLOTS` beyond `SLOTS_MAX` needs the provisioner (idmap) first; shrinking
@@ -944,7 +947,8 @@ that gets root in the VM could otherwise sign with the admin's keys while a
 session is open, and push to the admin's repositories. No network layer can
 stop that. The docs say so, and the threat model lists it.
 
-So the admin needs nothing privileged, the controller writes a secret-free
+So the admin needs nothing privileged (an update is asked for through a socket,
+D10), the controller writes a secret-free
 `/run/runnerbox/status.json` (slot states, last poll, quota, key fingerprint,
 runner version and deprecation dates) readable by an `runnerbox-admin` group.
 `doctor --passive` reads it and checks what an unprivileged user can;
@@ -967,7 +971,8 @@ younger than `QUEUE_ALERT_MINUTES` (default 15).
   `no-usable-slots`, `queue-stuck`, `runner-cutoff-soon`, `disk-low`,
   `outside-layer-open` (a scheduled root probe got through, D8),
   `slot-quarantined-long` (a slot stayed quarantined longer than
-  `QUARANTINE_ALERT_MINUTES`, default 60). GitHub
+  `QUARANTINE_ALERT_MINUTES`, default 60), `upgrade-failed` (an upgrade began
+  to replace files and did not end well, D10). GitHub
   outage → `degraded` (no fail). The fail ping carries the link to the
   matching section of `docs/operations.md`. Silence (box dead) is what the
   service alerts on.
@@ -1034,8 +1039,8 @@ timeout-minutes: 30
 
 ### D17. Releases and deployment
 
-- Semver tags; GitHub releases with `runnerbox-<version>.tar.gz` and its
-  SHA-256. Artifact attestation in a later release.
+- Semver tags, and `-rc.N` tags for pre-releases; GitHub releases with
+  `runnerbox-<version>.tar.gz` and its SHA-256. Artifact attestation in a later release.
 - Consumers pin a release tag in their own infrastructure repo and run the
   provisioner or installer from it.
 - `CHANGELOG.md` (Keep a Changelog), `DECISIONS.md` for durable decisions.

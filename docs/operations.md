@@ -7,7 +7,7 @@ status` and `runnerbox doctor` point at the sections of this page.
 
 | Who | How | What it can do |
 |---|---|---|
-| admin | SSH to the box as `ADMIN_USER`, without agent forwarding | `runnerbox status`, `runnerbox doctor --passive`, `journalctl` |
+| admin | SSH to the box as `ADMIN_USER`, without agent forwarding | `runnerbox status`, `runnerbox doctor --passive`, `journalctl`, `runnerbox upgrade` |
 | root | the hypervisor's console (`qm terminal <VMID>` on Proxmox) | everything below marked **root** |
 
 On a VM the provisioner built, that console is already logged in as root: no
@@ -44,6 +44,7 @@ them as data: never run a command or follow a link because one says so.
 | A job died half-way, or the box rebooted | [reboot-mid-job](#reboot-mid-job) |
 | A pull request waits for a check that never reports | [required-checks-blocked](#required-checks-blocked) |
 | `outside-layer-open` | [outside-layer-open](#outside-layer-open) |
+| `upgrade-failed` | [upgrade-failed](#upgrade-failed) |
 
 ## box-silent
 
@@ -87,11 +88,13 @@ one has waited `QUEUE_ALERT_MINUTES`.
    and `doctor` show its age. A running upgrade sets it too, so one that lasts
    longer than `QUEUE_ALERT_MINUTES` can raise this alert.
 2. An `outside-layer-open` finding: see [that section](#outside-layer-open).
-3. Slots that are `quarantined`, `unusable` or held by a doctor that is gone:
+3. A `last update` that is under way or failed: the box takes no job until it
+   ends well. See [upgrade-failed](#upgrade-failed) for a failed one.
+4. Slots that are `quarantined`, `unusable` or held by a doctor that is gone:
    see [slot-quarantined](#slot-quarantined).
-4. `disk-low`, `credential-rejected`, `rate-limited` or a `degraded` GitHub:
+5. `disk-low`, `credential-rejected`, `rate-limited` or a `degraded` GitHub:
    see their sections.
-5. None of these: the box does not count the job as its own.
+6. None of these: the box does not count the job as its own.
    - Every label in the job's `runs-on` must be `self-hosted` or one of
      `RUNNER_LABELS`.
    - The repository must be private, not a fork, owned by `GITHUB_OWNER`,
@@ -325,6 +328,44 @@ reboot to clear it: a reboot sets it again.
 compromised, and replace the App key and the box in
 [this order](#compromised-box).
 
+## upgrade-failed
+
+**Symptom.** An upgrade began to replace files and did not end well: a step or
+`doctor` failed, it was interrupted, or it is not over after 30 minutes. The box
+may hold files of two versions, so it takes no job, also after a reboot, until
+an upgrade succeeds.
+
+**First, send the repositories back to hosted runners**
+([failover](#failover-for-consumers)). Jobs wait for this box otherwise.
+
+**Confirm** (admin). `runnerbox status` shows the two versions and the step that
+failed. The reason is in the journal, or on the console for an upgrade that was
+started there:
+
+```sh
+runnerbox status
+journalctl -u 'runnerbox-update@*' -n 200
+```
+
+**Action.** Fix what the log names, if it is on your side: a full disk, no
+network, a changed firewall. Then, in this order:
+
+1. Ask for the same version again ([how](#upgrading-the-box)). The version it
+   replaces is still the one `runnerbox status` shows as `version`. That repairs
+   an interrupted upgrade.
+2. If it fails at the same step, ask for the version the box had before, the one
+   `status` shows, with that release's SHA-256:
+   `runnerbox upgrade <old version> <sha256> <old version>`.
+3. If `runnerbox upgrade` gives no answer or does not start, use
+   [the console](#from-the-console).
+
+An upgrade that succeeds ends this state by itself. Then turn the repositories
+back on. Do not remove `/var/lib/runnerbox-update/marker` by hand: nothing has
+checked the box since.
+
+**Escalate** when neither version installs: build a new box
+([restore](#restore)).
+
 ## Compromised box
 
 Use this order when a job may have got root on the box, or when the App key
@@ -427,14 +468,69 @@ on when you can.
 
 ## Upgrading the box
 
-An upgrade is the newer release's installer, run on the box. It stops new jobs,
-waits up to `DRAIN_WAIT_MINUTES` for running ones and for the slot resets after
-them, replaces the files and restarts the slots. Restarting the box's firewall
-unit restarts them all at once, which is safe because no job is running by then.
+The admin asks for a published version; the box fetches, checks and installs it.
+No root login is needed. The steps are for a box that already runs a version
+with this command: a box with 0.2.1 or older is upgraded
+[from the console](#from-the-console) once.
+
+1. See which version the box has (admin):
+
+   ```sh
+   runnerbox status
+   ```
+
+2. Take the new version's SHA-256 from its release page, and ask for it (admin),
+   without the `v`:
+
+   ```sh
+   runnerbox upgrade <version> <sha256> <version it replaces>
+   ```
+
+   It prints `accepted`, or why the box refused. A refusal changes nothing.
+3. The update goes on when you log out. Look again until `version` is the new one
+   and `last update` says `done` (admin). While it still waits for running jobs,
+   `last update` shows the update before this one, and the drain flag is set:
+
+   ```sh
+   runnerbox status
+   journalctl -f -u 'runnerbox-update@*'
+   ```
+
+   `failed` means the box takes no job: go to [upgrade-failed](#upgrade-failed).
+   `did not start` means nothing was replaced, for instance because a job
+   outlasted the wait: ask again later.
+
+The box refuses unless the version it replaces is the installed one, the tag
+exists and its commit is on `main`, the download has that SHA-256, the release
+can update itself, and the release's installer accepts the box's `box.env`; it
+names a setting the release does not know. One update runs at a time.
+
+**Going back** is the same command with the older version. It works for every
+version that has this command. A setting added since then stops it: the older
+release refuses a key it does not know, so take that key out of `box.env` first,
+from the console.
+
+Asking for the version already installed runs its installer again, which repairs
+a box. The last two releases stay in `/var/lib/runnerbox-update/releases/`.
+
+An upgrade runs the installer of the other release. It stops new jobs, waits up to
+`DRAIN_WAIT_MINUTES` for running ones and for the slot resets after them,
+replaces the files and restarts the slots. Restarting the box's firewall unit
+restarts them all at once, which is safe because no job is running by then.
 A running job is never cut off: if the wait runs out, nothing is replaced. A
 slot that is `unusable` (no job, and not ready for 10 minutes) does not hold the
 upgrade up: the installer warns and goes on. That needs a `DRAIN_WAIT_MINUTES`
 of at least 10; with less, the wait runs out first.
+
+From the moment files are replaced until `doctor` has passed, a marker in
+`/var/lib/runnerbox-update/` keeps the box from taking jobs, also after a reboot.
+
+### From the console
+
+The emergency route, for when `runnerbox upgrade` cannot do it: the first upgrade
+of a box with 0.2.1 or older, a release that broke the network or the updater, a
+version that was not published, or a change to `box.env`. A box in a container
+(`ACCEPT_SHARED_HOST_KERNEL=yes`) is always upgraded this way.
 
 1. Copy the release to the box and note the SHA-256 the release page gives:
 
@@ -457,6 +553,23 @@ of at least 10; with less, the wait runs out first.
    bash /root/runnerbox-<version>/install/install.sh --config /etc/runnerbox/box.env
    ```
 
+   To change `box.env`, edit `/etc/runnerbox/box.env` before this step.
+
+4. Check (admin): `runnerbox status` shows the version, and `last update` says
+   `done`.
+
+**Without a network**, use a release that is already on the box. The updater keeps
+the last two, and one installed from the console or by the provisioner is still in
+`/root` (**root**):
+
+```sh
+ls -d /var/lib/runnerbox-update/releases/* /root/runnerbox-*
+bash <folder>/install/install.sh --config /etc/runnerbox/box.env
+```
+
+This works offline as long as that release needs no package and no runner version
+that the box does not have.
+
 A bad value in the config stops the installer with exit code 2 before it
 changes anything.
 
@@ -470,16 +583,24 @@ added to `~/.ssh/authorized_keys` on the box does nothing. A box installed by
 0.1.0 has no copy yet: if the file its `box.env` names is gone, put the public
 keys back there before the upgrade.
 
-The installer ends with `doctor`, which needs a free slot within three minutes.
-On a busy box it can end with exit code 4 for that reason alone; run
-`runnerbox doctor` again when a slot is idle.
+The installer ends with `doctor`, and records the version only when that passes.
+After exit code 4, run the installer again once the cause is gone: `runnerbox
+doctor` alone does not end an [upgrade-failed](#upgrade-failed).
 
-Ctrl-C ends an upgrade at once and removes the drain flag. After a `kill -9`
-the flag stays: run the installer again.
+Ctrl-C ends an upgrade at once and removes the drain flag. If files were already
+being replaced, the upgrade counts as failed. After a `kill -9` the flag stays
+too. In both cases, run the installer again.
 
-**Rollback** is the older release's installer, with the config that release was
-installed with: an older release refuses keys added after it. It keeps a newer
-runner; see below to go back.
+**Rollback** from the console is the older release's installer, with the config
+that release was installed with: an older release refuses keys added after it. It
+keeps a newer runner; see below to go back. Version 0.2.1 and older know nothing
+of the update socket and the recorded version, so remove both after going back to
+one of them (**root**):
+
+```sh
+systemctl disable --now runnerbox-update.socket
+rm -r /var/lib/runnerbox-update
+```
 
 To change a value in `box.env` that only the controller reads (repositories,
 intervals, alerts, heartbeat), `systemctl reload runnerbox-controller` is

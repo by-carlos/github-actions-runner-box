@@ -16,10 +16,10 @@ INSTALL = REPO / "install" / "install.sh"
 SAMPLE = REPO / "tests" / "box.env.sample"
 
 # Every step is built: tested in test_installer.py, or in a test file of its own
-# (test_hardening.py, test_node_exporter.py, test_upgrade.py).
+# (test_hardening.py, test_node_exporter.py, test_record.py, test_upgrade.py).
 BUILT_STEPS = {
     "preflight", "packages", "users", "runner", "controller", "hardening", "node_exporter", "units",
-    "upgrade",
+    "record", "upgrade",
 }  # fmt: skip
 
 

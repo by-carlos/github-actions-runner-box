@@ -81,6 +81,9 @@ overrides that, and the result is unsupported.
 | A job escapes to the hypervisor | The VM is the supported setup, and the installer refuses a container | [preflight.sh](../install/lib/preflight.sh) | A VM escape, rare and far harder. An LXC install forced past the check likely reaches the host and every guest |
 | Someone else with a login on the hypervisor opens the box's console | The console is logged in as root on a VM the provisioner built, so the right to open it (`VM.Console`) is root on the box | [provision.sh](../provisioners/proxmox-vm/provision.sh) | Anyone granted that right, or root on the hypervisor, can read the App key |
 | A download is tampered with | The runner and node_exporter are pinned by SHA-256, Docker's apt key by fingerprint and the CI's actions by commit | [runner.pin](../install/runner.pin), [node_exporter.sh](../install/lib/node_exporter.sh), [packages.sh](../install/lib/packages.sh), [ci.yml](../.github/workflows/ci.yml) | The provisioner takes the cloud image's checksum from Ubuntu over HTTPS and does not check its signature. apt packages are whatever the repositories ship |
+| Someone who can log in to the box as the admin gets a program of their own run as root | The admin can only name a published version. The updater, as root, reads one line of a fixed form from a socket that only the admin can open, and refuses unless the tag's commit is on `main`, the download has the SHA-256 in the request and the release accepts the box's config. The repository is fixed in the updater. No sudo or polkit rule exists | [update-box](../install/updater/update-box), [runnerbox-update.socket](../install/systemd/runnerbox-update.socket) | Whoever holds the admin key can install any published version that can update itself, an old one with known defects included, and can keep the box busy with updates |
+| A stolen login that can publish releases puts its own code on the box | Nothing is installed until the admin asks for it by version and SHA-256; the box follows no "latest" | [update-box](../install/updater/update-box) | Accepted: whoever can push to `main` and publish, and gets the admin to install that version, has root on the box. Releases are not signed |
+| A failed or interrupted upgrade leaves a box of two versions that goes on taking jobs | A marker on disk stops hand-outs from the first replaced file until `doctor` has passed, also across a reboot, and sends the `upgrade-failed` alert | [record.sh](../install/lib/record.sh), [update_state.py](../controller/runnerbox/update_state.py) | Accepted: a release that breaks the network or the updater needs the root console to repair |
 
 ## What the box does not stop
 
@@ -122,8 +125,9 @@ Since v0.1.0, on a box: upgrades with the installer, `runner-upgrade`, a scrape
 of the metrics ports, and the slot sandbox changes of v0.2.1 with real jobs and
 a reboot.
 
-Tested against stand-ins only: rollback, removing a slot, and `ci-segment.sh` on
-a real router. The firewall for a flat LAN is documented and not tested at all.
+Tested against stand-ins only: rollback, removing a slot, `runnerbox upgrade`
+with its socket and updater, the marker of a failed upgrade, and `ci-segment.sh`
+on a real router. The firewall for a flat LAN is documented and not tested at all.
 Other changes made after v0.1.0 have not been checked one by one on a real
 box.
 

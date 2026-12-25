@@ -69,7 +69,9 @@ def test_enabled_installs_the_pinned_version_and_a_second_run_changes_nothing(on
     print(second.stdout)
     assert second.returncode == 0, second.stderr
     assert result(second) == "node_exporter ok"
-    assert on.snapshot() == before
+    after = on.snapshot()
+    assert after.pop("var/lib/runnerbox-update/last")  # this run is an upgrade
+    assert after == before
     assert calls(on) == []
 
 

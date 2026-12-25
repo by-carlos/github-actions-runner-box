@@ -16,7 +16,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 
 from runnerbox.health import ANCHORS, QueueAges, Reason
 from runnerbox.slots import SlotState
-from test_daemon import INSTALL, NOW, REPO, Box, iso
+from test_daemon import INSTALL, NOW, REPO, Box, iso, mark_upgrade
 from test_heartbeat import PING_ID, Receiver
 
 VERSION = "2.339.1"
@@ -138,6 +138,11 @@ def slot_quarantined_long(b):
     quarantine(b, 2, 3601)
 
 
+def upgrade_failed(b):
+    b.ready(1, 2)
+    mark_upgrade(b, NOW - 60, "failed")
+
+
 CASES = [
     (Reason.CREDENTIAL_REJECTED, credential_rejected, "credential-rejected"),
     (Reason.RATE_LIMITED, rate_limited, "rate-limited"),
@@ -147,6 +152,7 @@ CASES = [
     (Reason.DISK_LOW, disk_low, "disk-low"),
     (Reason.OUTSIDE_LAYER_OPEN, outside_layer_open, "outside-layer-open"),
     (Reason.SLOT_QUARANTINED_LONG, slot_quarantined_long, "slot-quarantined"),
+    (Reason.UPGRADE_FAILED, upgrade_failed, "upgrade-failed"),
 ]
 
 
@@ -178,6 +184,7 @@ def test_the_anchor_table_is_the_frozen_one():
         "heartbeat-silent": "box-silent",
         "slot-quarantined-long": "slot-quarantined",
         "outside-layer-open": "outside-layer-open",
+        "upgrade-failed": "upgrade-failed",
     }
 
 
@@ -219,6 +226,18 @@ def test_the_boxs_own_problems_still_fail_during_an_outage(make):
     b.fake.route("GET", "/installation/repositories", (500, {"message": "oops"}))
     assert beat(b).failing == (Reason.DISK_LOW,)
     assert b.receiver.pings[-1][0] == FAIL
+
+
+# --- an upgrade marker ------------------------------------------------------
+
+
+@pytest.mark.parametrize(("seconds", "fails"), [(0, False), (1800, False), (1801, True)])
+def test_a_fresh_upgrade_marker_is_no_failure_and_an_old_one_is(make, seconds, fails):
+    b = make()
+    b.ready(1, 2)
+    mark_upgrade(b, NOW - seconds)
+    assert beat(b).failing == ((Reason.UPGRADE_FAILED,) if fails else ())
+    assert b.receiver.pings[-1][0] == (FAIL if fails else SUCCESS)
 
 
 # --- quarantine ------------------------------------------------------------

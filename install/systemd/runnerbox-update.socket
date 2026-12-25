@@ -1,0 +1,20 @@
+# The admin asks for an update here: `runnerbox upgrade` writes one line, and
+# nothing else on the box may. A drop-in from the installer,
+# runnerbox-update.socket.d/box.conf, sets SocketUser= to ADMIN_USER; without it
+# the socket is root's alone.
+[Unit]
+Description=Runner box update requests
+
+[Socket]
+# Not in /run/runnerbox: the controller's user can write there, and could put a
+# socket of its own under the name.
+ListenStream=/run/runnerbox-update.sock
+SocketMode=0600
+# One connection, so one update, at a time: systemd closes any other at once. Not
+# Accept=no: an upgrade restarts this socket, which systemd refuses while the
+# one service of such a socket runs, and that service is the upgrade.
+Accept=yes
+MaxConnections=1
+
+[Install]
+WantedBy=sockets.target

@@ -49,7 +49,7 @@ from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 
-from runnerbox import cmd_status, probes
+from runnerbox import cmd_status, probes, update_state
 from runnerbox import config as config_mod
 from runnerbox.cmd_runner_upgrade import replace_file
 from runnerbox.cmd_status import FAIL, INFO, OK, SKIP, WARN, Finding, StatusUnreadable
@@ -373,6 +373,21 @@ def check_sudo(box: Box, report: Report, admin: str | None) -> None:
         report.extend([sudo_finding(box, user, user == me)])
 
 
+def check_upgrade(box: Box, report: Report) -> None:
+    """An upgrade under way is no failure: the installer's own doctor run is part of it."""
+    marker = update_state.read_marker(box.path(BoxPaths().update))
+    if marker is None:
+        report.add(OK, "upgrade", "none left unfinished")
+        return
+    text = f"from {marker.origin} to {marker.target}"
+    if not marker.failed(box.clock()):
+        report.add(INFO, "upgrade", f"{text}, under way: the controller hands out no job")
+        return
+    text += f" failed at {marker.step}" if marker.step else " did not finish"
+    where = section(Reason.UPGRADE_FAILED)
+    report.add(FAIL, "upgrade", f"{text}: the controller hands out no job", where)
+
+
 def check_status(box: Box, report: Report, probed: bool) -> None:
     now = box.clock()
     try:
@@ -385,8 +400,9 @@ def check_status(box: Box, report: Report, probed: bool) -> None:
     except (KeyError, TypeError) as exc:
         report.add(FAIL, "controller", f"the status file is incomplete ({type(exc).__name__})")
         return
-    if probed:  # this run has just measured it; the file may be a cycle behind
-        found = [f for f in found if f.text != Reason.OUTSIDE_LAYER_OPEN]
+    # What this run has just looked at itself; the file may be a cycle behind.
+    known = {Reason.UPGRADE_FAILED} | ({Reason.OUTSIDE_LAYER_OPEN} if probed else set())
+    found = [f for f in found if f.text not in known]
     report.extend(found)
 
 
@@ -396,6 +412,7 @@ def passive(box: Box, report: Report, admin: str | None = None, probed: bool = F
     check_ipv6(box, report)
     check_modes(box, report)
     check_sudo(box, report, admin)
+    check_upgrade(box, report)
     check_status(box, report, probed)
 
 
