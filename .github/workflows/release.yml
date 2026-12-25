@@ -3,12 +3,15 @@
 #
 # The build is deterministic (tools/dist.py), so the attached file is the one
 # that was verified before the tag. The job fails if the tag's version has no
-# section in CHANGELOG.md; that section becomes the release notes.
+# section in CHANGELOG.md; that section becomes the release notes. A tag
+# vX.Y.Z-rc.N becomes a pre-release with the notes of [Unreleased].
 name: Release
 
 on:
   push:
-    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+      - "v[0-9]+.[0-9]+.[0-9]+-rc.[0-9]+"
 
 permissions: {}
 
@@ -40,12 +43,14 @@ jobs:
       - name: Take the notes from the changelog
         run: |
           set -euo pipefail
-          awk -v heading="## [${GITHUB_REF_NAME#v}]" '
+          section=${GITHUB_REF_NAME#v}
+          if [[ $section == *-rc.* ]]; then section=Unreleased; fi
+          awk -v heading="## [$section]" '
             /^## / { found = (index($0, heading) == 1); next }
             found
           ' CHANGELOG.md >"$RUNNER_TEMP/notes.md"
           grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md" || {
-            echo "::error::CHANGELOG.md has no section for $GITHUB_REF_NAME"
+            echo "::error::CHANGELOG.md has no notes under [$section] for $GITHUB_REF_NAME"
             exit 1
           }
 
@@ -54,6 +59,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          options=()
+          if [[ $GITHUB_REF_NAME == *-rc.* ]]; then options+=(--prerelease); fi
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md" \
+            --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md" "${options[@]}" \
             "$RUNNER_TEMP"/dist/*
