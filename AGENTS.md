@@ -106,6 +106,9 @@ and ask.
     root.
     Any `FAIL root probe` line means the outside layer does not hold: go back
     to step 5. Do not go on.
+    When `runnerbox status` then says `version: not recorded`, the installer's
+    own check had failed: run the installer again
+    ([how](docs/guide/install.md#5-check)). Updates need the recorded version.
 12. Check `runnerbox status` over SSH and that the heartbeat service got a
     ping.
 13. **[YES]** (the operator's repositories) Change `runs-on` and set the
@@ -120,13 +123,33 @@ Start from the [symptom table](docs/operations.md#symptoms). Reading is free:
 
 Every other action there needs a **[YES]**:
 
+- updating the box ([below](#update-the-box));
 - anything marked **root** (removing a quarantine marker or the drain flag,
-  restarting or reloading units, running `doctor`, upgrades, the runner link);
+  restarting or reloading units, running `doctor`, upgrades from the console, the
+  runner link);
 - anything on the hypervisor (starting, resizing or destroying the VM);
 - anything on the router or your own firewall;
 - anything in the browser (generating or deleting App keys);
 - changing repository variables (`runnerbox failover`), or cancelling and
   re-running runs.
+
+### Update the box
+
+**One [YES] covers publishing a version and installing it.** Ask once, before the
+tag is pushed. Say which version and commit, what changes for the jobs, which
+version the box has now, and that going back is the same command with that
+version. The yes covers these steps and nothing else:
+
+1. Publish: [cut the release](README.md#cut-a-release), or a release candidate,
+   and compare its SHA-256 with your own build. If they differ, stop.
+2. As the admin over SSH, read the installed version with `runnerbox status`, then
+   run `runnerbox upgrade <version> <sha256> <version it replaces>`.
+3. Repeat `runnerbox status` until `last update` says `done`.
+
+A refusal changed nothing: report its reason. On `failed`, the box takes no job:
+report it at once, and follow [upgrade-failed](docs/operations.md#upgrade-failed),
+whose steps each need their own yes. Installing a version that is already
+published, or going back, needs a yes of its own.
 
 Before removing a quarantine marker, say what survived the reset. In a routine
 key rotation, confirm the box polls GitHub with the new App key before deleting

@@ -17,7 +17,7 @@ a box has been upgraded with the installer, `runner-upgrade` has been tried on
 it, its metrics ports have been scraped, and the
 [sandbox fix in v0.2.1](CHANGELOG.md) has been tried with real jobs and a
 reboot. Going back to an older release, slot removal and the OpenWrt script have
-only been tested against stand-ins.
+only been tested against stand-ins, and so has the box updating itself.
 
 ## How it works
 
@@ -228,6 +228,7 @@ To run one part: `python3 -m pytest tests/test_daemon.py`.
 |---|---|
 | `install/` | The installer: `install.sh`, one file per step in `lib/`, the config example and the runner pin (`runner.pin`) |
 | `install/libexec/` | `reset-slot` (wipes and verifies a slot, as root) and `run-slot` (starts Docker and the runner, as the slot user) |
+| `install/updater/` | `update-box`, which installs a published version when the admin asks (`runnerbox upgrade`) |
 | `install/systemd/`, `install/nftables/` | The units and timers, and the box's own firewall table |
 | `controller/runnerbox/` | The controller (`daemon.py`), its GitHub client, health and heartbeat, metrics, and the `runnerbox` commands (`cmd_*.py`) |
 | `provisioners/proxmox-vm/` | Builds the VM on a Proxmox host and runs the installer in it |
@@ -257,6 +258,13 @@ To run one part: `python3 -m pytest tests/test_daemon.py`.
    version always give the same bytes; another commit gives other bytes, even
    with the same files. If they differ, the published file is not the one you
    tried: delete the release and find out why before anyone installs it.
+
+**A release candidate** is a tag `v<x.y.z>-rc.<n>` on a commit of `main`. The
+workflow publishes it as a pre-release, with the changelog's `[Unreleased]`
+section as its notes, so step 1's heading is not needed. A box installs it like
+any version, with
+[`runnerbox upgrade`](docs/operations.md#upgrading-the-box). Use one to try a
+change on a box before the release.
 
 ## Documents
 
