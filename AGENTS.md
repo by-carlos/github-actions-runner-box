@@ -107,7 +107,7 @@ and ask.
     Any `FAIL root probe` line means the outside layer does not hold: go back
     to step 5. Do not go on.
     When `runnerbox status` then says `version: not recorded`, the installer's
-    own check had failed: run the installer again
+    own check had failed: **[YES]** (root on the box's console) run the installer again
     ([how](docs/guide/install.md#5-check)). Updates need the recorded version.
 12. Check `runnerbox status` over SSH and that the heartbeat service got a
     ping.
@@ -144,7 +144,8 @@ version. The yes covers these steps and nothing else:
    and compare its SHA-256 with your own build. If they differ, stop.
 2. As the admin over SSH, read the installed version with `runnerbox status`, then
    run `runnerbox upgrade <version> <sha256> <version it replaces>`.
-3. Repeat `runnerbox status` until `last update` says `done`.
+3. Repeat `runnerbox status` until `version` is the new one and `last update` says
+   `done`. While the box waits for running jobs it still shows the update before.
 
 A refusal changed nothing: report its reason. On `failed`, the box takes no job:
 report it at once, and follow [upgrade-failed](docs/operations.md#upgrade-failed),

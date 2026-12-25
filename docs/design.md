@@ -1039,8 +1039,8 @@ timeout-minutes: 30
 
 ### D17. Releases and deployment
 
-- Semver tags, and `-rc.N` tags for pre-releases; GitHub releases with `runnerbox-<version>.tar.gz` and its
-  SHA-256. Artifact attestation in a later release.
+- Semver tags, and `-rc.N` tags for pre-releases; GitHub releases with
+  `runnerbox-<version>.tar.gz` and its SHA-256. Artifact attestation in a later release.
 - Consumers pin a release tag in their own infrastructure repo and run the
   provisioner or installer from it.
 - `CHANGELOG.md` (Keep a Changelog), `DECISIONS.md` for durable decisions.

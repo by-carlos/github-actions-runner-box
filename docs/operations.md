@@ -487,8 +487,9 @@ with this command: a box with 0.2.1 or older is upgraded
    ```
 
    It prints `accepted`, or why the box refused. A refusal changes nothing.
-3. The update goes on when you log out. Look again until `last update` says
-   `done` (admin):
+3. The update goes on when you log out. Look again until `version` is the new one
+   and `last update` says `done` (admin). While it still waits for running jobs,
+   `last update` shows the update before this one, and the drain flag is set:
 
    ```sh
    runnerbox status
