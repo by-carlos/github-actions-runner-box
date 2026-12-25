@@ -321,6 +321,8 @@ state worth keeping.
    with `If-None-Match` (a `304` does not count against the rate limit), the
    repo list cached for minutes, `Retry-After` and `X-RateLimit-*` honoured.
    A fixed `POLL_INTERVAL` (default 30 s). `status` shows the remaining quota.
+   *Added 2026-12-25:* four repositories are asked at once, each thread on a
+   connection it keeps for reads; mints and deletes stay one at a time.
    *The installation's core limit is 5,000 requests/hour — verified by spike
    S2 from `GET /rate_limit` with an installation token (2026-12-20).*
 2. **Webhook `workflow_job` events** — rejected: needs an inbound path from

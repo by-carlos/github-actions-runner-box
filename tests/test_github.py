@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import logging
 import ssl
+import threading
+import time
 from datetime import UTC, datetime
 
 import jwt
@@ -11,7 +13,7 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
 
-from fakes.github_server import STALL, FakeGitHub
+from fakes.github_server import HANG_UP, STALL, FakeGitHub
 from runnerbox import github as gh
 from runnerbox.config import ConfigError
 
@@ -558,19 +560,10 @@ def test_a_stalled_answer_is_degraded(env, status):
 def test_a_tls_failure_while_reading_is_degraded(env, monkeypatch):
     client, _, _, _ = env
 
-    class Answer:
-        status, headers = 200, {}
+    def read(self, *_):
+        raise ssl.SSLError(1, "DECRYPTION_FAILED_OR_BAD_RECORD_MAC")
 
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *_):
-            return False
-
-        def read(self):
-            raise ssl.SSLError(1, "DECRYPTION_FAILED_OR_BAD_RECORD_MAC")
-
-    monkeypatch.setattr(gh.urllib.request, "urlopen", lambda req, timeout: Answer())
+    monkeypatch.setattr(gh.http.client.HTTPResponse, "read", read)
     with pytest.raises(gh.Degraded, match="SSLError"):
         client.installation_token()
 
@@ -615,11 +608,11 @@ def test_per_request_timeout_is_passed(env, monkeypatch):
     client, _, _, _ = env
     seen = []
 
-    def fake_urlopen(req, timeout):
-        seen.append(timeout)
+    def connect(self):
+        seen.append(self.timeout)
         raise TimeoutError
 
-    monkeypatch.setattr(gh.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(gh.http.client.HTTPConnection, "connect", connect)
     with pytest.raises(gh.Degraded):
         client.installation_token()
     assert seen and all(t == 5 for t in seen)
@@ -685,3 +678,67 @@ def test_from_config_refuses_a_damaged_key(tmp_path, case):
     with pytest.raises(ConfigError) as err:
         gh.GitHubClient.from_config(values)
     assert str(path) in str(err.value) and "not an RSA private key" in str(err.value)
+
+
+# --- connections ----------------------------------------------------------
+
+
+def test_reads_reuse_one_connection(env):
+    client, fake, _, _ = env
+    fake.route("GET", f"/repos/{OWNER}/a", (200, repo_json("a")))
+    client.repository(f"{OWNER}/a")
+    client.repository(f"{OWNER}/a")
+    first, second = fake.calls("GET", f"/repos/{OWNER}/a")
+    assert first.port == second.port
+
+
+def test_a_connection_closed_while_idle_is_replaced_at_once(env):
+    client, fake, _, sleeps = env
+    fake.route("GET", f"/repos/{OWNER}/a", (200, repo_json("a"), {HANG_UP: "1"}))
+    client.repository(f"{OWNER}/a")
+    assert client.repository(f"{OWNER}/a").name == "a"
+    first, second = fake.calls("GET", f"/repos/{OWNER}/a")
+    assert first.port != second.port
+    assert sleeps == []
+
+
+def test_a_mint_never_goes_over_a_used_connection(env):
+    client, fake, _, _ = env
+    mint_route(fake)
+    client.mint_jit(f"{OWNER}/a", "runnerbox-box-1-1", [])
+    (read,) = fake.calls("GET", f"/repos/{OWNER}/a")
+    (mint,) = fake.calls("POST", f"/repos/{OWNER}/a/actions/runners/generate-jitconfig")
+    assert read.port != mint.port
+
+
+def test_a_renamed_repository_is_followed(env):
+    client, fake, _, _ = env
+    moved = {"Location": f"{client.api_url}/repos/{OWNER}/b"}
+    fake.route("GET", f"/repos/{OWNER}/a", (301, {"message": "Moved"}, moved))
+    fake.route("GET", f"/repos/{OWNER}/b", (200, repo_json("b")))
+    assert client.repository(f"{OWNER}/a").name == "b"
+
+
+def test_a_redirect_to_another_host_is_not_followed(env):
+    client, fake, _, _ = env
+    moved = {"Location": "http://192.0.2.1/repos/x"}
+    fake.route("GET", f"/repos/{OWNER}/a", (302, {"message": "Moved"}, moved))
+    with pytest.raises(gh.ApiError):
+        client.repository(f"{OWNER}/a")
+
+
+def test_threads_share_one_token_exchange(env):
+    client, fake, _, _ = env
+
+    def slow(_):
+        time.sleep(0.1)
+        return {"token": TOKEN, "expires_at": iso(NOW + 3600)}
+
+    path = f"/app/installations/{INSTALL}/access_tokens"
+    fake.route("POST", path, (201, slow))
+    threads = [threading.Thread(target=client.installation_token) for _ in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert len(fake.calls("POST", path)) == 1

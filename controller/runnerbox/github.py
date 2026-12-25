@@ -5,6 +5,11 @@ queued-job discovery, JIT configuration mint and runner delete, and polite
 use of the API: conditional requests, rate-limit headers, ``Retry-After``,
 per-request timeouts and retry with backoff.
 
+The client may be asked from several threads. Each thread keeps one
+connection open for its reads; anything that changes something goes over a
+connection of its own, so a connection GitHub closed while idle never makes
+the client send a mint or a delete twice.
+
 Failure behaviour (design D4, "Language and failure behaviour"):
 
 * ``CredentialRejected`` -- GitHub answered 401, or refused the installation
@@ -40,10 +45,10 @@ import http.client
 import json
 import logging
 import random
+import ssl
+import threading
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
@@ -68,6 +73,9 @@ TOKEN_REFRESH_MARGIN = 300.0  # refresh the installation token this early
 JWT_LIFETIME = 540  # GitHub allows at most 10 minutes
 JWT_BACKDATE = 60  # tolerate a little clock drift
 REPO_CACHE_SECONDS = 300.0
+MAX_REDIRECTS = 3
+# How a connection that the server closed while it sat idle shows up.
+_STALE = (ConnectionError, http.client.BadStatusLine, ssl.SSLEOFError)
 
 
 class GitHubError(Exception):
@@ -260,7 +268,7 @@ def _load_jwt():
 
 
 class GitHubClient:
-    """The controller's single connection to GitHub, for one account."""
+    """The controller's client for GitHub, for one account."""
 
     def __init__(
         self,
@@ -295,6 +303,9 @@ class GitHubClient:
         self._etags: dict[str, tuple[str, object]] = {}
         self._repos: list[Repo] | None = None
         self._repos_at = 0.0
+        self._local = threading.local()  # this thread's connection
+        self._auth_lock = threading.RLock()  # installation id and token
+        self._etag_lock = threading.Lock()
 
     @classmethod
     def from_config(cls, values: dict[str, str], **kwargs) -> GitHubClient:
@@ -335,18 +346,19 @@ class GitHubClient:
 
     def installation_token(self) -> str:
         """An installation token, cached until shortly before it expires."""
-        if self._token is None or self._clock() >= self._token_expires - TOKEN_REFRESH_MARGIN:
-            path = f"/app/installations/{self.installation_id()}/access_tokens"
-            try:
-                data = self._send_as_app("POST", path)
-            except CredentialRejected:
-                # An App that was uninstalled comes back with another id.
-                self._installation_id = None
-                raise
-            self._token = data["token"]  # opaque, any length
-            self._token_expires = _parse_iso(data["expires_at"])
-            log.info("installation token refreshed, expires %s", data["expires_at"])
-        return self._token
+        with self._auth_lock:
+            if self._token is None or self._clock() >= self._token_expires - TOKEN_REFRESH_MARGIN:
+                path = f"/app/installations/{self.installation_id()}/access_tokens"
+                try:
+                    data = self._send_as_app("POST", path)
+                except CredentialRejected:
+                    # An App that was uninstalled comes back with another id.
+                    self._installation_id = None
+                    raise
+                self._token = data["token"]  # opaque, any length
+                self._token_expires = _parse_iso(data["expires_at"])
+                log.info("installation token refreshed, expires %s", data["expires_at"])
+            return self._token
 
     def _send_as_app(self, method: str, path: str) -> dict:
         """A call signed with the App key; a refusal is the credential's."""
@@ -372,27 +384,25 @@ class GitHubClient:
         if cached:
             headers["If-None-Match"] = cached[0]
         for attempt in (1, 2):
+            token = self.installation_token()
             try:
-                resp = self._send(
-                    method,
-                    path,
-                    body,
-                    auth=f"token {self.installation_token()}",
-                    headers=headers,
-                )
+                resp = self._send(method, path, body, auth=f"token {token}", headers=headers)
             except CredentialRejected:
                 if attempt == 2:
                     raise
                 # The cached token may have been revoked early: mint a fresh
                 # one once; a second refusal is the credential itself.
-                self._token = None
+                with self._auth_lock:
+                    if self._token == token:  # not already replaced by another thread
+                        self._token = None
                 continue
             break
         if resp.status == 304 and cached:
             return cached[1]
         data = _decode(method, path, resp)
         if etag and resp.headers.get("etag"):
-            self._etags[url_key] = (resp.headers["etag"], data)
+            with self._etag_lock:
+                self._etags[url_key] = (resp.headers["etag"], data)
         return data
 
     def _send(
@@ -450,18 +460,50 @@ class GitHubClient:
             attempt += 1
 
     def _once(self, method, url, data, hdrs) -> tuple[_Response | None, str]:
-        req = urllib.request.Request(url, data=data, headers=hdrs, method=method)
+        """One attempt, following a read's redirects within the API's own host."""
         try:
-            try:
-                answer = urllib.request.urlopen(req, timeout=self.timeout)
-            except urllib.error.HTTPError as e:
-                answer = e  # a 4xx or 5xx; its body can fail to arrive too
-            with answer as r:
-                return _Response(r.status, _lower(r.headers), r.read()), ""
+            for _ in range(MAX_REDIRECTS):
+                resp = self._exchange(method, url, data, hdrs)
+                if method != "GET" or resp.status not in (301, 302, 307, 308):
+                    break
+                target = urllib.parse.urljoin(url, resp.headers.get("location", ""))
+                if urllib.parse.urlsplit(target)[:2] != urllib.parse.urlsplit(url)[:2]:
+                    break  # the token goes to no other host
+                url = target
+            return resp, ""
         except (OSError, http.client.HTTPException) as e:
-            # OSError covers URLError, timeouts, resets and TLS failures.
-            reason = e.reason if isinstance(e, urllib.error.URLError) else e
-            return None, f"network failure ({type(reason).__name__})"
+            # OSError covers timeouts, resets, name lookup and TLS failures.
+            return None, f"network failure ({type(e).__name__})"
+
+    def _exchange(self, method, url, data, hdrs) -> _Response:
+        parts = urllib.parse.urlsplit(url)
+        target = f"{parts.path}?{parts.query}" if parts.query else parts.path
+        keep = method == "GET"
+        conn = getattr(self._local, "conn", None) if keep else None
+        reused = conn is not None
+        if conn is None:
+            https = parts.scheme == "https"
+            factory = http.client.HTTPSConnection if https else http.client.HTTPConnection
+            conn = factory(parts.netloc, timeout=self.timeout)
+        conn.timeout = self.timeout
+        if conn.sock is not None:
+            conn.sock.settimeout(self.timeout)
+        try:
+            conn.request(method, target, body=data, headers=hdrs)
+            answer = conn.getresponse()
+            resp = _Response(answer.status, _lower(answer.headers), answer.read())
+        except BaseException as exc:
+            conn.close()
+            if keep:
+                self._local.conn = None
+            if reused and isinstance(exc, _STALE):
+                return self._exchange(method, url, data, hdrs)  # on a new one
+            raise
+        if keep:
+            self._local.conn = conn
+        else:
+            conn.close()
+        return resp
 
     def _note_rate_limit(self, headers: dict[str, str]) -> None:
         try:
@@ -581,13 +623,14 @@ class GitHubClient:
         """
         prefix = f"/repos/{repo}/actions/runs/"
         keep = {str(run_id) for run_id in listed}
-        stale = [
-            key
-            for key in self._etags
-            if key.startswith(prefix) and key.removeprefix(prefix).split("/")[0] not in keep
-        ]
-        for key in stale:
-            del self._etags[key]
+        with self._etag_lock:
+            stale = [
+                key
+                for key in self._etags
+                if key.startswith(prefix) and key.removeprefix(prefix).split("/")[0] not in keep
+            ]
+            for key in stale:
+                del self._etags[key]
 
     def job_run(self, repo: str, job_id: int) -> JobRun:
         """One job's runner and times, for the metrics page (design D15)."""

@@ -12,6 +12,8 @@ import os
 import shutil
 import socket
 import subprocess
+import threading
+import time
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -171,6 +173,7 @@ def box(tmp_path, key):
 
     yield make
     for b in made:
+        b.daemon.close()
         b.fake.stop()
 
 
@@ -967,3 +970,37 @@ def test_cycle_report_is_json_friendly(box):
     b = box()
     report = b.daemon.cycle()
     assert json.dumps({"github": report.github.value, "summary": report.summary()})
+
+
+# --- asking several repositories at once ------------------------------------
+
+
+def test_repositories_are_asked_four_at_a_time_and_answered_in_order(box):
+    together = threading.Barrier(4)
+
+    def ask(repo):
+        together.wait(timeout=5)  # breaks unless four are in flight at once
+        return [repo]
+
+    repos = [f"acme/{n}" for n in range(8)]
+    answers = box().daemon._ask_each(repos, ask)
+    assert list(answers) == repos
+    assert [answers[r] for r in repos] == [[r] for r in repos]
+
+
+def test_a_rate_limit_stops_the_repositories_not_yet_asked(box):
+    asked = []
+
+    def ask(repo):
+        asked.append(repo)
+        if repo == "acme/0":
+            raise gh.RateLimited("limited", None)
+        time.sleep(0.2)
+        return []
+
+    with pytest.raises(gh.RateLimited):
+        box().daemon._ask_each([f"acme/{n}" for n in range(20)], ask)
+    seen = len(asked)
+    assert seen <= 8
+    time.sleep(0.5)
+    assert len(asked) == seen  # nothing still running after it returns

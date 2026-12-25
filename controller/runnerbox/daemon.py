@@ -48,6 +48,7 @@ import socket
 import sys
 import time
 from collections.abc import Callable, Iterable
+from concurrent.futures import FIRST_EXCEPTION, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
@@ -95,6 +96,7 @@ DEFAULT_QUARANTINE_ALERT_MINUTES = 60
 DEFAULT_DRAIN_WAIT_MINUTES = 30
 EXIT_CONFIG = 2  # bad config or key: systemd does not restart (RestartPreventExitStatus)
 WAIT_SLICE = 1.0  # seconds; how quickly a signal is noticed while waiting
+ASK_WORKERS = 4  # repositories asked at once; GitHub limits bursts
 
 
 class GitHubState(StrEnum):
@@ -336,6 +338,8 @@ class Daemon:
         self.statvfs = statvfs
         self.reload_fn = reload
         self.reader = SlotReader(self.paths.slots)
+        # Kept for the life of the daemon: each thread keeps its connection.
+        self._askers = ThreadPoolExecutor(ASK_WORKERS, thread_name_prefix="github")
         self.ledger = Ledger()
         self.github_state = GitHubState.OK
         self.retry_at: float | None = None
@@ -354,6 +358,10 @@ class Daemon:
         self._reload = False
 
     # -- start, stop, reload ----------------------------------------------
+
+    def close(self) -> None:
+        """End the threads that ask GitHub."""
+        self._askers.shutdown()
 
     def start(self) -> None:
         """Load the saved ledger as a first guess; the first good cycle rebuilds it."""
@@ -545,18 +553,37 @@ class Daemon:
     def _ask_each(self, repos: Iterable[str], ask: Callable[[str], list]) -> dict[str, list]:
         """``ask`` for every repository; one that GitHub refuses is left out.
 
+        ``ASK_WORKERS`` repositories are asked at once. Any other failure
+        starts no further one, and is raised once those under way have ended.
+
         Raises when it refuses all of them, since nothing can be served then:
         ``CredentialRejected`` when each answer was a 403 (the App lacks a
         permission), else the first refusal.
         """
+
+        def one(repo: str) -> tuple[list | None, ApiError | None]:
+            try:
+                return ask(repo), None
+            except ApiError as exc:
+                return None, exc
+
+        futures = {repo: self._askers.submit(one, repo) for repo in repos}
+        _, waiting = wait(futures.values(), return_when=FIRST_EXCEPTION)
+        for future in waiting:
+            future.cancel()
+        wait(waiting)
+        for future in futures.values():
+            if not future.cancelled() and future.exception() is not None:
+                raise future.exception()
         answers: dict[str, list] = {}
         refusals: list[ApiError] = []
-        for repo in repos:
-            try:
-                answers[repo] = ask(repo)
-            except ApiError as exc:
-                log.error("%s: skipped this cycle, GitHub refused: %s", repo, exc)
-                refusals.append(exc)
+        for repo, future in futures.items():
+            answer, refusal = future.result()
+            if refusal is None:
+                answers[repo] = answer
+            else:
+                log.error("%s: skipped this cycle, GitHub refused: %s", repo, refusal)
+                refusals.append(refusal)
         if refusals and not answers:
             if all(exc.status == 403 for exc in refusals):
                 raise CredentialRejected(f"every repository refused: {refusals[0]}")
@@ -781,6 +808,7 @@ class Daemon:
             self.wait(self.next_delay(self.clock()))
         self.notifier.stopping()
         self.metrics.stop()
+        self.close()
         log.info("controller stopped")
         return 0
 
