@@ -3,8 +3,8 @@
 Everything comes from the controller's secret-free status file, so the admin
 user needs no privilege. The checks on that file that ``doctor`` makes too
 (the heartbeat's age, the drain flag, the controller's own silence) live here.
-The box's version and its last update come from the installer's own record
-(``update_state``), so they show when the controller is down too.
+The box's version, its last update and the last changed setting come from root's
+own records (``update_state``), so they show when the controller is down too.
 
 Exit codes: 0 shown (whatever the box's health), 1 no usable status file,
 2 usage.
@@ -170,7 +170,31 @@ def update_lines(folder: Path, now: float) -> list[str]:
         out.append(
             f"the update to {marker.target} failed{step}: no job until one succeeds; see {where}"
         )
+    if (change := update_state.read_change(folder)) is not None:
+        out.append(f"last change: {change_text(change)}")
     return [clean(line) for line in out]
+
+
+CHANGE_RESULTS = {
+    update_state.NOT_STARTED: "did not start, nothing was changed",
+    update_state.PUT_BACK: "failed, the settings are back as they were",
+}
+
+
+def change_text(change: update_state.Change) -> str:
+    text = f"{change.key} from {change.origin or 'not set'} to {change.target}"
+    if change.result == update_state.UNDER_WAY:
+        return f"{text}, started {moment(change.started)}, not over yet"
+    return f"{text}, {moment(change.ended)}, {CHANGE_RESULTS.get(change.result, change.result)}"
+
+
+def setting_lines(status: dict) -> list[str]:
+    """The box's settings as the running controller read them; an older one's
+    status file has none."""
+    settings = status.get("settings") or {}
+    return ["settings:"] * bool(settings) + [
+        f"  {key}={value}" if value else f"  {key} is not set" for key, value in settings.items()
+    ]
 
 
 def lines(status: dict, now: float, box: str) -> list[str]:
@@ -205,6 +229,7 @@ def lines(status: dict, now: float, box: str) -> list[str]:
     if runner["days_left"] is not None:
         text += f" ({runner['days_left']:g} days left)"
     out.append(text)
+    out += setting_lines(status)
     findings = [controller, ping_finding(status, now)]
     findings += [drain_finding(status, now), *health_findings(status)]
     return [clean(line) for line in out] + [str(finding) for finding in findings]

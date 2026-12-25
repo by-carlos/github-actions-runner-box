@@ -6,12 +6,15 @@
 #             is there the controller hands out no job. On disk, so it outlives a
 #             reboot, unlike the drain flag.
 #   last      how the last upgrade ended
-# controller/runnerbox/update_state.py reads all three. Every write is synced:
+#   releases  the releases kept on the box, one folder per version. The installed
+#             one is what applies a changed setting: controller/runnerbox/admin_service.py
+# controller/runnerbox/update_state.py reads the first three. Every write is synced:
 # after a power cut the marker must not be younger than what it warns about.
 #
 #   mark_upgrading   the last act of step_upgrade_begin
 #   mark_failed      install.sh, on any way out of an upgrade that is not success
-#   step_record      the last step: replaces the updater, then records the version
+#   step_record      the last step: replaces the updater, keeps a copy of this
+#                    release, then records the version
 #
 # Step contract: install/lib/common.sh.
 
@@ -83,6 +86,38 @@ mark_failed() {
 	return "$(step_result)"
 }
 
+# keep_release: this release's installer and controller, unless it already runs
+# from the kept copy, as it does when the updater started it. A build without a
+# version is not kept: nothing could tell it from another one.
+keep_release() {
+	local version releases kept new name
+	version=$(release_version)
+	[[ $version != unreleased ]] || return 0
+	releases=$(rb_path "$RB_UPDATE_DIR/releases")
+	kept=$releases/$version
+	[[ ! $HERE/.. -ef $kept ]] || return 0
+	if [[ -d $kept ]] && diff -r -q -x __pycache__ -- "$HERE" "$kept/install" >/dev/null 2>&1 &&
+		diff -r -q -x __pycache__ -- "$HERE/../controller" "$kept/controller" >/dev/null 2>&1 &&
+		cmp -s -- "$HERE/../VERSION" "$kept/VERSION"; then
+		return 0
+	fi
+	mark_changed
+	if dry_run; then
+		say "would keep a copy of version $version in $RB_UPDATE_DIR/releases"
+		return 0
+	fi
+	[[ -d $releases ]] || mkdir -m 700 -- "$releases"
+	rm -rf -- "$releases"/.partial.* # left by a killed run
+	new=$(mktemp -d -- "$releases/.partial.XXXXXX")
+	for name in install controller VERSION; do
+		tar -C "$HERE/.." --exclude=__pycache__ -cf - "$name" | tar -C "$new" --no-same-owner -xf -
+	done
+	# A folder gets its version's name only once complete.
+	rm -rf -- "$kept"
+	mv -T -- "$new" "$kept"
+	say "kept a copy of version $version in $RB_UPDATE_DIR/releases"
+}
+
 step_record() {
 	local marker
 	local -a lines
@@ -90,6 +125,7 @@ step_record() {
 	ensure_update_dir
 	# Last of all files, so that a failed upgrade leaves the updater that began it.
 	put_file "$HERE/updater/update-box" "$RB_UPDATER" 755 root:root
+	keep_release
 	if dry_run; then
 		mark_changed
 		say "would record version $(release_version) in $RB_UPDATE_DIR"

@@ -230,7 +230,7 @@ To run one part: `python3 -m pytest tests/test_daemon.py`.
 | `install/libexec/` | `reset-slot` (wipes and verifies a slot, as root) and `run-slot` (starts Docker and the runner, as the slot user) |
 | `install/updater/` | `update-box`, which installs a published version when the admin asks (`runnerbox upgrade`) |
 | `install/systemd/`, `install/nftables/` | The units and timers, and the box's own firewall table |
-| `controller/runnerbox/` | The controller (`daemon.py`), its GitHub client, health and heartbeat, metrics, and the `runnerbox` commands (`cmd_*.py`) |
+| `controller/runnerbox/` | The controller (`daemon.py`), its GitHub client, health and heartbeat, metrics, the `runnerbox` commands (`cmd_*.py`) and the root service behind `runnerbox set` (`admin_service.py`) |
 | `provisioners/proxmox-vm/` | Builds the VM on a Proxmox host and runs the installer in it |
 | `network/openwrt/` | The router's CI segment |
 | `tools/` | `check.py` (every check) and `dist.py` (the release tarball) |

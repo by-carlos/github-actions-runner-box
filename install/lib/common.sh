@@ -42,6 +42,7 @@ RB_SLOT_UNIT=runnerbox-slot
 RB_LOCK_FILE=/run/lock/runnerbox-upgrade.lock
 RB_CONTROLLER_UNIT=runnerbox-controller.service
 RB_UPDATE_SOCKET=runnerbox-update.socket
+RB_ADMIN_SOCKET=runnerbox-admin.socket
 # The installed copy of ADMIN_SSH_KEYS_FILE: the file it came from may be gone
 # by the next run.
 RB_ADMIN_KEYS_FILE=$RB_ETC/admin-keys.pub

@@ -119,11 +119,17 @@ and ask.
 ### Operate
 
 Start from the [symptom table](docs/operations.md#symptoms). Reading is free:
-`runnerbox status`, `runnerbox doctor --passive`, `journalctl` as the admin.
+`runnerbox status`, `runnerbox doctor --passive`, `runnerbox memory`,
+`journalctl` as the admin.
 
 Every other action there needs a **[YES]**:
 
 - updating the box ([below](#update-the-box));
+- changing a setting with `runnerbox set`
+  ([how](docs/operations.md#changing-a-setting)): the box takes no new job until
+  the running ones are done and the change is applied;
+- `runnerbox doctor --full`, which borrows a slot and can stop hand-outs when a
+  root probe gets through;
 - anything marked **root** (removing a quarantine marker or the drain flag,
   restarting or reloading units, running `doctor`, upgrades from the console, the
   runner link);

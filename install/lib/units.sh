@@ -11,7 +11,7 @@
 #
 # The slot unit also gets a drop-in with this box's memory cap and timeouts
 # (plan D-31): the slot user cannot read the box config, and must not, since
-# the config holds the heartbeat URL. The update socket gets one with its owner.
+# the config holds the heartbeat URL. The admin's sockets get one with their owner.
 
 # unit_names: the non-template units to enable, one per line.
 unit_names() {
@@ -36,14 +36,17 @@ install_slot_drop_in() {
 	put_file "$RB_TMP/slot.conf" "$RB_UNIT_DIR/$RB_SLOT_UNIT@.service.d/box.conf" 644 root:root
 }
 
-# Without it the socket is root's alone.
-install_socket_drop_in() {
+# Without it the sockets are root's alone.
+install_socket_drop_ins() {
+	local socket
 	cat >"$RB_TMP/socket.conf" <<-EOF
 		# Written by the installer from $RB_CONFIG_FILE.
 		[Socket]
 		SocketUser=$(config_get ADMIN_USER)
 	EOF
-	put_file "$RB_TMP/socket.conf" "$RB_UNIT_DIR/$RB_UPDATE_SOCKET.d/box.conf" 644 root:root
+	for socket in "$RB_UPDATE_SOCKET" "$RB_ADMIN_SOCKET"; do
+		put_file "$RB_TMP/socket.conf" "$RB_UNIT_DIR/$socket.d/box.conf" 644 root:root
+	done
 }
 
 # start_all: a plain start of everything on a fresh box.
@@ -91,7 +94,7 @@ step_units() {
 		put_file "$file" "$RB_UNIT_DIR/$(basename "$file")" 644 root:root
 	done
 	install_slot_drop_in
-	install_socket_drop_in
+	install_socket_drop_ins
 	[[ $RB_CHANGED == "$before" ]] || run systemctl daemon-reload
 
 	mapfile -t units < <(unit_names)

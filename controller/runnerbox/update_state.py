@@ -6,7 +6,9 @@ says what each is for. The controller, ``status`` and ``doctor`` only read them:
 * ``version``: the installed release;
 * ``marker``: an upgrade that has not ended well. While it is there, whatever it
   says, the controller hands out no job;
-* ``last``: how the last upgrade ended.
+* ``last``: how the last upgrade ended;
+* ``last-change``: how the last ``runnerbox set`` ended. The root service that
+  applies it (``admin_service``) writes this one, here.
 
 A marker that says ``failed`` or is older than ``MAX_AGE`` is a failed upgrade,
 and so is one that cannot be read or understood. A younger one is an upgrade
@@ -15,12 +17,17 @@ under way, whose own ``doctor`` run has to pass.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import os
+import time
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 MAX_AGE = 30 * 60.0  # seconds from the marker's start time
 UPGRADING = "upgrading"  # a marker's state; the other one is "failed"
 NOT_STARTED = "not-started"  # a last upgrade that replaced nothing; else "done" or "failed"
+DONE, FAILED = "done", "failed"
+# Only for a changed setting: not over yet, and failed with the old settings back.
+UNDER_WAY, PUT_BACK = "under-way", "put-back"
 
 
 @dataclass(frozen=True)
@@ -83,3 +90,53 @@ def read_version(folder: Path) -> str | None:
         return (folder / "version").read_text(encoding="utf-8", errors="replace").strip() or None
     except OSError:
         return None
+
+
+# --- A changed setting ----------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Change:
+    """One ``runnerbox set``. No value here is a secret: ``box_settings.SETTABLE``."""
+
+    key: str
+    origin: str  # empty when the setting was not set
+    target: str
+    started: float | None = None
+    ended: float | None = None
+    result: str = UNDER_WAY
+
+    def ended_now(self, result: str) -> Change:
+        return replace(self, result=result, ended=float(int(time.time())))
+
+
+def write_change(folder: Path, change: Change) -> None:
+    """Replace the record in one move. Only root can write in the folder."""
+    lines = [f"RESULT={change.result}", f"KEY={change.key}", f"FROM={change.origin}"]
+    lines += [f"TO={change.target}"]
+    for name, at in (("STARTED", change.started), ("ENDED", change.ended)):
+        if at is not None:
+            lines.append(f"{name}={int(at)}")
+    new = folder / "last-change.new"
+    with new.open("w", encoding="ascii") as file:
+        file.write("\n".join(lines) + "\n")
+        file.flush()
+        os.fchmod(file.fileno(), 0o644)  # for the admin group, whatever the umask
+        os.fsync(file.fileno())
+    new.replace(folder / "last-change")
+
+
+def read_change(folder: Path) -> Change | None:
+    try:
+        text = (folder / "last-change").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    values = dict(line.split("=", 1) for line in text.splitlines() if "=" in line)
+    return Change(
+        values.get("KEY", "unknown"),
+        values.get("FROM", ""),
+        values.get("TO", "unknown"),
+        _seconds(values.get("STARTED", "")),
+        _seconds(values.get("ENDED", "")),
+        values.get("RESULT", "unreadable"),
+    )

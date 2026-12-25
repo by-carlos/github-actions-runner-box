@@ -7,7 +7,7 @@ status` and `runnerbox doctor` point at the sections of this page.
 
 | Who | How | What it can do |
 |---|---|---|
-| admin | SSH to the box as `ADMIN_USER`, without agent forwarding | `runnerbox status`, `runnerbox doctor --passive`, `journalctl`, `runnerbox upgrade` |
+| admin | SSH to the box as `ADMIN_USER`, without agent forwarding | `runnerbox status`, `runnerbox doctor --passive`, `runnerbox doctor --full`, `runnerbox memory`, `runnerbox set`, `journalctl`, `runnerbox upgrade` |
 | root | the hypervisor's console (`qm terminal <VMID>` on Proxmox) | everything below marked **root** |
 
 On a VM the provisioner built, that console is already logged in as root: no
@@ -529,7 +529,8 @@ From the moment files are replaced until `doctor` has passed, a marker in
 
 The emergency route, for when `runnerbox upgrade` cannot do it: the first upgrade
 of a box with 0.2.1 or older, a release that broke the network or the updater, a
-version that was not published, or a change to `box.env`. A box in a container
+version that was not published, or a change to `box.env` that
+[`runnerbox set`](#changing-a-setting) does not make. A box in a container
 (`ACCEPT_SHARED_HOST_KERNEL=yes`) is always upgraded this way.
 
 1. Copy the release to the box and note the SHA-256 the release page gives:
@@ -559,8 +560,8 @@ version that was not published, or a change to `box.env`. A box in a container
    `done`.
 
 **Without a network**, use a release that is already on the box. The updater keeps
-the last two, and one installed from the console or by the provisioner is still in
-`/root` (**root**):
+the last two and the installer a copy of the one it installed, and what the
+provisioner or you unpacked is still in `/root` (**root**):
 
 ```sh
 ls -d /var/lib/runnerbox-update/releases/* /root/runnerbox-*
@@ -594,17 +595,94 @@ too. In both cases, run the installer again.
 **Rollback** from the console is the older release's installer, with the config
 that release was installed with: an older release refuses keys added after it. It
 keeps a newer runner; see below to go back. Version 0.2.1 and older know nothing
-of the update socket and the recorded version, so remove both after going back to
+of the two sockets and the recorded version, so remove them after going back to
 one of them (**root**):
 
 ```sh
-systemctl disable --now runnerbox-update.socket
+systemctl disable --now runnerbox-update.socket runnerbox-admin.socket
 rm -r /var/lib/runnerbox-update
 ```
 
-To change a value in `box.env` that only the controller reads (repositories,
-intervals, alerts, heartbeat), `systemctl reload runnerbox-controller` is
-enough. For slots, sizes, labels or network values, run the installer again.
+## Changing a setting
+
+`runnerbox status` lists the box's settings, as the controller reads them, under
+`settings:`. It never shows `HEARTBEAT_URL`: whoever has that address can keep
+the alert quiet.
+
+The admin can change five of them, one at a time, without root:
+
+```sh
+runnerbox set SLOTS=3
+runnerbox status
+```
+
+| Setting | Limits |
+|---|---|
+| `SLOTS` | 1 to `SLOTS_MAX`, and no more than the slot disk holds at `SLOT_DISK_GB` each |
+| `MAX_SLOTS_PER_REPO` | 1 to `SLOTS_MAX` |
+| `SLOT_MEMORY_MAX` | a size such as `1536M` or `2G`, from `512M` to the box's memory |
+| `POLL_INTERVAL` | 10 to 300 seconds |
+| `SLOT_FS_MIN_FREE_PERCENT` | 1 to 50 |
+
+It prints `accepted`, or why the box refused. A refusal changes nothing. The box
+then runs the installer of the version it has, with the new value: it stops new
+jobs, waits up to `DRAIN_WAIT_MINUTES` for running ones, applies the value,
+restarts the slots and runs `doctor`. So even a small change waits for the running
+jobs, and none is cut off. `last change` in `runnerbox status` says how it ended:
+
+- `done`: the new value is in use. `last update` shows the same installer run,
+  from the version the box has to itself.
+- `did not start`: nothing was changed, for instance because a job outlasted the
+  wait. Ask again later.
+- `failed, the settings are back as they were`: the box runs with the old value
+  and takes jobs. The reason is in `journalctl -u 'runnerbox-admin@*'`. Putting
+  the old value back waits for a slot that does not get ready, which takes 10
+  minutes and needs a `DRAIN_WAIT_MINUTES` of at least 10.
+- `failed`: the old value could not be put back either, and the box takes no job:
+  go to [upgrade-failed](#upgrade-failed).
+
+**How many slots?** `runnerbox memory` lists the most memory each recent job used:
+when it ended, the slot, how long the slot ran, and the peak. It shows numbers
+only, and none of the text jobs write to the journal. The peak includes file
+cache, which the kernel takes back when memory is short, so a job can do with
+less. The box does not refuse a `SLOTS` whose slots could together use more than
+its memory. Leave 1 GB for the box itself. More slots can need a bigger slot disk
+too, which is grown on the hypervisor.
+
+`runnerbox doctor --full` runs the same full check as `runnerbox doctor` does as
+root, and ends with the same exit code. It borrows an idle slot for a few minutes.
+While an upgrade or a change runs, it is refused.
+
+Everything else in `box.env` stays with root, on the console. For a value that
+only the controller reads (repositories, alerts, heartbeat), edit
+`/etc/runnerbox/box.env` and run `systemctl reload runnerbox-controller`. For
+sizes, labels or network values, [run the installer again](#from-the-console).
+
+### A key limited to some commands
+
+To let a person or an agent do less than the admin, give their SSH key a fixed
+list of commands, with `command=` in front of the key and a script of yours that
+compares `SSH_ORIGINAL_COMMAND` with the list. The list is not part of this
+project. Compare the whole line, and refuse anything that is not exactly one of
+these forms:
+
+| Command, in full | What it does | What it gives away |
+|---|---|---|
+| `runnerbox status` | reads | the settings, with the repositories and network addresses in them |
+| `runnerbox doctor --passive` | reads | the box's state, kernel and accounts |
+| `runnerbox memory` | reads the journal | times and sizes only |
+| `runnerbox doctor --full` | runs the root probes, borrows a slot | the same as `--passive`, and what the probes reached |
+| `runnerbox set KEY=VALUE` | changes the setting | nothing |
+
+For `runnerbox set`, `KEY` is one of the five settings above and `VALUE` is only
+digits, with one `M` or `G` after them for `SLOT_MEMORY_MAX`:
+`^runnerbox set (SLOTS|MAX_SLOTS_PER_REPO|POLL_INTERVAL|SLOT_FS_MIN_FREE_PERCENT)=[0-9]{1,4}$`
+and `^runnerbox set SLOT_MEMORY_MAX=[0-9]{1,6}[MG]$`. The box checks the limits
+itself. Whoever may run it can lower the box's capacity, or keep it busy with
+changes, but reaches no secret and no network rule.
+
+Do not put `journalctl`, `runnerbox upgrade` or a shell on such a list. The
+journal carries text that jobs wrote, and `upgrade` can install an old version.
 
 ## Upgrading the runner
 

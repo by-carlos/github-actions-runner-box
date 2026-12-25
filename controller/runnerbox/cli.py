@@ -20,6 +20,9 @@ SUBCOMMANDS: dict[str, str] = {
     "failover": "runnerbox.cmd_failover",
     "runner-upgrade": "runnerbox.cmd_runner_upgrade",
     "upgrade": "runnerbox.cmd_upgrade",
+    "set": "runnerbox.cmd_set",
+    "memory": "runnerbox.cmd_memory",
+    "admin-service": "runnerbox.admin_service",
 }
 
 USAGE = "usage: runnerbox {" + ",".join(SUBCOMMANDS) + "} [args...]"
