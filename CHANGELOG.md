@@ -17,6 +17,10 @@ All notable changes to this project are documented here. The format is
 
 ### Fixed
 
+- `runnerbox doctor`, run as root, no longer fails its `SSH users` check on a
+  box nobody has connected to since it booted. sshd does not print its settings
+  while `/run/sshd` is missing, so `doctor` now creates it, as the installer
+  does. When sshd still refuses, the finding shows sshd's own error.
 - The estate-pattern scan now sees what a merge commit changed, so a private
   detail typed while resolving a conflict no longer passes the pre-push hook or
   the history scan. It also names every matching commit, and `tools/check.py`

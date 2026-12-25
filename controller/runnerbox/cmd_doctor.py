@@ -304,12 +304,21 @@ def check_modes(box: Box, report: Report) -> None:
             report.add(OK, name, have)
 
 
-def ssh_users(box: Box) -> list[str] | None:
-    """The accounts AllowUsers names; None when that cannot be told."""
+def ssh_users(box: Box) -> tuple[list[str] | None, str]:
+    """The accounts AllowUsers names; None and the reason when that cannot be told."""
     if box.euid == 0:
+        # sshd wants this directory even to print its settings; with socket
+        # activation it is missing until the first connection. One that exists
+        # is left alone, and any failure here is sshd's to report.
+        with suppress(OSError):
+            folder = box.path("/run/sshd")
+            folder.mkdir()
+            folder.chmod(0o755)  # whatever the umask
         proc = box.run(["sshd", "-T"])
         if proc.returncode != 0:
-            return None
+            lines = [line.strip() for line in proc.stderr.splitlines()]
+            why = "; ".join(filter(None, lines)) or f"sshd -T gave exit code {proc.returncode}"
+            return None, cmd_status.clean(why)
         text = proc.stdout
     else:  # sshd -T needs the host keys; the files themselves are public
         text = ""
@@ -317,10 +326,10 @@ def ssh_users(box: Box) -> list[str] | None:
         try:
             for path in (*sorted(folder.glob("sshd_config.d/*.conf")), folder / "sshd_config"):
                 text += path.read_text(errors="replace") + "\n"
-        except OSError:
-            return None
+        except OSError as exc:
+            return None, exc.strerror or type(exc).__name__
     names = re.findall(r"^[ \t]*allowusers[ \t]+(.*)$", text, re.I | re.M)
-    return [user.split("@")[0] for line in names for user in line.split()]
+    return [user.split("@")[0] for line in names for user in line.split()], ""
 
 
 def sudo_finding(box: Box, user: str, itself: bool) -> Finding:
@@ -345,9 +354,10 @@ def sudo_finding(box: Box, user: str, itself: bool) -> Finding:
 
 def check_sudo(box: Box, report: Report, admin: str | None) -> None:
     """Neither the admin user nor anyone SSH lets in may become root (D14)."""
-    admitted = ssh_users(box)
+    admitted, why = ssh_users(box)
     if admitted is None:
-        report.add(FAIL if box.euid == 0 else SKIP, "SSH users", "sshd's settings are not readable")
+        text = f"sshd's settings are not readable: {why}"
+        report.add(FAIL if box.euid == 0 else SKIP, "SSH users", text)
     elif not admitted:
         report.add(FAIL, "SSH users", "no AllowUsers: SSH lets every account in")
     elif any(set(user) & set("*?!") for user in admitted):
