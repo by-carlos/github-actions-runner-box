@@ -8,7 +8,7 @@ included, can run any code on the box. The box is built so that this reaches
 nothing else: not your network, not the GitHub credential, not the next job and
 not the job running beside it.
 
-**Status: v0.3.0 is the current release.** Before v0.1.0, the first release,
+**Status: v0.4.0 is the current release.** Before v0.1.0, the first release,
 the Proxmox provisioner built a fresh VM behind a router segment, and on that VM
 `doctor` passed as root before and after a reboot, a job from a private
 repository ran, and a job from a public repository got no runner. A killed
@@ -17,9 +17,12 @@ a box has been upgraded with the installer, `runner-upgrade` has been tried on
 it, its metrics ports have been scraped, and the
 [sandbox fix in v0.2.1](CHANGELOG.md) has been tried with real jobs and a
 reboot. The commands v0.3.0 adds for reading and changing settings have been tried
-on it too, in a release candidate. Going back to an older release, the recovery
-from a failed upgrade or setting, and the OpenWrt script have only been tested
-against stand-ins, and so has the box updating itself.
+on it too, in a release candidate. The OpenWrt script has been applied to a real
+fw3 router, and `doctor` passed on a box behind it; it has not run on real fw4
+hardware. The DHCP check v0.4.0 adds has run on a test box where nothing
+answered. Its finding a server, going back to an older release, the recovery from
+a failed upgrade or setting, and the box updating itself have only been tested
+against stand-ins.
 
 ## How it works
 

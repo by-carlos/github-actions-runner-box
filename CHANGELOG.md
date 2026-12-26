@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format is
 
 ## [Unreleased]
 
+## [0.4.0]
+
+The OpenWrt CI segment serves no DHCP any more, and the box checks that no DHCP
+server answers it. Do the router step under Changed before you upgrade a box on
+a router segment.
+
 ### Added
 
 - A root probe that asks the network for an address, as a new client and as a
