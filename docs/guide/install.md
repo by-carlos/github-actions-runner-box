@@ -59,7 +59,8 @@ A CI VLAN and firewall zone on the router. Follow
 
 - forwarding to the WAN only, with a reject for the
   [reject set](#the-reject-set) in front of it;
-- input to the router: DHCP only, with a public DNS resolver handed out;
+- no input to the router and no DHCP, so the VM has a fixed address and a
+  public DNS resolver of its own;
 - IPv6 off on the CI device, the zone covering both families;
 - from the trusted side: TCP 22 and, when enabled, the metrics ports, which
   `METRICS_CIDR` can give to your scraper alone.
@@ -168,7 +169,7 @@ The ones that are easy to get wrong:
 | `GITHUB_APP_KEY_FILE` | `/etc/runnerbox/app-key.pem` with the provisioner |
 | `RUNNER_LABELS` | the label your jobs will use, for example `runnerbox` |
 | `SLOT_DISK_SHARED` | `no` with the provisioner |
-| `DNS_RESOLVER` | a public resolver, for example one of the router's `CI_DNS`. Only the provisioner applies it; [without Proxmox](#without-proxmox) you set the VM's resolver yourself |
+| `DNS_RESOLVER` | a public resolver, never your router or another host on the LAN. Only the provisioner applies it; [without Proxmox](#without-proxmox) you set the VM's resolver yourself |
 | `ROUTER_WAN_IP` | the router's fixed public address, or empty |
 | `TRUSTED_SSH_CIDR` | your workstation and the hypervisor |
 | `PROBE_TRUSTED_TARGET` | a port that **is listening** on the hypervisor, for example its web interface, `192.0.2.20:8006` |
@@ -183,9 +184,9 @@ Start with `SLOTS=2`. The tested size is 1 vCPU, 2 GB of memory
 
 **`provisioner.env`** from
 [`provisioner.env.example`](../../provisioners/proxmox-vm/provisioner.env.example).
-`VLAN_TAG` is the CI VLAN's id, or empty on a flat LAN. `VM_ADDRESS` is fixed
-and outside the DHCP pool; with a segment, `VM_GATEWAY` is the router's address
-on it.
+`VLAN_TAG` is the CI VLAN's id, or empty on a flat LAN. `VM_ADDRESS` is fixed:
+with a segment, an address in its subnet, and `VM_GATEWAY` the router's address
+on it; on a flat LAN, outside the DHCP pool.
 
 **Administrator's public keys:** one file with the SSH public keys that may log
 in to the box. The installer keeps its own copy in
@@ -228,13 +229,14 @@ codes. It also explains why you must not snapshot or replicate this VM.
 
 ### Without Proxmox
 
-On your own fresh Ubuntu 24.04 VM: turn IPv6 off, set the VM's DNS resolver to a
-public one, mount a separate XFS filesystem with `prjquota` on
+On your own fresh Ubuntu 24.04 VM: turn IPv6 off, give the VM a fixed address,
+set its DNS resolver to a public one, mount a separate XFS filesystem with `prjquota` on
 `/srv/runnerbox/slots`, put the release, `box.env`, the public keys and the App
 key (on a tmpfs such as `/run`) on it.
 
-Do not leave the resolver to DHCP, and do not count on `DNS_RESOLVER`, which the
-installer does not apply. A resolver on your LAN is blocked by a correct outside
+Do not leave the address or the resolver to DHCP: the router segment serves
+none. Do not count on `DNS_RESOLVER` either, which the installer does not apply.
+A resolver on your LAN is blocked by a correct outside
 layer, so jobs resolve nothing. Without that layer, it tells jobs the names of
 your LAN's hosts.
 

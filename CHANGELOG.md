@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format is
 
 ## [Unreleased]
 
+### Changed
+
+- **The OpenWrt CI segment serves no DHCP and takes no input on the router.**
+  Before you run the new `ci-segment.sh`, check that the box has a fixed address
+  and a public DNS resolver; the provisioner sets both. Delete `CI_DHCP_START`,
+  `CI_DHCP_LIMIT` and `CI_DNS` from `network.env`, which the script now refuses.
+  `runnerbox upgrade` does not change the router.
+
+### Security
+
+- A job that became root on the box could register a name in the router's DNS
+  through DHCP, also with an address from the LAN's range. Run `ci-segment.sh`
+  again to close it.
+
 ## [0.3.0]
 
 A box can update itself to a published version when its admin asks, and a failed

@@ -27,9 +27,6 @@ CONFIG = {
     "CI_VLAN_ID": "20",
     "CI_ROUTER_IP": "192.0.2.1",
     "CI_NETMASK": "255.255.255.0",
-    "CI_DHCP_START": "100",
-    "CI_DHCP_LIMIT": "20",
-    "CI_DNS": "9.9.9.9,1.1.1.1",
     "ROUTER_WAN_IP": "203.0.113.7",
     "TRUSTED_SSH_CIDR": "198.51.100.8,198.51.100.16/28",
     "METRICS_PORTS": "9100,9101",
@@ -116,12 +113,31 @@ def test_apply_runs_exactly_the_golden_batch_then_commits_and_reloads(router):
 def test_every_section_starts_empty_so_a_second_run_adds_no_duplicates():
     lines = GOLDEN.read_text().splitlines()
     sections = [line for line in dict.fromkeys(lines) if re.fullmatch(r"set \w+\.\w+=\w+", line)]
-    assert len(sections) == 9
+    # An earlier version's DHCP rule is only removed.
+    sections.remove("set firewall.ci_dhcp=rule")
+    assert len(sections) == 8
     for line in sections:
         name = line.split()[1].split("=")[0]
         start = lines.index(line)
         assert lines[start : start + 3] == [line, f"delete {name}", line]
         assert not any(f" {name}." in earlier for earlier in lines[:start])
+
+
+def test_no_dhcp_on_the_segment_and_nothing_let_into_the_router(router):
+    lines = router.run().stdout.splitlines()
+    # ignore, not a missing section: dnsmasq would still answer, from the LAN's
+    # pool, a request that claims to be relayed from the LAN.
+    assert "set dhcp.ci.ignore='1'" in lines
+    assert not [line for line in lines if line.startswith(("add_list dhcp.", "set dhcp.ci.start"))]
+    start = lines.index("set firewall.ci_dhcp=rule")
+    assert lines[start + 1] == "delete firewall.ci_dhcp"
+    assert not [line for line in lines if line.startswith("set firewall.ci_dhcp.")]
+
+
+@pytest.mark.parametrize("key", ["CI_DHCP_START", "CI_DHCP_LIMIT", "CI_DNS"])
+def test_a_dhcp_key_of_an_earlier_version_is_refused(router, key):
+    router.config.write_text(f"{key}=1\n")
+    refused(router, 1, "unknown-key")
 
 
 NO_METRICS_RULE = "set firewall.ci_metrics=rule\ndelete firewall.ci_metrics\n"
@@ -211,8 +227,8 @@ def test_the_parser_follows_the_shared_config_rules(router, verdict, line, expec
 
 def test_the_config_is_never_run_as_shell(router, tmp_path):
     marker = tmp_path / "ran"
-    router.write({**CONFIG, "CI_DNS": f"$(touch {marker})"})
-    refused(router, 7, "value")
+    router.write({**CONFIG, "TRUSTED_SSH_CIDR": f"$(touch {marker})"})
+    refused(router, 6, "value")
     assert not marker.exists()
 
 
@@ -254,11 +270,6 @@ BAD_VALUES = [
     ("CI_ROUTER_IP", "192.0..1"),
     ("CI_ROUTER_IP", "2001:db8::1"),
     ("CI_NETMASK", "24"),
-    ("CI_DHCP_START", "x"),
-    ("CI_DHCP_LIMIT", "0"),
-    ("CI_DNS", "9.9.9.9,,1.1.1.1"),
-    ("CI_DNS", "9.9.9.9,"),
-    ("CI_DNS", "dns.example.invalid"),
     ("ROUTER_WAN_IP", "203.0.113.0/24"),
     ("TRUSTED_SSH_CIDR", "198.51.100.0/33"),
     ("TRUSTED_SSH_CIDR", "198.51.100.0/"),
