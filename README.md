@@ -19,9 +19,10 @@ it, its metrics ports have been scraped, and the
 reboot. The commands v0.3.0 adds for reading and changing settings have been tried
 on it too, in a release candidate. The OpenWrt script has been applied to a real
 fw3 router, and `doctor` passed on a box behind it; it has not run on real fw4
-hardware. The DHCP check v0.4.0 adds has run on a test box where nothing
-answered. Its finding a server, going back to an older release, the recovery from
-a failed upgrade or setting, and the box updating itself have only been tested
+hardware. A box has updated itself from v0.3.0 to v0.4.0 with
+`runnerbox upgrade`. The DHCP check v0.4.0 adds has run on that box and a test
+box, where nothing answered. Its finding a server, going back to an older
+release, and the recovery from a failed upgrade or setting have only been tested
 against stand-ins.
 
 ## How it works
