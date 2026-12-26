@@ -130,14 +130,14 @@ removed a slot and made it again, one refused value, `runnerbox doctor --full`,
 `runnerbox memory`, and real jobs. Before v0.4.0: `ci-segment.sh` on a real fw3
 router, with `runnerbox doctor --full` passing on a box behind it, and the DHCP
 root probe on a test box, during an upgrade and from its service, with nothing
-answering.
+answering. With v0.4.0: `runnerbox upgrade` from v0.3.0, with its socket and
+updater, and the DHCP root probe during it, with nothing answering.
 
-Tested against stand-ins only: the DHCP probe finding a server, rollback,
-`runnerbox upgrade` with its socket and updater, the marker of a failed upgrade,
-the way back from a setting that fails, and the other three settings of
-`runnerbox set`. The firewall for a flat LAN is documented and not tested at all.
-Other changes made after v0.1.0 have not been checked one by one on a real
-box.
+Tested against stand-ins only: the DHCP probe finding a server, rollback, the
+marker of a failed upgrade, the way back from a setting that fails, and the other
+three settings of `runnerbox set`. The firewall for a flat LAN is documented and
+not tested at all. Other changes made after v0.1.0 have not been checked one by
+one on a real box.
 
 On your own box, `runnerbox doctor` as root is the check that the network layers
 hold.
