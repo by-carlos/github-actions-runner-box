@@ -124,13 +124,15 @@ On a real Proxmox host, behind a router segment, before v0.1.0 was released:
 
 Since v0.1.0, on a box: upgrades with the installer, `runner-upgrade`, a scrape
 of the metrics ports, and the slot sandbox changes of v0.2.1 with real jobs and
-a reboot.
+a reboot. With v0.3.0-rc.1: `runnerbox set` for `POLL_INTERVAL` and `SLOTS`, which
+removed a slot and made it again, one refused value, `runnerbox doctor --full`,
+`runnerbox memory`, and real jobs.
 
-Tested against stand-ins only: rollback, removing a slot, `runnerbox upgrade`
-with its socket and updater, the marker of a failed upgrade, `runnerbox set`,
-`runnerbox doctor --full` and their socket, `runnerbox memory`, and
-`ci-segment.sh` on a real router. The firewall for a flat LAN is documented and not tested at all.
-Other changes made after v0.1.0 have not been checked one by one on a real
+Tested against stand-ins only: rollback, `runnerbox upgrade` with its socket and
+updater, the marker of a failed upgrade, the way back from a setting that fails,
+the other three settings of `runnerbox set`, and `ci-segment.sh` on a real
+router. The firewall for a flat LAN is documented and not tested at all. Other
+changes made after v0.1.0 have not been checked one by one on a real
 box.
 
 On your own box, `runnerbox doctor` as root is the check that the network layers
