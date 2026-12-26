@@ -80,6 +80,14 @@ box_installed() { [[ -f $(rb_path "$RB_UNIT_DIR/runnerbox-controller.service") ]
 lock_box() {
 	local file fd
 	file=$(rb_path "$RB_LOCK_FILE")
+	# Whoever started this run may hold the lock and hand it down, as an open file
+	# (controller/runnerbox/admin_service.py). Taking it again there is no wait.
+	if [[ -n ${RB_LOCK_FD:-} ]]; then
+		[[ $RB_LOCK_FD =~ ^[0-9]+$ && /proc/self/fd/$RB_LOCK_FD -ef $file ]] &&
+			flock -n "$RB_LOCK_FD" && return 0
+		warn "RB_LOCK_FD does not hold the lock $RB_LOCK_FILE; nothing was changed"
+		return 1
+	fi
 	mkdir -p -- "$(dirname -- "$file")" || return 1
 	# Root's alone: whoever can open the file can hold the lock.
 	(umask 077 && : >>"$file") || return 1

@@ -14,15 +14,19 @@ from pathlib import Path
 
 import pytest
 
-from runnerbox import admin_service, cmd_status, update_state
+from runnerbox import admin_service, cmd_doctor, cmd_status, update_state
 from runnerbox.box_settings import GIB, Capacity
+from runnerbox.cmd_status import FAIL, Finding
+from runnerbox.slots import DiskFree
+from test_doctor import FakeBox
 from test_installer import VALUES
 from test_installer import Box as StagedBox
 
 FOLDER = "/var/lib/runnerbox-update"
 CONFIG = "/etc/runnerbox/box.env"
 SECRET = VALUES["HEARTBEAT_URL"]
-ROOMY = Capacity(memory=8 * GIB, slot_disk=200 * GIB)
+FREE = DiskFree(Path("/"), 40.0, 90.0)
+ROOMY = Capacity(memory=8 * GIB, slot_disk=200 * GIB, slot_disk_free=FREE)
 
 
 class Service:
@@ -39,6 +43,8 @@ class Service:
             },
         )
         self.box.capacity = lambda: self.capacity
+        self.failing: list[Finding] = []  # what doctor finds before the change
+        self.box.failures = lambda values: self.failing
 
     def ask(self, line: str | bytes) -> tuple[int, str]:
         """What the service ends with, and what the asker is told."""
@@ -205,6 +211,46 @@ def test_a_job_that_outlasts_the_wait_leaves_everything_as_it_was(service):
     assert "rbslot3" not in staged.read("/etc/passwd")
 
 
+def test_no_other_installer_can_come_in_between(service, monkeypatch):
+    """The lock is held from the first look at the box until the end, also while the
+    old settings are put back."""
+    seen = []
+
+    def busy(place: str) -> None:
+        with service.box.lock.open("a") as other:
+            try:
+                fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                seen.append(place)
+
+    install = admin_service.install
+
+    def watched(box, release, config_file, lock):
+        busy(config_file.name)
+        code = install(box, release, config_file, lock)
+        busy(config_file.name)
+        return code
+
+    monkeypatch.setattr(admin_service, "install", watched)
+    service.box.failures = lambda values: busy("look") or []
+    service.give_up_on_slots_soon()
+    service.box.environment["MOCK_FAIL"] = r"^systemctl restart runnerbox-slot@3"
+    assert service.ask("set SLOTS=3\n") == (1, "accepted\n")
+    assert service.change.result == "put-back"
+    assert seen == ["look", "new.env", "new.env", "old.env", "old.env"]
+    with service.box.lock.open("a") as other:  # and it is let go
+        fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def test_a_comment_may_hold_any_byte(service):
+    path = service.staged.path(CONFIG)
+    odd = b"# caf\xc3\xa9 \xff\x85 \xe2\x80\xa8 SLOTS=9\n"
+    path.write_bytes(odd + path.read_bytes())
+    assert service.ask("set POLL_INTERVAL=60\n") == (0, "accepted\n")
+    assert path.read_bytes().startswith(odd)
+    assert b"\nPOLL_INTERVAL=60\n" in path.read_bytes()
+
+
 def test_a_failed_change_puts_the_old_settings_back(service):
     """Slot 3 does not come up: the box goes back to two slots and takes jobs."""
     before = service.staged.read(CONFIG)
@@ -312,6 +358,74 @@ def test_nothing_is_changed_beside_an_upgrade(service):
     assert "an upgrade is under way" in service.refusal("set SLOTS=3\n")
 
 
+@pytest.mark.parametrize(
+    ("change", "finding"),
+    [
+        ("POLL_INTERVAL=60", Finding(FAIL, "health", "slot-quarantined-long")),
+        ("POLL_INTERVAL=60", Finding(FAIL, "health", "disk-low")),
+        ("SLOTS=3", Finding(FAIL, "root probes", "gateway DNS: could not be made: stub")),
+        ("SLOT_FS_MIN_FREE_PERCENT=5", Finding(FAIL, "IPv6", "must be off")),
+    ],
+)
+def test_a_box_whose_doctor_fails_already_is_left_as_it_is(service, change, finding):
+    """That doctor would fail with the old settings too, and the box would end with a
+    marker and no jobs, over a change that had nothing to do with it."""
+    service.failing = [finding]
+    reason = service.refusal(f"set {change}\n")
+    assert reason.startswith("`doctor` fails already")
+    assert reason.endswith(f"{finding.name}: {finding.text}")
+    service.failing = [finding, finding]
+    assert service.refusal(f"set {change}\n").endswith(" (and 1 more)")
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [("SLOTS=3", "queue-stuck"), ("SLOT_FS_MIN_FREE_PERCENT=5", "disk-low")],
+)
+def test_what_the_change_itself_puts_right_does_not_stop_it(service, change, reason):
+    service.failing = [Finding(FAIL, "health", reason, "docs/operations.md#x")]
+    assert service.ask(f"set {change}\n") == (0, "accepted\n")
+
+
+def test_a_disk_without_inodes_is_not_put_right_by_less_free_space(service):
+    service.capacity = Capacity(8 * GIB, 200 * GIB, DiskFree(Path("/"), 40.0, 2.0))
+    service.failing = [Finding(FAIL, "health", "disk-low")]
+    assert "disk-low" in service.refusal("set SLOT_FS_MIN_FREE_PERCENT=5\n")
+
+
+def test_a_quarantined_slot_is_not_removed(service):
+    """Lowering SLOTS and raising it again would clear the quarantine, which is root's."""
+    marker = service.staged.write("/run/runnerbox/state/2/quarantined", "")
+    assert "slot 2 is quarantined" in service.refusal("set SLOTS=1\n")
+    assert service.ask("set SLOTS=3\n")[0] == 0
+    assert marker.exists()
+
+
+def test_a_drain_set_by_hand_is_not_ended(service):
+    service.staged.write("/run/runnerbox/drain", "")
+    assert "the box is draining" in service.refusal("set SLOTS=3\n")
+
+
+def test_what_doctor_fails_now(service, tmp_path, monkeypatch):
+    """The look itself: the root probes by the box's own command, the rest here."""
+    fake = FakeBox(tmp_path / "sound")
+    fake.status["health"]["failing"] = [{"reason": "disk-low"}]
+    fake.write_status()
+    monkeypatch.setattr(cmd_doctor, "Box", lambda root, config: fake)
+    box = admin_service.Box(service.staged.root, service.box.environment)
+    doctor(service, 'echo "ok   a: b"; echo "FAIL root probe x: reached"; exit 1')
+    found = box.failures({"ADMIN_USER": "admin"})
+    assert [(f.name, f.text) for f in found] == [
+        ("root probes", "root probe x: reached"),
+        ("health", "disk-low"),
+    ]
+    assert fake.tried == []  # no probe of its own, and no slot borrowed
+    doctor(service, '[[ "$*" == "doctor --root-probes" ]]')
+    assert [f.text for f in box.failures({})] == ["disk-low"]
+    doctor(service, "exit 2")
+    assert box.failures({})[0].text == "did not run"
+
+
 def test_a_box_without_a_kept_release_is_refused(service):
     version = service.staged.path(f"{FOLDER}/version")
     for recorded in ("1.0.1", "../../../tmp", "unreleased"):
@@ -411,7 +525,7 @@ def test_status_shows_how_a_change_went(service):
 @pytest.mark.parametrize(
     ("result", "said"),
     [
-        ("under-way", "started 2027-01-15 08:00 UTC, not over yet"),
+        ("under-way", "started 2027-01-15 08:00 UTC, not over yet or interrupted"),
         ("not-started", "2027-01-15 08:01 UTC, did not start, nothing was changed"),
         ("put-back", "2027-01-15 08:01 UTC, failed, the settings are back as they were"),
         ("failed", "2027-01-15 08:01 UTC, failed"),
@@ -436,4 +550,5 @@ def test_the_boxs_size_is_read(tmp_path):
     meminfo.write_text("MemTotal:        4026532 kB\nMemFree:  1 kB\n")
     found = admin_service.capacity(tmp_path, meminfo)
     assert found.memory == 4026532 * 1024 and found.slot_disk > 0
+    assert 0 <= found.slot_disk_free.free_percent <= 100
     assert admin_service.capacity(tmp_path / "gone", tmp_path / "gone") == Capacity(None, None)

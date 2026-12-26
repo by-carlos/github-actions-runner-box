@@ -19,7 +19,7 @@ from runnerbox import box_settings, request
 SOCKET = "/run/runnerbox-admin.sock"
 UNIT = "runnerbox-admin.socket"
 JOURNAL = "journalctl -u 'runnerbox-admin@*'"
-ANSWER_WITHIN = 180.0  # seconds; the service tries the change out before it answers
+ANSWER_WITHIN = 600.0  # seconds; the service checks the box before it answers
 
 
 def _change(text: str) -> str:

@@ -184,7 +184,7 @@ CHANGE_RESULTS = {
 def change_text(change: update_state.Change) -> str:
     text = f"{change.key} from {change.origin or 'not set'} to {change.target}"
     if change.result == update_state.UNDER_WAY:
-        return f"{text}, started {moment(change.started)}, not over yet"
+        return f"{text}, started {moment(change.started)}, not over yet or interrupted"
     return f"{text}, {moment(change.ended)}, {CHANGE_RESULTS.get(change.result, change.result)}"
 
 

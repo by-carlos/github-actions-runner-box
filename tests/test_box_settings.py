@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from runnerbox import box_settings
 from runnerbox.box_settings import GIB, SETTABLE, Capacity, Refused, check_box, parse
 from runnerbox.config import KNOWN_KEYS
+from runnerbox.slots import DiskFree
 
 BOX = {"SLOTS": "2", "SLOTS_MAX": "4", "SLOT_DISK_GB": "15", "SLOT_MEMORY_MAX": "2G"}
 ROOMY = Capacity(memory=8 * GIB, slot_disk=200 * GIB)
@@ -119,6 +122,15 @@ def test_a_slot_gets_no_more_memory_than_the_box_has():
         check_box("SLOT_MEMORY_MAX", "8193M", BOX, ROOMY)
     with pytest.raises(Refused, match="could not be read"):
         check_box("SLOT_MEMORY_MAX", "1G", BOX, Capacity(memory=None, slot_disk=None))
+
+
+def test_no_more_free_space_is_asked_for_than_there_is():
+    box = Capacity(None, None, DiskFree(Path("/"), 20.4, 0.0))
+    check_box("SLOT_FS_MIN_FREE_PERCENT", "20", BOX, box)
+    with pytest.raises(Refused, match="has 20% free, so no slot would get a job"):
+        check_box("SLOT_FS_MIN_FREE_PERCENT", "21", BOX, box)
+    with pytest.raises(Refused, match="could not be read"):
+        check_box("SLOT_FS_MIN_FREE_PERCENT", "5", BOX, Capacity(None, None))
 
 
 def test_a_box_config_that_makes_no_sense_is_a_refusal():

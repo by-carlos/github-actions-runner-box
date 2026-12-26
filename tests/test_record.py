@@ -341,3 +341,15 @@ def test_a_build_without_a_version_is_not_kept(box):
     (box.release / "VERSION").unlink()
     assert box.install().returncode == 0
     assert [p.name for p in box.path(f"{FOLDER}/releases").iterdir()] == ["1.0.0"]
+
+
+# --- The lock, handed down by the admin service ----------------------------------------
+
+
+@pytest.mark.parametrize("fd", ["1", "99", "x", "-1"])
+def test_a_lock_that_is_not_the_boxs_is_refused(box, fd):
+    before = box.snapshot()
+    proc = box.install(RB_LOCK_FD=fd)
+    assert proc.returncode == 1
+    assert "RB_LOCK_FD does not hold the lock" in proc.stderr
+    assert box.snapshot() == before

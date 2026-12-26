@@ -622,13 +622,28 @@ runnerbox status
 | `MAX_SLOTS_PER_REPO` | 1 to `SLOTS_MAX` |
 | `SLOT_MEMORY_MAX` | a size such as `1536M` or `2G`, from `512M` to the box's memory |
 | `POLL_INTERVAL` | 10 to 300 seconds |
-| `SLOT_FS_MIN_FREE_PERCENT` | 1 to 50 |
+| `SLOT_FS_MIN_FREE_PERCENT` | 1 to 50, and no more than the slot disk has free now |
 
-It prints `accepted`, or why the box refused. A refusal changes nothing. The box
-then runs the installer of the version it has, with the new value: it stops new
-jobs, waits up to `DRAIN_WAIT_MINUTES` for running ones, applies the value,
-restarts the slots and runs `doctor`. So even a small change waits for the running
-jobs, and none is cut off. `last change` in `runnerbox status` says how it ended:
+It prints `accepted`, or why the box refused, after a check that can take a few
+minutes. A refusal changes nothing. Besides a value outside the limits, the box
+refuses:
+
+- while `doctor` already fails for a reason the change does not put right. Every
+  change ends with `doctor`, so that failure would leave the box taking no job.
+  `runnerbox doctor --full` says what is wrong;
+- fewer slots when a slot that would go is quarantined: removing it would clear
+  the quarantine, which is done [on the console](#slot-quarantined);
+- while the drain flag is set, since the change would end the drain;
+- while an upgrade or another change runs, or after an upgrade that failed.
+
+That check runs the root probes, so an outside layer that is open stops new jobs,
+as after [any other run of them](#outside-layer-open).
+
+Once it has accepted, the box runs the installer of the version it has, with the
+new value: it stops new jobs, waits up to `DRAIN_WAIT_MINUTES` for running ones,
+applies the value, restarts the slots and runs `doctor`. So even a small change
+waits for the running jobs, and none is cut off. `last change` in `runnerbox
+status` says how it ended:
 
 - `done`: the new value is in use. `last update` shows the same installer run,
   from the version the box has to itself.
@@ -639,7 +654,13 @@ jobs, and none is cut off. `last change` in `runnerbox status` says how it ended
   the old value back waits for a slot that does not get ready, which takes 10
   minutes and needs a `DRAIN_WAIT_MINUTES` of at least 10.
 - `failed`: the old value could not be put back either, and the box takes no job:
-  go to [upgrade-failed](#upgrade-failed).
+  go to [upgrade-failed](#upgrade-failed). The check before the change makes this
+  rare, but cannot rule it out: the network can fail during the change, and the
+  probes inside a slot are not part of that check. `runnerbox set` is refused in
+  this state. The console's `/etc/runnerbox/box.env` says which value is there now.
+- `not over yet or interrupted`: the box is still waiting or working, or it was
+  restarted in the middle. After a restart, ask again; when that is refused
+  because an upgrade has failed, go to [upgrade-failed](#upgrade-failed).
 
 **How many slots?** `runnerbox memory` lists the most memory each recent job used:
 when it ended, the slot, how long the slot ran, and the peak. It shows numbers

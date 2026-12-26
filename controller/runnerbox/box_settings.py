@@ -17,6 +17,8 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from runnerbox.slots import DiskFree
+
 # In the order of box.env. A new config key goes here or in NOT_SHOWN: a key in
 # neither is not shown, and a test asks for the decision.
 SHOWN: tuple[str, ...] = (
@@ -74,6 +76,7 @@ class Capacity:
 
     memory: int | None
     slot_disk: int | None
+    slot_disk_free: DiskFree | None = None  # in percent, not bytes
 
 
 def shown(values: Mapping[str, str]) -> dict[str, str]:
@@ -149,6 +152,14 @@ def check_box(key: str, value: str, values: Mapping[str, str], box: Capacity) ->
             raise Refused(
                 f"the slot disk holds {box.slot_disk / GIB:.0f} GB, and {value} slots of"
                 f" {each} GB need {need} GB; grow it on the hypervisor first"
+            )
+    if key == "SLOT_FS_MIN_FREE_PERCENT":
+        if box.slot_disk_free is None:
+            raise Refused("the free space of the slot disk could not be read")
+        if box.slot_disk_free.free_percent < int(value):
+            raise Refused(
+                f"the slot disk has {box.slot_disk_free.free_percent:.0f}% free,"
+                " so no slot would get a job"
             )
     if key == "SLOT_MEMORY_MAX":
         if box.memory is None:
