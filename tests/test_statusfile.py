@@ -75,6 +75,15 @@ def test_it_holds_no_key_material_token_or_heartbeat_url(make, pem):  # noqa: F8
     assert PING_ID not in repr(b.daemon.settings)
 
 
+def test_it_shows_the_settings_but_never_the_heartbeat_address():
+    values = {**config.load(SAMPLE), "HEARTBEAT_URL": f"https://hc.example.invalid/{PING_ID}"}
+    settings = Settings.from_config(values, box="box1")
+    assert settings.heartbeat_url.endswith(PING_ID)
+    assert settings.shown["SLOTS"] == values["SLOTS"]
+    assert "HEARTBEAT_URL" not in settings.shown
+    assert PING_ID not in json.dumps(settings.shown)
+
+
 def test_the_drain_flag_shows_with_its_age(make):  # noqa: F811
     b = make()
     b.ready(1)

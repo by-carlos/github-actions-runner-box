@@ -1,0 +1,19 @@
+# What the admin may ask root for besides an update: `runnerbox set` and
+# `runnerbox doctor --full` write one line here, and nothing else on the box may.
+# A drop-in from the installer, runnerbox-admin.socket.d/box.conf, sets
+# SocketUser= to ADMIN_USER; without it the socket is root's alone.
+[Unit]
+Description=Runner box admin requests
+
+[Socket]
+# Not in /run/runnerbox: the controller's user can write there, and could put a
+# socket of its own under the name.
+ListenStream=/run/runnerbox-admin.sock
+SocketMode=0600
+# As for runnerbox-update.socket: one connection at a time, and Accept=yes because
+# a changed setting runs the installer, which restarts this socket.
+Accept=yes
+MaxConnections=1
+
+[Install]
+WantedBy=sockets.target

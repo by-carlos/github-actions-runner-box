@@ -1,6 +1,6 @@
 """``runnerbox doctor``: is the box sound? (design D8, D14 and D15).
 
-Three ways to run it:
+Four ways to run it:
 
 * ``doctor --passive``, as the admin user: what an unprivileged user can check.
 * ``doctor``, as root: the same, plus the negative probes. Each probe tries
@@ -8,6 +8,8 @@ Three ways to run it:
   namespace, which the box's firewall does not match, so only the layer
   outside the box can stop them. The **slot probes** run as a slot user, in
   the box's namespace and inside a slot's network namespace.
+* ``doctor --full``, as the admin user: the same as root's, run by the box's root
+  service (``admin_service``), which sends back what it prints.
 * ``doctor --root-probes``, from ``runnerbox-probe.timer``: the root probes
   alone.
 
@@ -42,14 +44,14 @@ import sys
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 
-from runnerbox import cmd_status, probes, update_state
+from runnerbox import cmd_set, cmd_status, probes, request, update_state
 from runnerbox import config as config_mod
 from runnerbox.cmd_runner_upgrade import replace_file
 from runnerbox.cmd_status import FAIL, INFO, OK, SKIP, WARN, Finding, StatusUnreadable
@@ -71,7 +73,8 @@ EXIT_FAILED = 1
 EXIT_USAGE = 2
 
 MAX_CLOCK_SKEW = 60.0  # seconds; GitHub refuses an App token request beyond it
-DEFAULT_WAIT = 180.0  # seconds to wait for a free slot
+DEFAULT_WAIT = 180.0  # the least seconds to wait for a free slot
+FULL_WITHIN = 900.0  # seconds; a full run is silent while it waits for a slot
 RUN_SLOT = "/opt/runnerbox/libexec/run-slot"
 PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 # Groups that amount to root (install/lib/users.sh).
@@ -792,11 +795,38 @@ def run_slot_probes(
         report.add(FAIL, "slot probes", str(exc))
 
 
+def slot_wait(values: Mapping[str, str]) -> float:
+    """How long to wait for a free slot. A borrowed one counts only once the controller
+    has finished a cycle, so a long poll interval needs a longer wait."""
+    try:
+        poll = int(values.get("POLL_INTERVAL", "") or 0)
+    except ValueError:  # the controller's to refuse
+        poll = 0
+    return max(DEFAULT_WAIT, 2.0 * poll + 60)
+
+
 # --- Entry point --------------------------------------------------------------------
 
 
 def _stop(number: int, _frame) -> None:
     raise SystemExit(128 + number)  # unlike the default, this runs the clean-up
+
+
+def ask_for_full_run(path: str = cmd_set.SOCKET) -> int:
+    """Have root's service run it; print what it says and end as it ended."""
+    last = ""
+    try:
+        for line in request.ask("doctor\n", path, cmd_set.UNIT, cmd_set.JOURNAL, FULL_WITHIN):
+            if last:
+                print(last, flush=True)
+            last = line
+    except request.Unanswered as why:
+        last = str(why)
+    if match := re.fullmatch(r"exit (\d{1,3})", last):
+        return int(match[1])
+    problem = last or f"no answer: another request may be running; see {cmd_set.JOURNAL}"
+    print(f"runnerbox doctor: {problem}", file=sys.stderr)
+    return EXIT_FAILED
 
 
 def main(argv: list[str], box: Box | None = None) -> int:
@@ -806,9 +836,14 @@ def main(argv: list[str], box: Box | None = None) -> int:
     which = parser.add_mutually_exclusive_group()
     which.add_argument("--passive", action="store_true", help="no probes; needs no root")
     which.add_argument("--root-probes", action="store_true", help="only the outside-layer probes")
+    which.add_argument(
+        "--full", action="store_true", help="without root: ask the box to run the full doctor"
+    )
     parser.add_argument("--config", type=Path, default=BoxPaths().config, help="box config file")
     parser.add_argument(
-        "--wait", type=float, default=DEFAULT_WAIT, help="seconds to wait for a free slot"
+        "--wait",
+        type=float,
+        help=f"seconds to wait for a free slot, at least {DEFAULT_WAIT:.0f} unless given",
     )
     args = parser.parse_args(argv)
     box = box or Box(config=args.config)
@@ -816,8 +851,10 @@ def main(argv: list[str], box: Box | None = None) -> int:
     if args.passive and box.euid != 0:
         passive(box, report)
         return report.close()
+    if args.full and box.euid != 0:
+        return ask_for_full_run()
     if box.euid != 0:
-        print("runnerbox doctor: run it as root, or with --passive", file=sys.stderr)
+        print("runnerbox doctor: run it as root, or with --full or --passive", file=sys.stderr)
         return EXIT_USAGE
 
     try:
@@ -837,7 +874,8 @@ def main(argv: list[str], box: Box | None = None) -> int:
     if not args.passive:
         run_root_probes(box, report, targets)
     if not (args.passive or args.root_probes):
-        run_slot_probes(box, report, targets, slots, args.wait)
+        wait = slot_wait(values) if args.wait is None else args.wait
+        run_slot_probes(box, report, targets, slots, wait)
     if not args.root_probes:
         passive(box, report, values.get("ADMIN_USER"), probed=not args.passive)
     return report.close()

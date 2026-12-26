@@ -54,8 +54,8 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 
+from runnerbox import box_settings, metrics, statusfile, update_state
 from runnerbox import config as config_mod
-from runnerbox import metrics, statusfile, update_state
 from runnerbox.config import ConfigError, get_list
 from runnerbox.demand import (
     allocate,
@@ -167,6 +167,7 @@ class Settings:
     drain_wait: float = DEFAULT_DRAIN_WAIT_MINUTES * 60.0
     key_file: Path | None = None
     metrics_listen: tuple[str, int] | None = None  # None: no metrics page
+    shown: dict[str, str] = field(default_factory=dict)  # as in the config, for ``status``
 
     @property
     def cap(self) -> int:
@@ -204,6 +205,7 @@ class Settings:
             drain_wait=60.0 * _int(values, "DRAIN_WAIT_MINUTES", 0, DEFAULT_DRAIN_WAIT_MINUTES),
             key_file=Path(values["GITHUB_APP_KEY_FILE"]),
             metrics_listen=metrics_listen,
+            shown=box_settings.shown(values),
         )
 
 
@@ -737,6 +739,7 @@ class Daemon:
             heartbeat=statusfile.heartbeat_info(bool(s.heartbeat_url), self.heartbeat.last),
             flags=report.flags,
             drain_wait=s.drain_wait,
+            settings=s.shown,
         )
         try:
             statusfile.write(status, self.paths.status)

@@ -317,8 +317,8 @@ def test_second_run_changes_no_file(box):
         "systemctl reset-failed runnerbox-controller.service",
         "systemctl try-restart runnerbox-controller.service",
         "systemctl reset-failed runnerbox-controller.service",
-        "systemctl restart runnerbox-controller.service runnerbox-nft.service"
-        " runnerbox-probe.timer runnerbox-update.socket",
+        "systemctl restart runnerbox-admin.socket runnerbox-controller.service"
+        " runnerbox-nft.service runnerbox-probe.timer runnerbox-update.socket",
         "systemctl restart runnerbox-slot@1.service",
         "systemctl restart runnerbox-slot@2.service",
     ]
@@ -563,6 +563,7 @@ def test_units_follow_from_their_files(box):
     assert box.install().returncode == 0
     enabled = (box.state / "enabled").read_text().split()
     assert enabled == [
+        "runnerbox-admin.socket",
         "runnerbox-controller.service",
         "runnerbox-nft.service",
         "runnerbox-probe.timer",

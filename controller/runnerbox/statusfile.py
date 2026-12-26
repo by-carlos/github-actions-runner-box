@@ -1,7 +1,8 @@
 """The secret-free status file (design D14; path in plan decision D-21).
 
 ``/run/runnerbox/status.json`` is what ``status`` and passive ``doctor`` read
-as the admin user. It holds no token, key, JIT configuration or heartbeat URL.
+as the admin user. It holds no token, key, JIT configuration or heartbeat URL:
+the box's settings in it are those of ``box_settings.SHOWN``.
 All times are Unix seconds.
 
 It is written atomically (temporary file, then rename) with mode 0640. Its
@@ -98,6 +99,7 @@ def build(
     heartbeat: dict,
     flags: dict[str, float],
     drain_wait: float,
+    settings: dict[str, str],
 ) -> dict:
     """The status document."""
     drain = flag_info(flags, "drain")
@@ -130,6 +132,7 @@ def build(
         "heartbeat": heartbeat,
         "drain": drain,
         "outside_layer": flag_info(flags, "outside-layer"),
+        "settings": settings,
     }
 
 

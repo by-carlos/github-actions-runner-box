@@ -142,7 +142,7 @@ def test_success_records_the_version_and_removes_the_marker(box):
     assert (last["RESULT"], last["FROM"], last["TO"]) == ("done", "1.0.0", "1.1.0")
     assert "# next release" in box.read(UPDATER)
     names = sorted(path.name for path in box.path(FOLDER).iterdir())
-    assert names == ["last", "version"]  # no temporary file
+    assert names == ["last", "releases", "version"]  # no temporary file
 
 
 def test_doctor_runs_with_a_fresh_marker(box):
@@ -254,7 +254,7 @@ def test_the_drain_ends_only_after_the_failure_is_marked(box):
             f'step_upgrade_abort() {{ cp "$RB_ROOT{FOLDER}/marker" "$MOCK_STATE/seen";'
             ' drain_off; return "$(step_result)"; }\n'
         )
-    assert box.install(MOCK_FAIL="^systemctl restart runnerbox-controller").returncode == 1
+    assert box.install(MOCK_FAIL="^systemctl restart .*runnerbox-controller").returncode == 1
     assert "STATE=failed\n" in (box.state / "seen").read_text()
 
 
@@ -279,19 +279,77 @@ def unit(path: Path) -> configparser.SectionProxy:
     return parser
 
 
-def test_only_the_admin_can_ask_for_an_update(box):
-    socket = unit(SYSTEMD / "runnerbox-update.socket")["Socket"]
+@pytest.mark.parametrize("name", ["runnerbox-update.socket", "runnerbox-admin.socket"])
+def test_only_the_admin_can_ask(box, name):
+    socket = unit(SYSTEMD / name)["Socket"]
     assert socket["SocketMode"] == "0600"
     assert socket["ListenStream"].startswith("/run/")
     assert not socket["ListenStream"].startswith("/run/runnerbox/")  # the controller's
     assert (socket["Accept"], socket["MaxConnections"]) == ("yes", "1")
-    drop_in = "/etc/systemd/system/runnerbox-update.socket.d/box.conf"
+    drop_in = f"/etc/systemd/system/{name}.d/box.conf"
     assert unit(box.path(drop_in))["Socket"]["SocketUser"] == "boxadmin"
     assert box.mode(drop_in) == "644 root:root"
 
 
-def test_the_socket_starts_one_fixed_program():
-    service = unit(SYSTEMD / "runnerbox-update@.service")["Service"]
-    assert service["ExecStart"] == UPDATER
+@pytest.mark.parametrize(
+    ("name", "program"),
+    [("update", UPDATER), ("admin", "/usr/local/bin/runnerbox admin-service")],
+)
+def test_each_socket_starts_one_fixed_program(name, program):
+    service = unit(SYSTEMD / f"runnerbox-{name}@.service")["Service"]
+    assert service["ExecStart"] == program
     assert (service["StandardInput"], service["StandardOutput"]) == ("socket", "journal")
     assert "User" not in service
+
+
+# --- The kept release ----------------------------------------------------------------
+
+
+def test_the_installed_release_is_kept_on_the_box(box):
+    releases = box.path(f"{FOLDER}/releases")
+    assert [p.name for p in releases.iterdir()] == ["1.0.0"]
+    assert box.install().returncode == 0
+    assert sorted(p.name for p in releases.iterdir()) == ["1.0.0", "1.1.0"]
+    kept = releases / "1.1.0"
+    assert sorted(p.name for p in kept.iterdir()) == ["VERSION", "controller", "install"]
+    assert (kept / "VERSION").read_text() == "1.1.0\n"
+    assert "# next release" in (kept / "install/updater/update-box").read_text()
+    assert (kept / "install/install.sh").stat().st_mode & 0o100
+    assert releases.stat().st_mode & 0o777 == 0o700
+
+
+def test_a_changed_build_of_the_same_version_replaces_the_copy(box):
+    assert box.install().returncode == 0
+    (box.release / "install/new-file").write_text("x\n")
+    left = box.path(f"{FOLDER}/releases/.partial.abc")
+    left.mkdir()
+    assert box.install().returncode == 0
+    assert box.path(f"{FOLDER}/releases/1.1.0/install/new-file").exists()
+    assert not left.exists()
+
+
+def test_a_run_from_the_kept_copy_leaves_it_alone(box):
+    assert box.install().returncode == 0
+    box.release = box.path(f"{FOLDER}/releases/1.1.0")
+    before = {str(p): p.stat().st_ino for p in box.release.rglob("*") if p.is_file()}
+    assert box.install().returncode == 0
+    after = {str(p): p.stat().st_ino for p in box.release.rglob("*") if p.is_file()}
+    assert after == before
+
+
+def test_a_build_without_a_version_is_not_kept(box):
+    (box.release / "VERSION").unlink()
+    assert box.install().returncode == 0
+    assert [p.name for p in box.path(f"{FOLDER}/releases").iterdir()] == ["1.0.0"]
+
+
+# --- The lock, handed down by the admin service ----------------------------------------
+
+
+@pytest.mark.parametrize("fd", ["1", "99", "x", "-1"])
+def test_a_lock_that_is_not_the_boxs_is_refused(box, fd):
+    before = box.snapshot()
+    proc = box.install(RB_LOCK_FD=fd)
+    assert proc.returncode == 1
+    assert "RB_LOCK_FD does not hold the lock" in proc.stderr
+    assert box.snapshot() == before

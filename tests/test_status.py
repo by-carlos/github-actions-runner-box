@@ -46,6 +46,7 @@ STATUS = {
     },
     "drain": {"set": False, "age_seconds": None, "stale": False, "section": None},
     "outside_layer": {"set": False, "age_seconds": None},
+    "settings": {"SLOTS": "2", "METRICS_LISTEN": ""},
 }
 SILENT = "docs/operations.md#box-silent"
 
@@ -67,6 +68,9 @@ def test_it_shows_every_item(status):
         "API quota: 4321 of 5000 left, resets in 10min",
         "App key: SHA256:abc, file 3 days old",
         "runner: 2.339.1, registration ends 2027-02-04, runtime ends none known (20 days left)",
+        "settings:",
+        "  SLOTS=2",
+        "  METRICS_LISTEN is not set",
         "ok   controller: wrote its status 5s ago",
         "ok   heartbeat: last ping delivered 4s ago (success)",
         "ok   drain flag: not set",
@@ -276,3 +280,8 @@ def test_main_shows_the_version_with_or_without_a_controller(
     assert code == (0 if controller_ran else 1)
     assert "version: 1.1.0" in shown
     assert shown[0].startswith("box ") is controller_ran
+
+
+def test_a_status_file_of_an_older_controller_has_no_settings(status):
+    del status["settings"]
+    assert not any("settings" in line for line in cmd_status.lines(status, NOW, "box1"))

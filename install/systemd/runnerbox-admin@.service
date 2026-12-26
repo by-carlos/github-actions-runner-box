@@ -1,0 +1,19 @@
+# One request of the admin, started by runnerbox-admin.socket. The service reads
+# one line from the connection and answers it: a changed setting, which it applies
+# with the installer of the installed release, or a full doctor.
+[Unit]
+Description=Runner box admin request
+After=network-online.target
+Wants=network-online.target
+# A failed one leaves nothing behind; its log is in the journal.
+CollectMode=inactive-or-failed
+
+[Service]
+ExecStart=/usr/local/bin/runnerbox admin-service
+StandardInput=socket
+StandardOutput=journal
+StandardError=journal
+Environment=PYTHONDONTWRITEBYTECODE=1
+# No time limit: the installer waits for running jobs (DRAIN_WAIT_MINUTES).
+# No sandbox: the installer writes everywhere a console would let it, and doctor
+# starts units, namespaces and probes of its own.

@@ -7,7 +7,8 @@ All notable changes to this project are documented here. The format is
 ## [Unreleased]
 
 A box can update itself to a published version when its admin asks, and a failed
-upgrade no longer leaves it taking jobs. The upgrade to this version is still
+upgrade no longer leaves it taking jobs. The admin can also read the box's
+settings and change the safe ones without the root console. The upgrade to this version is still
 done from the console.
 
 ### Added
@@ -23,6 +24,16 @@ done from the console.
   upgrade succeeds. This includes one whose final `doctor` fails, also from the
   console: run the installer again once the cause is gone.
 - Tags `vX.Y.Z-rc.N` publish a pre-release.
+- `runnerbox status` lists the box's settings, all but the heartbeat address.
+- `runnerbox set KEY=VALUE`, run by the admin without root, changes `SLOTS`,
+  `MAX_SLOTS_PER_REPO`, `SLOT_MEMORY_MAX`, `POLL_INTERVAL` or
+  `SLOT_FS_MIN_FREE_PERCENT`. The box refuses a value outside its limits or a slot
+  count the slot disk cannot hold, and any change while `doctor` already fails for
+  another reason. It waits for running jobs, and puts the old value back when the
+  new one does not work.
+- `runnerbox doctor --full` lets the admin run the full check without root.
+- `runnerbox memory` lists the most memory each recent job used, for choosing the
+  slot count.
 
 ### Changed
 
@@ -30,6 +41,11 @@ done from the console.
   connections open between reads, so a check takes less time when the box
   serves many repositories. It now connects to `api.github.com` directly: a
   proxy set in the controller's environment is no longer used.
+
+### Fixed
+
+- `runnerbox doctor` waits long enough for the controller when `POLL_INTERVAL` is
+  above about two minutes. It could fail on a sound box.
 
 ## [0.2.1]
 

@@ -87,8 +87,8 @@ def test_order_drain_wait_replace_restart_slot_by_slot_undrain(box):
         "drain=on files=old systemctl reset-failed runnerbox-controller.service",
         "drain=on files=old systemctl try-restart runnerbox-controller.service",
         "drain=on files=new systemctl reset-failed runnerbox-controller.service",
-        "drain=on files=new systemctl restart runnerbox-controller.service runnerbox-nft.service"
-        " runnerbox-probe.timer runnerbox-update.socket",
+        "drain=on files=new systemctl restart runnerbox-admin.socket runnerbox-controller.service"
+        " runnerbox-nft.service runnerbox-probe.timer runnerbox-update.socket",
         "drain=on files=new systemctl restart runnerbox-slot@1.service",
         "drain=on files=new systemctl restart runnerbox-slot@2.service",
     ]
@@ -148,12 +148,12 @@ def test_busy_slot_times_out_and_the_drain_ends(box):
 
 
 def test_failure_midway_ends_the_drain(box):
-    proc = box.install(MOCK_FAIL="^systemctl restart runnerbox-controller")
+    proc = box.install(MOCK_FAIL="^systemctl restart .*runnerbox-controller")
     print(proc.stdout, proc.stderr)
     assert proc.returncode == 1
     assert "units fail (exit 1)" in step_lines(proc)
     assert "upgrade_abort changed" in step_lines(proc)
-    assert trace(box)[-1].startswith("drain=on files=new systemctl restart runnerbox-controller")
+    assert trace(box)[-1].startswith("drain=on files=new systemctl restart runnerbox-admin.socket")
     assert not box.path(FLAG).exists()
 
 
