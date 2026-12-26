@@ -44,7 +44,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -73,7 +73,7 @@ EXIT_FAILED = 1
 EXIT_USAGE = 2
 
 MAX_CLOCK_SKEW = 60.0  # seconds; GitHub refuses an App token request beyond it
-DEFAULT_WAIT = 180.0  # seconds to wait for a free slot
+DEFAULT_WAIT = 180.0  # the least seconds to wait for a free slot
 FULL_WITHIN = 900.0  # seconds; a full run is silent while it waits for a slot
 RUN_SLOT = "/opt/runnerbox/libexec/run-slot"
 PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
@@ -795,6 +795,16 @@ def run_slot_probes(
         report.add(FAIL, "slot probes", str(exc))
 
 
+def slot_wait(values: Mapping[str, str]) -> float:
+    """How long to wait for a free slot. A borrowed one counts only once the controller
+    has finished a cycle, so a long poll interval needs a longer wait."""
+    try:
+        poll = int(values.get("POLL_INTERVAL", "") or 0)
+    except ValueError:  # the controller's to refuse
+        poll = 0
+    return max(DEFAULT_WAIT, 2.0 * poll + 60)
+
+
 # --- Entry point --------------------------------------------------------------------
 
 
@@ -831,7 +841,9 @@ def main(argv: list[str], box: Box | None = None) -> int:
     )
     parser.add_argument("--config", type=Path, default=BoxPaths().config, help="box config file")
     parser.add_argument(
-        "--wait", type=float, default=DEFAULT_WAIT, help="seconds to wait for a free slot"
+        "--wait",
+        type=float,
+        help=f"seconds to wait for a free slot, at least {DEFAULT_WAIT:.0f} unless given",
     )
     args = parser.parse_args(argv)
     box = box or Box(config=args.config)
@@ -862,7 +874,8 @@ def main(argv: list[str], box: Box | None = None) -> int:
     if not args.passive:
         run_root_probes(box, report, targets)
     if not (args.passive or args.root_probes):
-        run_slot_probes(box, report, targets, slots, args.wait)
+        wait = slot_wait(values) if args.wait is None else args.wait
+        run_slot_probes(box, report, targets, slots, wait)
     if not args.root_probes:
         passive(box, report, values.get("ADMIN_USER"), probed=not args.passive)
     return report.close()

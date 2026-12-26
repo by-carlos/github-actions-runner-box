@@ -486,6 +486,27 @@ def kill_a_doctor_in_its_slot_probes(box: FakeBox) -> None:
     box.write_status()  # the child's clock ran ahead of this one's
 
 
+@pytest.mark.parametrize("poll", [30, 300])
+def test_it_waits_for_the_next_cycle_of_a_slow_controller(box, capsys, poll):
+    """The longest interval `runnerbox set` takes must not fail its own doctor."""
+    text = re.sub("^POLL_INTERVAL=.*", f"POLL_INTERVAL={poll}", box.config.read_text(), flags=re.M)
+    box.config.write_text(text)
+    assert f"POLL_INTERVAL={poll}\n" in text
+    finish_cycle, wrote = box.fake_sleep, box.now
+
+    def sleep(seconds: float) -> None:
+        nonlocal wrote
+        if box.now + seconds >= wrote + poll:
+            finish_cycle(seconds)
+            wrote = box.now
+        else:
+            box.now += seconds
+
+    box.sleep = sleep
+    code, out = doctor(box, capsys)
+    assert code == 0, out
+
+
 def test_a_killed_doctors_slot_is_reset_even_without_a_controller_cycle(box, capsys):
     """The next doctor never gets the slot confirmed: it must still wipe it."""
     kill_a_doctor_in_its_slot_probes(box)
