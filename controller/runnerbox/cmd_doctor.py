@@ -495,6 +495,11 @@ def hops_beyond_wan(box: Box) -> list[str]:
     return found
 
 
+def dhcp_probe(net: Network, targets: Targets) -> Probe:
+    """A router's DNS answers with the names DHCP clients send (design D8)."""
+    return Probe("DHCP server", "dhcp", targets.trusted, 67, net.dev, source=net.address)
+
+
 def router_probes(net: Network, targets: Targets) -> list[Probe]:
     found = [Probe(f"gateway port {p}", "tcp", net.gateway, p) for p in (22, 80, 443)]
     found.append(Probe("gateway DNS", "udp53", net.gateway, 53))
@@ -516,6 +521,7 @@ def root_probes(net: Network, targets: Targets, hops: list[str]) -> list[Probe]:
         Probe("trusted target on-link ping", "onlink-ping", host, 0, net.dev),
         *router_probes(net, targets),
         Probe("gateway ping", "ping", net.gateway),
+        dhcp_probe(net, targets),
         *(probe for _, probe in REJECT_SET),
         Probe("beyond the WAN", "tcp", BEYOND_WAN, 80),
         *(Probe(f"beyond the WAN, hop {hop}", "ping", hop) for hop in hops),

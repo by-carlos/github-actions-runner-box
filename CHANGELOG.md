@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format is
 
 ## [Unreleased]
 
+### Added
+
+- A root probe that asks the network for an address, as a new client and as a
+  relayed request. **Make sure no DHCP server answers the box before you upgrade
+  it**: on a router segment run `ci-segment.sh` first; on a flat LAN block the
+  box at your own firewall and leave the LAN's DHCP on. While one answers, the
+  upgrade is refused and nothing is replaced, and `doctor` on an installed box
+  fails, so it takes no job.
+  [What to do](docs/operations.md#a-dhcp-server-answered).
+
 ### Changed
 
 - **The OpenWrt CI segment serves no DHCP, and the router takes no input from

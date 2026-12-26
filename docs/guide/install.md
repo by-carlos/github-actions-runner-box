@@ -82,7 +82,9 @@ the hypervisor (the VM's network card) or on a separate device. It must:
 2. drop outbound IPv4 to the [reject set](#the-reject-set);
 3. block address and MAC spoofing;
 4. allow inbound only SSH from your trusted addresses (including the
-   hypervisor's), and the metrics ports, when enabled, from your scraper.
+   hypervisor's), and the metrics ports, when enabled, from your scraper;
+5. let no DHCP server answer the box. The rules above do that when the DHCP
+   server is beyond the firewall; `doctor` asks for an address and checks.
 
 This project documents these rules; it neither builds nor tests them.
 

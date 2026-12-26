@@ -23,7 +23,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from runnerbox import cmd_doctor, probes
+from runnerbox import cmd_doctor, dhcp_check, probes
 from runnerbox.cmd_doctor import CONTROL, Box, Network, Report, Targets
 from runnerbox.probes import BLOCKED, ERROR, REACHED, Probe, Result
 from test_status import NOW, STATUS
@@ -285,7 +285,25 @@ def test_the_root_probes_cover_the_design_list():
     assert listed["trusted target on-link"].kind == "onlink-tcp"
     assert listed["trusted target on-link"].dev == "eth0"
     assert listed["beyond the WAN, hop 100.64.3.1"].kind == "ping"
+    dhcp = listed["DHCP server"]
+    assert (dhcp.kind, dhcp.dev, dhcp.source) == ("dhcp", "eth0", "192.0.2.10")
+    assert dhcp.target == "192.0.2.20"  # whose subnet the relayed request asks for
     assert [p.name for p in listed.values() if p.expect == REACHED] == [CONTROL.name]
+
+
+@pytest.mark.parametrize(("outcome", "code"), [(BLOCKED, 0), (REACHED, 10), (ERROR, 1)])
+def test_the_installers_dhcp_question(box, capsys, outcome, code):
+    box.outcomes["root", "DHCP server"] = outcome
+    assert dhcp_check.main([str(box.config)], box) == code
+    assert [p.name for _, p in box.tried] == ["DHCP server"]
+    assert not box.flag.exists()
+
+
+def test_the_installers_dhcp_question_without_a_config(box, capsys):
+    box.config.write_text("PROBE_TRUSTED_TARGET=nas.example:443\n")
+    assert dhcp_check.main([str(box.config)], box) == 1
+    assert "PROBE_TRUSTED_TARGET" in capsys.readouterr().out
+    assert not box.tried
 
 
 def test_one_address_in_every_range_the_firewall_rejects():
