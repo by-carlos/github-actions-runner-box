@@ -915,8 +915,7 @@ it is a documented, separately confirmed step with a rollback. So is the
    what they accept and reject; only the rule text differs, as fw4 uses sets
    and one `inet` table. The rulesets were compared, no packets were
    sent, and that batch still served DHCP). Both matter: the first deployment's
-   router
-   runs fw3; current OpenWrt ships fw4.
+   router runs fw3; current OpenWrt ships fw4.
 2. **Documentation only** — rejected: an agent must be able to carry it out.
 3. **fw4 only** — rejected: would not serve the first deployment's fw3 router.
 

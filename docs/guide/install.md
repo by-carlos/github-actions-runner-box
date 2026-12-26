@@ -230,14 +230,14 @@ codes. It also explains why you must not snapshot or replicate this VM.
 ### Without Proxmox
 
 On your own fresh Ubuntu 24.04 VM: turn IPv6 off, give the VM a fixed address,
-set its DNS resolver to a public one, mount a separate XFS filesystem with `prjquota` on
-`/srv/runnerbox/slots`, put the release, `box.env`, the public keys and the App
-key (on a tmpfs such as `/run`) on it.
+set its DNS resolver to a public one, mount a separate XFS filesystem with
+`prjquota` on `/srv/runnerbox/slots`, put the release, `box.env`, the public
+keys and the App key (on a tmpfs such as `/run`) on it.
 
 Do not leave the address or the resolver to DHCP: the router segment serves
 none. Do not count on `DNS_RESOLVER` either, which the installer does not apply.
-A resolver on your LAN is blocked by a correct outside
-layer, so jobs resolve nothing. Without that layer, it tells jobs the names of
+A resolver on your LAN is blocked by a correct outside layer, so jobs resolve
+nothing. Without that layer, it tells jobs the names of
 your LAN's hosts.
 
 Then as root:

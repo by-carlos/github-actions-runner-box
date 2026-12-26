@@ -8,7 +8,8 @@ All notable changes to this project are documented here. The format is
 
 ### Changed
 
-- **The OpenWrt CI segment serves no DHCP and takes no input on the router.**
+- **The OpenWrt CI segment serves no DHCP, and the router takes no input from
+  it.**
   Before you run the new `ci-segment.sh`, check that the box has a fixed address
   and a public DNS resolver; the provisioner sets both. Delete `CI_DHCP_START`,
   `CI_DHCP_LIMIT` and `CI_DNS` from `network.env`, which the script now refuses.
