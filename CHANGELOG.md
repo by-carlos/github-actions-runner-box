@@ -6,10 +6,12 @@ All notable changes to this project are documented here. The format is
 
 ## [Unreleased]
 
+## [0.3.0]
+
 A box can update itself to a published version when its admin asks, and a failed
 upgrade no longer leaves it taking jobs. The admin can also read the box's
-settings and change the safe ones without the root console. The upgrade to this version is still
-done from the console.
+settings and change the safe ones without the root console. The upgrade to this
+version is still done from the console.
 
 ### Added
 
