@@ -316,9 +316,8 @@ runnerbox doctor --root-probes
 ```
 
 Each `FAIL root probe ...` line names what was reached. `FAIL root probe DHCP
-server` means a DHCP server answered the box. On a router segment, run the
-current [`ci-segment.sh`](../network/openwrt/README.md) again; on a flat LAN,
-drop the box's traffic to `255.255.255.255`.
+server` means a DHCP server answered the box:
+[DHCP answered](#a-dhcp-server-answered) says what to do.
 
 **Action.** Fix the router segment or your own firewall
 ([install guide](guide/install.md#2-the-outside-layer)). A router reset, a
@@ -330,6 +329,29 @@ reboot to clear it: a reboot sets it again.
 **Escalate** if a job ran while the layer was open: treat the box as
 compromised, and replace the App key and the box in
 [this order](#compromised-box).
+
+### A DHCP server answered
+
+The `FAIL` line, or the upgrade that was refused, names the server's address.
+`to a relayed request` means it has no addresses for the box's own network but
+still gives out those of another one.
+
+First check that the box has a fixed address (`ip -4 addr show` says
+`valid_lft forever`): with a leased one it loses the network when DHCP stops.
+Then stop that server answering the box:
+
+- **The router of a segment:** run the current
+  [`ci-segment.sh`](../network/openwrt/README.md) again. Do not only delete the
+  segment's address pool: the router then still answers a relayed request.
+- **A flat LAN:** block the box at your own firewall (drop what it sends to
+  `255.255.255.255`, and keep the router's address in the
+  [reject set](guide/install.md#the-reject-set)). Leave DHCP on for the LAN.
+- **Another address:** find what serves DHCP where the box is, such as a second
+  router, a port in the wrong VLAN or a firewall that serves it itself.
+
+**Then look for names it left behind.** A name registered while DHCP answered
+stays until its lease ends. On OpenWrt, look through `/tmp/dhcp.leases`, remove
+the lines you do not know and run `/etc/init.d/dnsmasq restart`.
 
 ## upgrade-failed
 
@@ -490,6 +512,11 @@ with this command: a box with 0.2.1 or older is upgraded
    ```
 
    It prints `accepted`, or why the box refused. A refusal changes nothing.
+   The new release's installer can still refuse after `accepted`: `last update`
+   then says `did not start, nothing was replaced (step preflight)`, and the
+   journal says why, such as
+   [a DHCP server that answers the box](#a-dhcp-server-answered). The box goes
+   on with the version it has.
 3. The update goes on when you log out. Look again until `version` is the new one
    and `last update` says `done` (admin). While it still waits for running jobs,
    `last update` shows the update before this one, and the drain flag is set:

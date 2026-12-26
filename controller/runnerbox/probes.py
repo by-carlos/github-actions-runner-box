@@ -57,6 +57,7 @@ class Probe:
     port: int = 0
     dev: str = ""  # on-link probes: the box's interface
     expect: str = BLOCKED  # a control expects REACHED
+    source: str = ""  # dhcp: the box's own address
 
 
 @dataclass(frozen=True)
@@ -107,27 +108,39 @@ def _ip_checksum(header: bytes) -> int:
     return ~total & 0xFFFF
 
 
-def _discover(mac: bytes, xid: bytes) -> bytes:
-    """A broadcast DHCPDISCOVER. It asks for no lease and names nothing."""
-    body = struct.pack(">4B4sHH16x16s192x", 1, 1, 6, 0, xid, 0, 0x8000, mac)
-    body += _DHCP_COOKIE + bytes([53, 1, 1, 255])
+def _discover(mac: bytes, xid: bytes, source: str = "0.0.0.0", subnet: str = "") -> bytes:
+    """A broadcast DHCPDISCOVER. It asks for no lease and names nothing.
+
+    With ``subnet`` it looks relayed: it asks for an address in that subnet,
+    and for the answer to go to ``source``, the box's own address.
+    """
+    own = socket.inet_aton(source)
+    body = struct.pack(">4B4sHH", 1, 1, 6, 0, xid, 0, 0x8000)
+    body += bytes(12) + own + mac.ljust(16, b"\0") + bytes(192)  # ciaddr .. giaddr, chaddr
+    body += _DHCP_COOKIE + bytes([53, 1, 1])
+    if subnet:
+        body += bytes([118, 4]) + socket.inet_aton(subnet)  # subnet selection
+    body += b"\xff"
     udp = struct.pack(">4H", 68, 67, 8 + len(body), 0) + body
     header = struct.pack(">BBHHHBBH4s4s", 0x45, 0, 20 + len(udp), 0, 0, 64, 17, 0,
-                         bytes(4), b"\xff" * 4)  # fmt: skip
+                         own, b"\xff" * 4)  # fmt: skip
     header = header[:10] + struct.pack(">H", _ip_checksum(header)) + header[12:]
     return b"\xff" * 6 + mac + b"\x08\x00" + header + udp
 
 
 def _offer(frame: bytes, xid: bytes) -> str | None:
-    """Who offered what, when ``frame`` answers the DISCOVER with ``xid``."""
+    """Who offered what, when ``frame`` answers the DISCOVER with ``xid``.
+
+    A server answers a client on port 68 and a relay on port 67.
+    """
     if len(frame) < 14 + 20 or frame[12:14] != b"\x08\x00":
         return None
     packet = frame[14:]
     udp = packet[(packet[0] & 15) * 4 :]
     reply = udp[8:]
-    if packet[9] != 17 or udp[:4] != struct.pack(">2H", 67, 68) or len(reply) < 240:
+    if packet[9] != 17 or udp[:2] != struct.pack(">H", 67) or len(reply) < 240:
         return None
-    if reply[0] != 2 or reply[4:8] != xid:
+    if udp[2:4] not in (b"\x00\x43", b"\x00\x44") or reply[0] != 2 or reply[4:8] != xid:
         return None
     return f"{socket.inet_ntoa(packet[12:16])} offered {socket.inet_ntoa(reply[16:20])}"
 
@@ -135,23 +148,34 @@ def _offer(frame: bytes, xid: bytes) -> str | None:
 def _dhcp(probe: Probe) -> tuple[str, str]:
     """Ask the network for an address; any offer means a server hears the box.
 
-    A packet socket, so the box's own address and firewall play no part.
+    It asks twice over: as a new client, and as if relayed, for the subnet of
+    ``probe.target``. A server with no addresses for the box's own subnet can
+    still answer the second, and a filter on the address 0.0.0.0 stops only the
+    first. A packet socket, so the box's own firewall plays no part.
     """
-    xid = os.urandom(4)
+    plain, relayed = os.urandom(4), os.urandom(4)
     try:
         with socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(0x0800)) as sock:
             sock.bind((probe.dev, 0x0800))
-            request = _discover(sock.getsockname()[4], xid)
+            mac = sock.getsockname()[4]
+            requests = (
+                _discover(mac, plain),
+                _discover(mac, relayed, probe.source, probe.target),
+            )
             now = resend = time.monotonic()
             end = now + DHCP_WAIT
             while now < end:
                 if now >= resend:
-                    sock.send(request)
+                    for request in requests:
+                        sock.send(request)
                     resend = now + DHCP_RESEND
                 sock.settimeout(max(min(resend, end) - now, 0.001))
                 try:
-                    if found := _offer(sock.recv(2048), xid):
+                    frame = sock.recv(2048)
+                    if found := _offer(frame, plain):
                         return REACHED, found
+                    if found := _offer(frame, relayed):
+                        return REACHED, f"{found} to a relayed request"
                 except TimeoutError:
                     pass
                 now = time.monotonic()

@@ -112,6 +112,7 @@ class Box:
         shutil.copytree(REPO / "controller", self.release / "controller", ignore=ignore)
         self.pin("install/runner.pin", VERSION)
         self.doctor(0)  # the real one is test_doctor.py's
+        self.dhcp(0)
 
         self.write("/etc/os-release", 'NAME="Ubuntu"\nVERSION_ID="24.04"\nID=ubuntu\n')
         self.write("/etc/passwd", "root:x:0:0:root:/root:/bin/bash\n")
@@ -159,6 +160,11 @@ class Box:
     def doctor(self, code: int) -> None:
         module = self.release / "controller" / "runnerbox" / "cmd_doctor.py"
         module.write_text(f"def main(argv):\n    print('doctor ran')\n    return {code}\n")
+
+    def dhcp(self, code: int) -> None:
+        """What the check for a DHCP server ends with; the real one is test_doctor.py's."""
+        module = self.release / "controller" / "runnerbox" / "dhcp_check.py"
+        module.write_text(f"def main(argv):\n    print('dhcp checked')\n    return {code}\n")
 
     def write_config(self) -> None:
         def fill(match: re.Match[str]) -> str:
@@ -537,6 +543,33 @@ def test_preflight_failure_on_an_installed_box_calls_no_hook(box):
     installed_box(box)
     assert box.install(MOCK_UID="1000").returncode == 3
     assert trace(box) == []
+
+
+def test_an_upgrade_is_refused_while_a_dhcp_server_answers(box):
+    installed_box(box)
+    box.dhcp(10)
+    before = box.snapshot()
+    proc = box.install()
+    assert proc.returncode == 3
+    assert "a DHCP server answers this box: dhcp checked" in proc.stderr
+    assert trace(box) == []  # no drain, nothing replaced
+    assert box.snapshot() == before
+
+
+@pytest.mark.parametrize("code", [1, 2])
+def test_a_dhcp_check_that_could_not_be_made_does_not_refuse_an_upgrade(box, code):
+    installed_box(box)
+    box.dhcp(code)
+    proc = box.install()
+    assert proc.returncode == 0, proc.stderr
+    assert "could not check for DHCP: dhcp checked" in proc.stderr
+
+
+def test_a_fresh_install_does_not_ask_for_dhcp(box):
+    box.dhcp(10)  # doctor's root probes judge a new box
+    proc = box.install()
+    assert proc.returncode == 0, proc.stderr
+    assert "dhcp checked" not in proc.stdout + proc.stderr
 
 
 def test_stub_hooks_restart_the_slots_plainly_and_say_so(box):

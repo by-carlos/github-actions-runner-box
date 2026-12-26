@@ -85,7 +85,8 @@ and ask.
    `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`,
    `169.254.0.0/16`, `192.0.0.0/24`, `198.18.0.0/15`, `224.0.0.0/4`,
    `255.255.255.255/32` or the router's public address; inbound only SSH from
-   trusted addresses, and the metrics ports when enabled, from the scraper. On
+   trusted addresses, and the metrics ports when enabled, from the scraper. No
+   DHCP server answers the box. On
    a segment the router also takes no input from it and serves no DHCP on it,
    so the box has a fixed address and a public resolver. A flat-LAN firewall
    also blocks address and MAC spoofing.

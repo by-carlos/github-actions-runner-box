@@ -146,6 +146,26 @@ _check_inputs() {
 	_check_admin_keys "$keys"
 }
 
+# _check_dhcp: a box that a DHCP server answers fails doctor after an upgrade and
+# takes no job: refuse while the old version still runs. A new box is judged by
+# doctor's root probes, and a check that could not be made refuses nothing.
+_check_dhcp() {
+	local found rc=0
+	box_installed || return 0
+	found=$(python3 -I -B -c 'import sys
+sys.path.insert(0, sys.argv.pop(1))
+from runnerbox.dhcp_check import main
+sys.exit(main(sys.argv[1:]))' "$HERE/../controller" "$CONFIG_FILE" 2>&1) || rc=$?
+	case $rc in
+	0) ;;
+	10)
+		_problem "a DHCP server answers this box: $found" \
+			"stop it answering the box, then ask again (docs/operations.md#a-dhcp-server-answered)"
+		;;
+	*) warn "preflight: could not check for DHCP: ${found##*$'\n'}" ;;
+	esac
+}
+
 step_preflight() {
 	RB_PROBLEMS=0
 	_check_system
@@ -153,6 +173,7 @@ step_preflight() {
 	_check_ids
 	_check_disk
 	_check_inputs
+	_check_dhcp
 	((RB_PROBLEMS == 0)) && return 0
 	if dry_run; then
 		warn "preflight: $RB_PROBLEMS problem(s); a real run would stop here with exit code 3"
