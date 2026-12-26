@@ -6,7 +6,7 @@
 #   ci-segment.sh --config <file> --apply   run that batch, commit, reload
 #
 # One batch for fw3 and fw4 (spike §7-S5 compared both). It creates a VLAN
-# device, an IPv4-only interface, a DHCP pool and a firewall zone that
+# device, an IPv4-only interface with no DHCP and a firewall zone that
 # reaches the WAN only. Read README.md before --apply: a switch driver that
 # mishandles the VLAN can drop the port, so have a timed revert running.
 #
@@ -19,7 +19,7 @@ export LC_ALL
 INITD=${RB_INITD:-/etc/init.d} # the tests point this at stubs
 PACKAGES='network dhcp firewall'
 
-REQUIRED_KEYS='CI_VLAN_PARENT CI_VLAN_ID CI_ROUTER_IP CI_NETMASK CI_DHCP_START CI_DHCP_LIMIT CI_DNS TRUSTED_SSH_CIDR'
+REQUIRED_KEYS='CI_VLAN_PARENT CI_VLAN_ID CI_ROUTER_IP CI_NETMASK TRUSTED_SSH_CIDR'
 OPTIONAL_KEYS='ROUTER_WAN_IP METRICS_PORTS METRICS_CIDR'
 VALUE_CHARS='A-Za-z0-9_./:@,+=%?&~#-'
 
@@ -136,13 +136,6 @@ check_config() {
 	[ ${#DEVICE} -le 15 ] || config_error 0 value "device name $DEVICE is longer than 15 characters"
 	is_ipv4 "$CI_ROUTER_IP" || config_error 0 value "CI_ROUTER_IP is not an IPv4 address"
 	is_ipv4 "$CI_NETMASK" || config_error 0 value "CI_NETMASK is not a dotted netmask"
-	is_number "$CI_DHCP_START" 1 65534 || config_error 0 value "CI_DHCP_START is not a number"
-	is_number "$CI_DHCP_LIMIT" 1 65534 || config_error 0 value "CI_DHCP_LIMIT is not a number"
-
-	DNS_ITEMS=$(items CI_DNS "$CI_DNS")
-	for item in $DNS_ITEMS; do
-		is_ipv4 "$item" || config_error 0 value "CI_DNS: $item is not an IPv4 address"
-	done
 	TRUSTED_ITEMS=$(items TRUSTED_SSH_CIDR "$TRUSTED_SSH_CIDR")
 	for item in $TRUSTED_ITEMS; do
 		is_cidr "$item" || config_error 0 value "TRUSTED_SSH_CIDR: $item is not an IPv4 CIDR"
@@ -190,16 +183,15 @@ print_batch() {
 	echo "set network.ci.netmask='$CI_NETMASK'"
 	echo "set network.ci.delegate='0'"
 
-	# DHCP option 6 hands out the public resolver, not the router.
+	# No DHCP: the router's DNS answers with the names DHCP clients send. The
+	# section stays, with ignore, so that dnsmasq also drops a request on this
+	# device that claims to be relayed from another network.
 	section dhcp.ci dhcp
 	echo "set dhcp.ci.interface='ci'"
-	echo "set dhcp.ci.start='$CI_DHCP_START'"
-	echo "set dhcp.ci.limit='$CI_DHCP_LIMIT'"
-	echo "set dhcp.ci.leasetime='12h'"
+	echo "set dhcp.ci.ignore='1'"
 	echo "set dhcp.ci.ra='disabled'"
 	echo "set dhcp.ci.dhcpv6='disabled'"
 	echo "set dhcp.ci.ndp='disabled'"
-	echo "add_list dhcp.ci.dhcp_option='6,$CI_DNS'"
 
 	# Family any, so the router's link-local address is covered too.
 	section firewall.ci zone
@@ -210,14 +202,9 @@ print_batch() {
 	echo "set firewall.ci.output='ACCEPT'"
 	echo "set firewall.ci.forward='REJECT'"
 
-	section firewall.ci_dhcp rule
-	echo "set firewall.ci_dhcp.name='CI-DHCP'"
-	echo "set firewall.ci_dhcp.src='ci'"
-	echo "set firewall.ci_dhcp.proto='udp'"
-	echo "set firewall.ci_dhcp.src_port='68'"
-	echo "set firewall.ci_dhcp.dest_port='67'"
-	echo "set firewall.ci_dhcp.family='ipv4'"
-	echo "set firewall.ci_dhcp.target='ACCEPT'"
+	# Take out the DHCP rule an earlier version made: the zone admits nothing.
+	echo "set firewall.ci_dhcp=rule"
+	echo "delete firewall.ci_dhcp"
 
 	# Rules are evaluated before forwardings, so this wins over ci_wan.
 	section firewall.ci_reject rule

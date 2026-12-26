@@ -60,17 +60,8 @@ timed revert. Fill `network.env` from the local-only file and keep it outside
 the repository. The VLAN parent is the test hypervisor's port only, so the LAN
 bridge keeps VLAN filtering off, and `METRICS_PORTS` is `9100`.
 
-The script reserves no address, so add the test VM's reservation by hand:
-
-```sh
-uci set dhcp.ci_vm=host
-uci set dhcp.ci_vm.name='ci-test-vm'
-uci set dhcp.ci_vm.mac='<VM_MAC>'
-uci set dhcp.ci_vm.ip='<an address on the segment, outside the DHCP pool>'
-uci set dhcp.ci_vm.dns='0'
-uci commit dhcp
-/etc/init.d/dnsmasq reload
-```
+The segment serves no DHCP, so the test VM gets a fixed address from
+cloud-init (section 4).
 
 Never `firewall restart` on a GL.iNet build (its VPN include can blackhole
 the LAN until a reboot); `firewall reload` prints vendor noise and may exit
@@ -78,7 +69,7 @@ non-zero, so judge it by the rules, not the exit code. If the check fails, let
 the revert run and stop: an OpenWrt router VM is not a fallback to take
 without asking.
 
-**Rollback later:** as in that README, plus `uci delete dhcp.ci_vm`.
+**Rollback later:** as in that README.
 
 A GL.iNet build adds one mangle rule on its own
 (`VPN_LOCAL_POLICY_DROP -o <device> -j RETURN`): it exempts traffic towards
@@ -100,7 +91,8 @@ qm create <VMID> --name ci-test-vm --ostype l26 --cpu host --cores 2 --memory 30
   --scsi1 <STORAGE>:20,backup=0,discard=on \
   --ide2 <STORAGE>:cloudinit --boot order=scsi0 --serial0 socket --vga serial0 \
   --net0 virtio=<VM_MAC>,bridge=<BRIDGE>,tag=<VID> \
-  --ciuser ubuntu --sshkeys <public key file> --ipconfig0 ip=dhcp
+  --ciuser ubuntu --sshkeys <public key file> --nameserver <public resolver> \
+  --ipconfig0 ip=<address on the segment>/24,gw=<CI_ROUTER_IP>
 qm disk resize <VMID> scsi0 32G
 qm start <VMID>
 ```
@@ -112,8 +104,8 @@ qm start <VMID>
 - Both disks carry `backup=0`; `scsi1` is the slot filesystem's disk.
 - After `qm start`, the per-VLAN bridge, its VLAN device and the VM's tap all
   read `rp_filter` = `1` (`/proc/sys/net/ipv4/conf/<if>/rp_filter`).
-- The router's lease table shows the VM on its reserved address: that is the
-  proof the switch passes the tagged VLAN.
+- SSH from the trusted side reaches the VM on its address: that is the proof
+  the switch passes the tagged VLAN.
 
 Inside the test VM:
 

@@ -661,8 +661,17 @@ at risk for no extra stop.*
    - Forward to WAN only, **with a CI → WAN reject for the reject set**:
      "WAN only" alone still reaches private addresses beyond the router (the
      ONT or modem admin page, an upstream router, CGNAT neighbours).
-   - Input: DHCP only. DHCP hands out a public resolver, so a job gets no map
-     of the LAN's names and can't register a hostname in the router's DNS.
+   - Input: nothing, and no DHCP on the segment. The box has a fixed address
+     and a public resolver of its own, so a job gets no map of the LAN's names.
+     *Amended 2026-12-26 by the owner.* The earlier rule let DHCP in and held
+     that a job could not register a hostname in the router's DNS. A job that
+     is root on the box can: on a real fw3 router (DSA, no `bridge-vlan`), the
+     router resolved a name sent this way. Ignoring names from the segment's
+     pool is no fix, since a request that claims to be relayed from the LAN is
+     answered from the LAN's pool and its name registered. With DHCP ignored on
+     the segment neither request was answered (*verified* on that router). An
+     ordinary job can send neither: layer 3 refuses it the router. No root
+     probe checks this.
    - IPv6 off on the CI device, and the zone's family is `any`, so the
      router's link-local address is covered too.
    - Trusted → CI on TCP 22 and, when enabled, the metrics ports (D15), which
@@ -893,9 +902,9 @@ it is a documented, separately confirmed step with a rollback. So is the
 ### D13. OpenWrt CI segment (`network/openwrt/`)
 
 1. **A UCI script that prints a `uci batch` (dry-run by default) and applies
-   it with `--apply`**: interface (IPv6 off on the device), DHCP pool
-   handing out a public resolver (`CI_DNS`), firewall zone of family `any`
-   (input REJECT except DHCP, forward to WAN only, plus a CI → WAN reject
+   it with `--apply`**: interface (IPv6 off on the device), DHCP switched off
+   on it (D8), firewall zone of family `any`
+   (input REJECT, forward to WAN only, plus a CI → WAN reject
    for the D8 reject set), trusted → CI rules for SSH and,
    optionally, the metrics ports (`METRICS_PORTS`, from `METRICS_CIDR` when
    set); BusyBox ash
@@ -905,8 +914,8 @@ it is a documented, separately confirmed step with a rollback. So is the
    every command exited 0, and the loaded rulesets match rule for rule in
    what they accept and reject; only the rule text differs, as fw4 uses sets
    and one `inet` table. The rulesets were compared, no packets were
-   sent). Both matter: the first deployment's router
-   runs fw3; current OpenWrt ships fw4.
+   sent, and that batch still served DHCP). Both matter: the first deployment's
+   router runs fw3; current OpenWrt ships fw4.
 2. **Documentation only** — rejected: an agent must be able to carry it out.
 3. **fw4 only** — rejected: would not serve the first deployment's fw3 router.
 

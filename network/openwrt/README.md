@@ -9,20 +9,20 @@ It creates:
 
 - a VLAN device with IPv6 off, on one parent device. It never touches the LAN
   bridge;
-- an IPv4-only interface `ci` and a DHCP pool that hands out a public DNS
-  resolver;
-- a zone `ci`: input rejected except DHCP, forwarding to `wan` only, and a
-  reject rule for private and special-use addresses in front of it;
+- an IPv4-only interface `ci` with DHCP switched off, so that the router's DNS
+  never learns a name from the box;
+- a zone `ci`: all input rejected, forwarding to `wan` only, and a reject rule
+  for private and special-use addresses in front of it;
 - a rule that lets the trusted LAN hosts reach the box on SSH and, when set,
   the metrics ports. With `METRICS_CIDR` set, a second rule gives the metrics
   ports to those addresses only, without SSH, and the trusted hosts keep SSH.
 
 There is one batch for fw3 (OpenWrt 21.02) and fw4 (22.03 and later). The
-settings it writes were applied and compared on 21.02.7 and 25.12.7; the
-releases between were not run. The script itself, and the way it empties each
-section before filling it (set, delete, set), was tested only against a stub
-`uci`, so read the result in section 5 with care the first time. It expects
-OpenWrt's default zone names, `lan` and `wan`.
+script was run twice in a row on a real fw3 router (DSA, no `bridge-vlan`), and
+the root probes passed on a box behind it. On fw4 the zone and its rules were
+compared with fw3's on virtual routers (21.02.7 and 25.12.7), with an earlier
+batch that still served DHCP; the script has not run on real fw4 hardware. It
+expects OpenWrt's default zone names, `lan` and `wan`.
 
 ## 1. Find the VLAN parent
 
@@ -81,10 +81,18 @@ Replace every placeholder. The script reads the file with a strict parser and
 never runs it as shell; a mistake stops it with exit code 2 and the line.
 Keep the filled file out of this repository.
 
-- `CI_DNS` must be a public resolver. The router refuses DNS from the segment.
 - `ROUTER_WAN_IP` may be empty. Fill it in when the router has a fixed public
   address, and run the script again if it changes.
-- Give the box a fixed address outside the DHCP pool.
+- The router hands the box nothing: no address and no DNS. Give the box a fixed
+  address in the segment's subnet, `CI_ROUTER_IP` as its gateway and a public
+  DNS resolver. The provisioner does this from `VM_ADDRESS`, `VM_GATEWAY` and
+  `DNS_RESOLVER`.
+
+**Coming from 0.3.0 or earlier:** those versions served DHCP on the segment.
+Check first that the box has a fixed address, or it loses the network when its
+lease runs out. Then delete `CI_DHCP_START`, `CI_DHCP_LIMIT` and `CI_DNS` from
+`network.env`; the script now refuses them. `runnerbox upgrade` does not change
+the router, so run the script again yourself.
 
 ## 3. Look at the change
 
@@ -135,6 +143,7 @@ Within the four minutes:
 
 - the hypervisor, its guests and the LAN's internet still answer;
 - `cat /proc/sys/net/ipv6/conf/<parent>.<id>/disable_ipv6` prints `1`;
+- `grep -h no-dhcp-interface /var/etc/dnsmasq.conf*` names `<parent>.<id>`;
 - the reject rule comes before the WAN forwarding: `iptables -S
   zone_ci_forward` on fw3, `nft list chain inet fw4 forward_ci` on fw4.
 
@@ -163,5 +172,6 @@ uci commit network; uci commit dhcp; uci commit firewall
 /etc/init.d/network reload; /etc/init.d/dnsmasq reload; /etc/init.d/firewall reload
 ```
 
-`uci: Entry not found` for `firewall.ci_metrics` is fine: that rule exists only
-with `METRICS_CIDR` set. Also delete `network.ci_vlan` if you added it.
+`uci: Entry not found` is fine for `firewall.ci_dhcp`, which only 0.3.0 and
+earlier made, and for `firewall.ci_metrics`, which exists only with
+`METRICS_CIDR` set. Also delete `network.ci_vlan` if you added it.
