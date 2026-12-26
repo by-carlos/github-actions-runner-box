@@ -285,6 +285,7 @@ def test_the_root_probes_cover_the_design_list():
     assert listed["trusted target on-link"].kind == "onlink-tcp"
     assert listed["trusted target on-link"].dev == "eth0"
     assert listed["beyond the WAN, hop 100.64.3.1"].kind == "ping"
+    assert (listed["DHCP server"].kind, listed["DHCP server"].dev) == ("dhcp", "eth0")
     assert [p.name for p in listed.values() if p.expect == REACHED] == [CONTROL.name]
 
 

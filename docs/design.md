@@ -670,8 +670,9 @@ at risk for no extra stop.*
      pool is no fix, since a request that claims to be relayed from the LAN is
      answered from the LAN's pool and its name registered. With DHCP ignored on
      the segment neither request was answered (*verified* on that router). An
-     ordinary job can send neither: layer 3 refuses it the router. No root
-     probe checks this.
+     ordinary job can send neither: layer 3 refuses it the router. A root probe
+     asks for an address and fails on any offer. It cannot see the answer to a
+     relayed request, which goes to the address the request claims.
    - IPv6 off on the CI device, and the zone's family is `any`, so the
      router's link-local address is covered too.
    - Trusted → CI on TCP 22 and, when enabled, the metrics ports (D15), which
@@ -751,6 +752,7 @@ layer 1 or layer 2, proven by the root probes.
 Each probe must fail:
 
 - the gateway's LAN address;
+- any DHCP server: a broadcast `DHCPDISCOVER` gets no offer (root only);
 - the router's public address on 22/80/443;
 - **a trusted-side `host:port` known to be listening**
   (`PROBE_TRUSTED_TARGET`, required): a probe to an address where nothing

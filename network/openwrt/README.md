@@ -89,7 +89,8 @@ Keep the filled file out of this repository.
   `DNS_RESOLVER`.
 
 **Coming from 0.3.0 or earlier:** those versions served DHCP on the segment.
-Check first that the box has a fixed address, or it loses the network when its
+Do this before you update the box: a newer box takes no job while anything
+offers it an address. Check first that the box has a fixed address, or it loses the network when its
 lease runs out. Then delete `CI_DHCP_START`, `CI_DHCP_LIMIT` and `CI_DNS` from
 `network.env`; the script now refuses them. `runnerbox upgrade` does not change
 the router, so run the script again yourself.

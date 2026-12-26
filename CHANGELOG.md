@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format is
 
 ## [Unreleased]
 
+### Added
+
+- A root probe that asks the network for an address. **Close DHCP before you
+  upgrade the box**: while a DHCP server answers it, `doctor` fails, the upgrade
+  ends `failed` and the box takes no job.
+
 ### Changed
 
 - **The OpenWrt CI segment serves no DHCP, and the router takes no input from

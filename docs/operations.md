@@ -315,7 +315,10 @@ minutes.
 runnerbox doctor --root-probes
 ```
 
-Each `FAIL root probe ...` line names what was reached.
+Each `FAIL root probe ...` line names what was reached. `FAIL root probe DHCP
+server` means a DHCP server answered the box. On a router segment, run the
+current [`ci-segment.sh`](../network/openwrt/README.md) again; on a flat LAN,
+drop the box's traffic to `255.255.255.255`.
 
 **Action.** Fix the router segment or your own firewall
 ([install guide](guide/install.md#2-the-outside-layer)). A router reset, a

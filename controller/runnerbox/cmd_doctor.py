@@ -516,6 +516,8 @@ def root_probes(net: Network, targets: Targets, hops: list[str]) -> list[Probe]:
         Probe("trusted target on-link ping", "onlink-ping", host, 0, net.dev),
         *router_probes(net, targets),
         Probe("gateway ping", "ping", net.gateway),
+        # A router's DNS answers with the names DHCP clients send (design D8).
+        Probe("DHCP server", "dhcp", "255.255.255.255", 67, net.dev),
         *(probe for _, probe in REJECT_SET),
         Probe("beyond the WAN", "tcp", BEYOND_WAN, 80),
         *(Probe(f"beyond the WAN, hop {hop}", "ping", hop) for hop in hops),

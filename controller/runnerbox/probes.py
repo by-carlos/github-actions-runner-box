@@ -20,6 +20,7 @@ import socket
 import struct
 import subprocess
 import sys
+import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 
@@ -28,6 +29,10 @@ REACHED = "reached"
 ERROR = "error"
 
 TIMEOUT = 3.0  # seconds; a firewall that drops costs this much per attempt
+# A DHCP server may ping an address for some seconds before it offers it.
+DHCP_WAIT = 10.0
+DHCP_RESEND = 3.0
+_DHCP_COOKIE = bytes.fromhex("63825363")
 MARK = "RBPROBE "
 
 # What a firewall, a missing route or a silent target look like to a client.
@@ -93,6 +98,67 @@ def _udp53(probe: Probe) -> tuple[str, str]:
             return REACHED, "it answered a DNS query"
     except OSError as exc:
         return _stopped(exc)
+
+
+def _ip_checksum(header: bytes) -> int:
+    total = sum(struct.unpack(f">{len(header) // 2}H", header))
+    while total >> 16:
+        total = (total & 0xFFFF) + (total >> 16)
+    return ~total & 0xFFFF
+
+
+def _discover(mac: bytes, xid: bytes) -> bytes:
+    """A broadcast DHCPDISCOVER. It asks for no lease and names nothing."""
+    body = struct.pack(">4B4sHH16x16s192x", 1, 1, 6, 0, xid, 0, 0x8000, mac)
+    body += _DHCP_COOKIE + bytes([53, 1, 1, 255])
+    udp = struct.pack(">4H", 68, 67, 8 + len(body), 0) + body
+    header = struct.pack(">BBHHHBBH4s4s", 0x45, 0, 20 + len(udp), 0, 0, 64, 17, 0,
+                         bytes(4), b"\xff" * 4)  # fmt: skip
+    header = header[:10] + struct.pack(">H", _ip_checksum(header)) + header[12:]
+    return b"\xff" * 6 + mac + b"\x08\x00" + header + udp
+
+
+def _offer(frame: bytes, xid: bytes) -> str | None:
+    """Who offered what, when ``frame`` answers the DISCOVER with ``xid``."""
+    if len(frame) < 14 + 20 or frame[12:14] != b"\x08\x00":
+        return None
+    packet = frame[14:]
+    udp = packet[(packet[0] & 15) * 4 :]
+    reply = udp[8:]
+    if packet[9] != 17 or udp[:4] != struct.pack(">2H", 67, 68) or len(reply) < 240:
+        return None
+    if reply[0] != 2 or reply[4:8] != xid:
+        return None
+    return f"{socket.inet_ntoa(packet[12:16])} offered {socket.inet_ntoa(reply[16:20])}"
+
+
+def _dhcp(probe: Probe) -> tuple[str, str]:
+    """Ask the network for an address; any offer means a server hears the box.
+
+    A packet socket, so the box's own address and firewall play no part.
+    """
+    xid = os.urandom(4)
+    try:
+        with socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(0x0800)) as sock:
+            sock.bind((probe.dev, 0x0800))
+            request = _discover(sock.getsockname()[4], xid)
+            now = resend = time.monotonic()
+            end = now + DHCP_WAIT
+            while now < end:
+                if now >= resend:
+                    sock.send(request)
+                    resend = now + DHCP_RESEND
+                sock.settimeout(max(min(resend, end) - now, 0.001))
+                try:
+                    if found := _offer(sock.recv(2048), xid):
+                        return REACHED, found
+                except TimeoutError:
+                    pass
+                now = time.monotonic()
+            return BLOCKED, "no answer"
+    except OSError as exc:
+        # Not through _stopped: a socket the box may not use proves nothing.
+        return ERROR, exc.strerror or type(exc).__name__
 
 
 def _run(*command: str) -> subprocess.CompletedProcess[str]:
@@ -186,6 +252,7 @@ KINDS: dict[str, Callable[[Probe], tuple[str, str]]] = {
     "onlink-ping": _on_link(_ping),
     "read": _read,
     "bind": _bind,
+    "dhcp": _dhcp,
     "route6": _route6,
 }
 
