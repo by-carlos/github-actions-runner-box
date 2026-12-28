@@ -133,11 +133,29 @@ root probe on a test box, during an upgrade and from its service, with nothing
 answering. With v0.4.0: `runnerbox upgrade` from v0.3.0, with its socket and
 updater, and the DHCP root probe during it, with nothing answering.
 
-Tested against stand-ins only: the DHCP probe finding a server, rollback, the
-marker of a failed upgrade, the way back from a setting that fails, and the other
-three settings of `runnerbox set`. The firewall for a flat LAN is documented and
-not tested at all. Other changes made after v0.1.0 have not been checked one by
-one on a real box.
+Also with v0.4.0, on a test VM behind the router segment:
+
+- `runnerbox upgrade` back to v0.3.0, then the v0.4.0 installer over it while a
+  job ran, which it let finish;
+- `runner-upgrade` to the runner before the pinned one and back;
+- `runnerbox set SLOTS` removing a slot that had run a job;
+- a runner stopped by its idle timeout, a job stopped by its time limit and a
+  job with a `docker://` action;
+- the metrics page and node_exporter read during two jobs, each slot's CPU and
+  memory matching its cgroup, and refused to an address the box does not allow;
+- an upgrade cut off by a reboot: the box took no job, reported
+  `upgrade-failed` and sent the fail ping, and asking for the same version again
+  repaired it. Alerts were off there, so nothing reached a person.
+
+`doctor` passed afterwards and no slot was quarantined. The alert for a stopped
+controller reached its owner earlier, on a box in service with v0.1.1.
+Separately, `runnerbox set` has changed the three settings not tried before on a
+test box.
+
+Tested against stand-ins only: the DHCP probe finding a server and the way back
+from a setting that fails. The firewall for a flat LAN is documented and not
+tested at all. Other changes made after v0.1.0 have not been checked one by one
+on a real box.
 
 On your own box, `runnerbox doctor` as root is the check that the network layers
 hold.
