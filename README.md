@@ -21,9 +21,12 @@ on it too, in a release candidate. The OpenWrt script has been applied to a real
 fw3 router, and `doctor` passed on a box behind it; it has not run on real fw4
 hardware. A box has updated itself from v0.3.0 to v0.4.0 with
 `runnerbox upgrade`. The DHCP check v0.4.0 adds has run on that box and a test
-box, where nothing answered. Its finding a server, going back to an older
-release, and the recovery from a failed upgrade or setting have only been tested
-against stand-ins.
+box, where nothing answered. On a test box, going back to v0.3.0, an installer
+upgrade while a job ran, an upgrade cut off by a reboot and its repair,
+removing a slot, the idle timeout, the job time limit, a `docker://` action and
+both metrics pages have been tried too, and the alert for a silent box has
+reached its owner from a box in service. The DHCP check finding a server and the
+recovery from a failed setting have only been tested against stand-ins.
 
 ## How it works
 
