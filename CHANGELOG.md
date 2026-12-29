@@ -11,6 +11,8 @@ All notable changes to this project are documented here. The format is
 - A slot is no longer quarantined because another slot's job deleted a folder
   while the reset searched for leftover files. When the search does fail, the
   quarantine line now names the errors.
+- The `runnerbox_jobs_queued` metric no longer counts a queued job that a slot
+  already has a runner for, so a job about to start does not show as waiting.
 
 ## [0.4.0]
 

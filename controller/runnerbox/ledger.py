@@ -23,7 +23,7 @@ import json
 import os
 import tempfile
 from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from contextlib import suppress
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
@@ -78,9 +78,13 @@ class Ledger:
         """Slots each repository holds, idle or busy."""
         return dict(Counter(e.repo for e in self.entries.values()))
 
-    def idle_by_repo(self) -> dict[str, int]:
-        """Handed-out runners per repository that have not taken a job."""
-        return dict(Counter(e.repo for e in self.entries.values() if not e.took_job))
+    def idle_by_repo(self, without: Collection[int] = ()) -> dict[str, int]:
+        """Handed-out runners per repository that have not taken a job.
+
+        ``without`` leaves out the runners of those slots.
+        """
+        idle = (e for e in self.entries.values() if not e.took_job and e.slot not in without)
+        return dict(Counter(e.repo for e in idle))
 
     # -- changes -----------------------------------------------------------
 

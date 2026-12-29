@@ -5,6 +5,7 @@ slot files and the time, then asks these functions what to do.
 
 * ``servable`` -- which queued jobs the box can run (label matching).
 * ``shortfall`` -- how many runners each repository still needs.
+* ``unassigned`` -- how many queued jobs no runner is there for.
 * ``allocate`` -- which repository each free slot goes to, round-robin.
 * ``idle_runners`` and ``orphan_registrations`` -- what to clean up.
 
@@ -102,6 +103,16 @@ def shortfall(
         if want > 0:
             out[repo] = want
     return out
+
+
+def unassigned(queued: Mapping[str, int], idle: Mapping[str, int]) -> dict[str, int]:
+    """Queued jobs per repository that no runner is there for.
+
+    ``queued`` and ``idle`` are as for ``shortfall``. GitHub keeps a job queued
+    until a runner takes it, so each idle runner covers one. No cap applies:
+    this counts what waits, not what to mint.
+    """
+    return {repo: max(0, count - idle.get(repo, 0)) for repo, count in queued.items()}
 
 
 @dataclass(frozen=True)
