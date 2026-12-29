@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format is
 
 ## [Unreleased]
 
+### Fixed
+
+- The `runnerbox_jobs_queued` metric no longer counts a queued job that a slot
+  already has a runner for, so a job about to start does not show as waiting.
+
 ## [0.4.0]
 
 The OpenWrt CI segment serves no DHCP any more, and the box checks that no DHCP

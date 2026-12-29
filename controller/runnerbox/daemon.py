@@ -66,6 +66,7 @@ from runnerbox.demand import (
     per_repo_cap,
     queued_by_repo,
     shortfall,
+    unassigned,
 )
 from runnerbox.deprecation import DeprecationCheck, installed_version
 from runnerbox.github import (
@@ -761,7 +762,7 @@ class Daemon:
             github=report.github.value,
             github_states=[state.value for state in GitHubState],
             slots=report.slots,
-            queued=None if report.jobs is None else report.queued,
+            queued=None if report.jobs is None else self._waiting(report),
             served=report.repos,
             times=self.job_times,
             rate=self.client.rate_limit,
@@ -771,6 +772,15 @@ class Daemon:
             dates=self.deprecation.dates,
         )
         self.metrics.publish(text, s.slot_numbers)
+
+    def _waiting(self, report: CycleReport) -> dict[str, int]:
+        """Queued jobs that no slot has a runner for, per repository.
+
+        Read after the hand-out, so this cycle's runners count. A runner in a
+        quarantined or unusable slot will take no job.
+        """
+        lost = {s.number for s in report.slots if not s.state.usable}
+        return unassigned(report.queued, self.ledger.idle_by_repo(without=lost))
 
     def _slot_filesystem_low(self) -> bool:
         """The slot filesystem as a whole, which counts when every slot is busy too."""
