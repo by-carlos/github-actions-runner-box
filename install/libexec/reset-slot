@@ -56,6 +56,7 @@ state=$ROOT/run/runnerbox/state/$slot
 drop=$ROOT/run/runnerbox/drop/$slot
 xdg=$ROOT/run/runnerbox/xdg/$slot
 slots=$ROOT/srv/runnerbox/slots
+search_errors=$state/search-errors
 home=$slots/$slot
 cron=$ROOT/var/spool/cron
 linger=$ROOT/var/lib/systemd/linger/$user
@@ -215,9 +216,27 @@ some() {
 	echo "$text"
 }
 
+# unexplained <status>: why the last search does not count. Nothing is printed
+# when all it hit were folders that vanished under it (-ignore_readdir_race
+# covers only files), which busy slots cause all the time. A vanished mount
+# point is not one of those: nothing under it was searched.
+unexplained() {
+	local line path seen=0
+	local gone="^find: '(.*)': No such file or directory\$"
+	while IFS= read -r line; do
+		seen=1
+		if (($1 == 1)) && [[ $line =~ $gone ]]; then
+			path=${BASH_REMATCH[1]}
+			printf '%s\n' "${mounts[@]}" | grep -qxF -- "$path" || continue
+		fi
+		printf '%s\n' "$line"
+	done <"$search_errors"
+	((seen)) || echo "no error message"
+}
+
 verify() {
-	local path try complete
-	local -a pids strays
+	local path try status
+	local -a pids strays errors
 	mapfile -t pids < <(slot_pids)
 	wait "$!" || problems+=("the process list could not be read")
 	((${#pids[@]} == 0)) || problems+=("${#pids[@]} process(es) left:$(some "${pids[@]}")")
@@ -227,18 +246,28 @@ verify() {
 	# A search that hit an error proves nothing. Another slot deleting its files
 	# at the same time can cause one, and so can a mount that goes away (an
 	# administrator's /run/user/<uid> at logout): list the mounts anew and try
-	# again before giving up.
+	# again before judging the errors.
 	for try in 1 2 3; do
-		complete=1
+		status=0
 		mapfile -t mounts < <(writable_mounts)
 		((${#mounts[@]})) || die "findmnt lists no writable mount"
-		mapfile -d '' -t strays < <(find_owned -print0 2>/dev/null)
-		wait "$!" || complete=0
-		((complete)) && break
+		# The C locale fixes the wording that unexplained() reads.
+		mapfile -d '' -t strays < <(LC_ALL=C find_owned -print0 2>"$search_errors")
+		wait "$!" || status=$?
+		((status)) || break
 		sleep "0.$try"
 	done
 	((${#strays[@]} == 0)) || problems+=("${#strays[@]} stray file(s) left:$(some "${strays[@]}")")
-	((complete)) || problems+=("the search for stray files failed")
+	if ((status)); then
+		mapfile -t errors < <(unexplained "$status")
+		if ((${#errors[@]})); then
+			problems+=("the search for stray files failed (exit $status):$(some "${errors[@]}")")
+		else
+			mapfile -t errors <"$search_errors"
+			log "${#errors[@]} folder(s) vanished during the search for stray files"
+		fi
+	fi
+	rm -f -- "$search_errors"
 }
 
 # --- Run -----------------------------------------------------------------------

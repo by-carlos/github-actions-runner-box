@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format is
 
 ## [Unreleased]
 
+### Fixed
+
+- A slot is no longer quarantined because another slot's job deleted a folder
+  while the reset searched for leftover files. When the search does fail, the
+  quarantine line now names the errors.
+
 ## [0.4.0]
 
 The OpenWrt CI segment serves no DHCP any more, and the box checks that no DHCP

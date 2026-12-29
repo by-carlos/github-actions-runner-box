@@ -450,3 +450,82 @@ def test_loaded_table_passes_the_check(slot):
     assert slot.markers == set()
     assert slot.calls("nft")[0].startswith("nft list table inet runnerbox |")
     assert (slot.home / "workspace").exists()  # the check wipes nothing
+
+
+# --- Errors from the stray search -------------------------------------------------
+
+
+def break_search(slot: Slot, *errors: str, status: int = 1) -> None:
+    """Every stray search also reports these errors and ends with this status."""
+    (slot.stubs / "search-errors").write_text("".join(line + "\n" for line in errors))
+    find = slot.bin / "find"
+    find.write_text(
+        find.read_text().replace(
+            'exec /usr/bin/find "$@"',
+            "if [[ $* == *-print0 ]]; then\n"
+            '    /usr/bin/find "$@"\n'
+            '    cat "$STUBS/search-errors" >&2\n'
+            f"    exit {status}\n"
+            "fi\n"
+            'exec /usr/bin/find "$@"',
+        )
+    )
+
+
+def vanished(path: str) -> str:
+    return f"find: '{path}': No such file or directory"
+
+
+def test_folders_that_vanish_during_the_search_do_not_quarantine(slot):
+    break_search(slot, vanished(f"{slot.root}/srv/runnerbox/slots/2/tmp/a"), vanished("x'y"))
+    proc = slot.run()
+    assert proc.returncode == 0, proc.stderr
+    assert slot.markers == {"ready"}
+    assert "2 folder(s) vanished during the search for stray files" in proc.stdout
+
+
+@pytest.mark.parametrize(
+    ("errors", "status"),
+    [
+        ((vanished("a"), "find: 'b': Permission denied"), 1),
+        (
+            (
+                "find: failed to read file names from file system at or below 'a': No such file or "
+                "directory",
+            ),
+            1,
+        ),
+        ((), 1),
+        ((vanished("a"),), 137),
+    ],
+    ids=["other-error", "walk-cut-short", "silent", "killed"],
+)
+def test_other_search_failures_quarantine_and_name_the_error(slot, errors, status):
+    break_search(slot, *errors, status=status)
+    proc = slot.run()
+    assert proc.returncode == 1
+    assert "the search for stray files failed" in proc.stderr
+    assert f"exit {status}" in proc.stderr
+    if errors:
+        assert errors[-1].split(":")[-1].strip().split()[0] in proc.stderr
+    assert slot.markers == {"quarantined"}
+
+
+def test_a_vanished_mount_point_still_quarantines(slot):
+    break_search(slot, vanished(str(slot.tmp)))
+    assert slot.run().returncode == 1
+    assert slot.markers == {"quarantined"}
+
+
+def test_a_stray_file_still_quarantines_when_a_folder_vanishes(slot):
+    keep = slot.tmp / "keep"
+    keep.mkdir()
+    (keep / "stray").touch()
+    keep.chmod(0o500)
+    break_search(slot, vanished("a"))
+    try:
+        proc = slot.run()
+    finally:
+        keep.chmod(0o700)
+    assert proc.returncode == 1
+    assert "stray file(s) left" in proc.stderr

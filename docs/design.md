@@ -405,7 +405,9 @@ Each slot is `runnerbox-slot@N.service` with `User=rbslotN`, `Restart=always`:
    dir and the drop dir's contents (unlink only, never follow links); delete
    files owned by the slot or its subordinate ids anywhere outside them
    (`find -xdev` on writable mounts); clear the user's keyrings. **Verify**:
-   no process, no stray file. Only then write `ready`. If anything remains,
+   no process, no stray file. A stray search that hit an error proves
+   nothing and counts as a failure, except for folders that vanished under
+   it. Only then write `ready`. If anything remains,
    write `quarantined` and fail. Zombies (state `Z`) are skipped when
    killing and verifying: they can't be killed, and their parent reaps them
    once the parent is killed itself (§7-S1 lost its kill rounds to one).
