@@ -15,7 +15,7 @@ from runnerbox import config, metrics
 from runnerbox.config import ConfigError
 from runnerbox.daemon import Settings
 from runnerbox.github import ApiError, Degraded, Job, JobRun, RateLimit
-from test_daemon import JIT, NOW, REPO, SAMPLE, TOKEN, iso
+from test_daemon import JIT, NOW, REPO, SAMPLE, TOKEN, iso, runner_json
 from test_health import DEPRECATIONS, VERSION, beat, dates, make, pem  # noqa: F401
 from test_heartbeat import PING_ID
 
@@ -183,6 +183,53 @@ def test_the_page_shows_the_box(page, tmp_path):
     cutoff = "runnerbox_runner_deprecation_timestamp_seconds"
     assert value(s, cutoff, kind="runtime") == NOW + 30 * 86400
     assert (cutoff, (("kind", "registration"),)) not in s
+
+
+def waiting(b) -> float:
+    return value(scrape(b), "runnerbox_jobs_queued", **metrics.repo_labels(REPO))
+
+
+def test_a_job_handed_a_slot_this_cycle_is_not_waiting(page):
+    b = page(max_slots_per_repo=2)
+    b.ready(1, 2)
+    b.queue(jobs=3)
+    report = b.daemon.cycle()
+    b.daemon.report_metrics(report, b.daemon.report_health(report))
+    assert len(report.handed) == 2
+    assert waiting(b) == 1  # no slot can take the third
+    assert report.queued == {REPO: 3}  # the health check ages all three
+
+
+def test_a_job_handed_a_slot_in_an_earlier_cycle_is_not_waiting(page):
+    b = page()
+    b.ready(1)
+    b.queue()
+    turn(b)
+    turn(b)  # GitHub keeps the job queued until the runner takes it
+    assert len(b.mints()) == 1
+    assert waiting(b) == 0
+
+
+def test_a_runner_that_took_a_job_covers_no_queued_one(page):
+    b = page(slots=1)
+    b.ready(1)
+    b.queue()
+    turn(b)
+    (entry,) = b.daemon.ledger
+    busy = runner_json(entry.runner_id, entry.name, busy=True)
+    b.fake.route("GET", f"/repos/{REPO}/actions/runners", (200, {"runners": [busy]}))
+    turn(b)
+    assert waiting(b) == 1
+
+
+def test_a_runner_in_a_quarantined_slot_covers_no_queued_job(page):
+    b = page(slots=1)
+    b.ready(1)
+    b.queue()
+    turn(b)
+    (b.paths.slots.state_dir(1) / "quarantined").write_text("")
+    turn(b)
+    assert waiting(b) == 1
 
 
 def test_slot_usage_is_read_at_the_request(page, tmp_path):

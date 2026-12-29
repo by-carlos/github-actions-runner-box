@@ -309,7 +309,8 @@ def render(
 
     labels = sorted(filter(None, (repo_label(repo, served) for repo in served)))
     if queued is not None:
-        page.family("runnerbox_jobs_queued", "gauge", "Queued jobs this box could run.",
+        page.family("runnerbox_jobs_queued", "gauge",
+                    "Queued jobs this box could run that no slot has a runner for.",
                     [("", repo_labels(repo), queued.get(repo, 0)) for repo in labels])  # fmt: skip
     series = sorted((k, s) for k, s in times.series.items() if k[0] in labels)
     for name, help_text, totals in (
