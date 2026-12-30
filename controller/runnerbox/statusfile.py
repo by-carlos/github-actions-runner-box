@@ -100,6 +100,7 @@ def build(
     flags: dict[str, float],
     drain_wait: float,
     settings: dict[str, str],
+    took_job: dict[int, bool] | None = None,
 ) -> dict:
     """The status document."""
     drain = flag_info(flags, "drain")
@@ -114,6 +115,7 @@ def build(
             "state": health.state,
             "failing": [{"reason": r.value, "section": section(r)} for r in health.failing],
             "warnings": [{"reason": r.value, "section": section(r)} for r in health.warnings],
+            "not_assigning": health.not_assigning,
         },
         "slots": [
             {
@@ -121,6 +123,7 @@ def build(
                 "state": s.state.value,
                 "age_seconds": None if s.since is None else int(s.age(now)),
                 "orphaned": s.orphaned,
+                "took_job": (took_job or {}).get(s.number),
             }
             for s in slots
         ],

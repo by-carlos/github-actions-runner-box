@@ -8,6 +8,12 @@ All notable changes to this project are documented here. The format is
 
 ### Changed
 
+- While the box's runners wait for a job and GitHub gives them none, a stuck
+  queue no longer fails the heartbeat after `QUEUE_ALERT_MINUTES`: the box is
+  `degraded`, says `github-not-assigning`, and fails only after 60 minutes.
+- `runnerbox status` shows a busy slot as `running a job` or `waiting for a
+  job`.
+
 - The project is called GARField, and the descriptions of the box's services say
   so in `systemctl` and the journal. The services keep their `runnerbox` names.
 

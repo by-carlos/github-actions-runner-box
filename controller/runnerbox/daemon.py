@@ -95,6 +95,9 @@ DEFAULT_IDLE_TIMEOUT = 300.0  # seconds (design D4)
 DEFAULT_FS_MIN_FREE = 10.0  # percent (plan D-22)
 DEFAULT_QUEUE_ALERT_MINUTES = 15  # plan D-22, as are the two below
 DEFAULT_QUARANTINE_ALERT_MINUTES = 60
+# How long a runner waits beside queued jobs before GitHub counts as ignoring it:
+# a runner that has just come online waits a few seconds for its job.
+ASSIGN_GRACE = 5 * 60.0
 DEFAULT_DRAIN_WAIT_MINUTES = 30
 EXIT_CONFIG = 2  # bad config or key: systemd does not restart (RestartPreventExitStatus)
 WAIT_SLICE = 1.0  # seconds; how quickly a signal is noticed while waiting
@@ -297,6 +300,7 @@ class CycleReport:
     flags: dict[str, float] = field(default_factory=dict)  # flag name -> age in seconds
     upgrade_failed: bool = False
     disk_low: list[int] = field(default_factory=list)
+    runners_ignored: bool = False
     queued: dict[str, int] = field(default_factory=dict)
     repos: list[str] = field(default_factory=list)  # served now; empty when GitHub failed
     jobs: list[Job] | None = None  # the queued matching jobs; None when not asked for
@@ -358,6 +362,7 @@ class Daemon:
         self._needs_rebuild = True
         self._first_seen: dict[tuple[str, int], float] = {}
         self._last_repo: str | None = None
+        self._waiting_since: float | None = None
         self._last_seq = 0  # the highest number in a runner name since the start
         self._dirty = False
         self._stop = False
@@ -553,11 +558,14 @@ class Daemon:
             )
         elif self.ledger.observe(registrations):
             self._dirty = True
+        ours = self.ledger.names()  # before the cleanup takes the idle ones out
+        listed = [r for runners in registrations.values() for r in runners if r.name in ours]
         self._cleanup(registrations, repos, now, report)
         # Listed even when nothing is handed out: the health check needs the ages.
         queues = self._ask_each(registrations, lambda repo: self.client.queued_jobs(repo, s.labels))
         jobs = [job for queue in queues.values() for job in queue]
         report.jobs, report.queued = jobs, queued_by_repo(jobs)
+        self._watch_waiting(report, listed, now)
         if not report.minting:
             return
         need = shortfall(
@@ -571,6 +579,23 @@ class Daemon:
         taken = self.ledger.names() | {r.name for regs in registrations.values() for r in regs}
         for grant in allocate(need, free, after=self._last_repo):
             self._hand_off(grant.repo, grant.slot, taken, report)
+
+    def _watch_waiting(self, report: CycleReport, listed: list, now: float) -> None:
+        """Note whether jobs stay queued while runners of this box wait for one.
+
+        The time runs on while no runner is listed, as between an idle runner
+        and its successor; a running job or an empty queue ends it.
+        """
+        if not report.jobs or any(r.busy for r in listed):
+            self._waiting_since = None
+            return
+        if self._waiting_since is None and any(r.status == "online" for r in listed):
+            self._waiting_since = now
+        since = self._waiting_since
+        # A stop flag is the box's own reason for a queue.
+        report.runners_ignored = (
+            report.minting and since is not None and now - since >= ASSIGN_GRACE
+        )
 
     def _ask_each(self, repos: Iterable[str], ask: Callable[[str], list]) -> dict[str, list]:
         """``ask`` for every repository; one that GitHub refuses is left out.
@@ -722,6 +747,7 @@ class Daemon:
             quarantine_alert=s.quarantine_alert,
             cutoff=self.deprecation.level(now),
             upgrade_failed=report.upgrade_failed,
+            runners_ignored=report.runners_ignored,
         )
         self.heartbeat.send(s.heartbeat_url, health, now)
         status = statusfile.build(
@@ -732,6 +758,7 @@ class Daemon:
             detail=report.detail,
             health=health,
             slots=report.slots,
+            took_job={e.slot: e.took_job for e in self.ledger},
             disk_low=disk_low,
             queued=report.queued,
             quota={"limit": rate.limit, "remaining": rate.remaining, "reset_at": rate.reset_at},

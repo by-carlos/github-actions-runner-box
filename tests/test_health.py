@@ -7,6 +7,7 @@ and slot files under a temp dir. No live calls.
 from __future__ import annotations
 
 import dataclasses
+import json
 import logging
 import os
 
@@ -14,9 +15,10 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
+from runnerbox import cmd_status
 from runnerbox.health import ANCHORS, QueueAges, Reason
 from runnerbox.slots import SlotState
-from test_daemon import INSTALL, NOW, REPO, Box, iso, mark_upgrade
+from test_daemon import INSTALL, NOW, REPO, RUNNERS, Box, iso, mark_upgrade
 from test_heartbeat import PING_ID, Receiver
 
 VERSION = "2.339.1"
@@ -314,3 +316,69 @@ def test_a_jobs_age_counts_from_when_it_was_first_seen():
     assert ages.observe([Job("a/b", 1), Job("a/b", 2)], 70) == 60
     assert ages.observe([Job("a/b", 2)], 100) == 30  # job 1 was taken
     assert ages.observe([Job("a/b", 1)], 130) == 0  # a new wait
+
+
+# --- GitHub not giving queued jobs to waiting runners --------------------
+
+
+def waiting_runners(b, busy=False, status="online"):
+    """A handed-out runner as GitHub lists it, with its job still queued."""
+    b.ready(1, 2)
+    b.queue(jobs=2)
+    beat(b)
+    names = [entry.name for entry in b.daemon.ledger]
+    b.fake.route(
+        "GET",
+        RUNNERS,
+        (200, {"runners": [
+            {"id": 40 + n, "name": name, "status": status, "busy": busy, "labels": []}
+            for n, name in enumerate(names)
+        ]}),
+    )  # fmt: skip
+    for n in (1, 2):
+        (b.paths.slots.state_dir(n) / "ready").unlink()
+
+
+def later(b, seconds):
+    b.clock.now += seconds
+    return beat(b)
+
+
+def test_jobs_left_queued_beside_waiting_runners_are_githubs_fault_for_an_hour(make):
+    b = make()
+    waiting_runners(b)
+    later(b, 30)
+    health = later(b, 15 * 60)
+    assert (health.state, health.failing) == ("degraded", ())
+    assert b.receiver.pings[-1] == (
+        SUCCESS,
+        "degraded\ngithub-not-assigning docs/operations.md#github-outage\n",
+    )
+    health = later(b, 45 * 60)
+    assert health.failing == (Reason.QUEUE_STUCK,)
+    assert b.receiver.pings[-1][0] == FAIL
+    assert "github-not-assigning" in b.receiver.pings[-1][1]
+
+
+@pytest.mark.parametrize("runners", [{"busy": True}, {"status": "offline"}])
+def test_a_stuck_queue_fails_at_once_without_a_waiting_runner(make, runners):
+    b = make()
+    waiting_runners(b, **runners)
+    later(b, 30)
+    assert later(b, 15 * 60).failing == (Reason.QUEUE_STUCK,)
+
+
+def test_a_runner_that_only_just_started_waiting_excuses_nothing(make):
+    b = make()
+    waiting_runners(b)
+    b.clock.now += 15 * 60
+    assert beat(b).failing == (Reason.QUEUE_STUCK,)
+
+
+@pytest.mark.parametrize(("busy", "word"), [(False, "waiting for"), (True, "running")])
+def test_status_tells_a_waiting_runner_from_a_running_one(make, busy, word):
+    b = make()
+    waiting_runners(b, busy=busy)
+    later(b, 30)
+    lines = cmd_status.lines(json.loads(b.daemon.paths.status.read_text()), b.clock.now, "box1")
+    assert f"slot 1: busy, {word} a job" in lines

@@ -80,7 +80,9 @@ GitHub-hosted runners ([failover](#failover-for-consumers)). Rebuild it
 ## jobs-queue-nothing-starts
 
 **Symptom.** Jobs stay queued. The heartbeat says `queue-stuck` when the oldest
-one has waited `QUEUE_ALERT_MINUTES`.
+one has waited `QUEUE_ALERT_MINUTES`, or 60 minutes (longer if
+`QUEUE_ALERT_MINUTES` is) while runners of the box wait for a job and none runs
+one: see [github-outage](#github-outage).
 
 **Confirm.** Run `runnerbox status` and look, in this order:
 
@@ -248,6 +250,15 @@ something else may hold the key. If it may have leaked from the box, follow
 
 **Symptom.** `status` says GitHub was not reachable at the last poll
 (`degraded`). The box sends no fail ping for this.
+
+GitHub can also answer every request and give its queued jobs to no runner.
+`status` then says `GitHub is not giving queued jobs to the waiting runners`
+and shows the slots as `busy, waiting for a job`, and the ping says
+`github-not-assigning`. The box says so when a job is overdue, runners of the
+box have waited online for 5 minutes or more and none runs a job. It sends a
+fail ping (`queue-stuck`) only once the oldest job has waited 60 minutes. Idle
+runners are still replaced after `IDLE_TIMEOUT`; that does not speed GitHub up.
+If jobs stay queued after GitHub has recovered, cancel and re-run them.
 
 **Confirm.** Look at GitHub's status page. From the box (admin):
 `curl -sS -o /dev/null -w '%{http_code}\n' https://api.github.com/`.
