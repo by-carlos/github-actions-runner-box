@@ -1,7 +1,8 @@
 # AGENTS.md
 
 For agents, and for people: how to work on this repository, and how to deploy
-and operate a runner box.
+and operate a runner box. The project is called GARField; the commands, paths
+and services are `runnerbox`.
 
 ## Working on this repository
 

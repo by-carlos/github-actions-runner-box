@@ -1,4 +1,7 @@
-# Runner box
+# GARField
+
+**GitHub Actions Runner Field**: a fenced-off field where your CI jobs can run
+around, with fresh grass after every one.
 
 Turn a fresh Ubuntu 24.04 VM into a hardened box that runs ephemeral GitHub
 Actions self-hosted runners for many private repositories of one account.

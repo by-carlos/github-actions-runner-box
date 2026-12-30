@@ -1,4 +1,4 @@
-# Solution design — github-actions-runner-box
+# Solution design — GARField
 
 Status: **approved by the owner 2026-12-19** (licence settled 2026-12-23, Q2) · Written and reviewed 2026-12-19
 (simplicity, architecture, security, operations lenses and a builder check;
@@ -11,6 +11,7 @@ it without asking the owner anything; what is deliberately left open is in
 [§9](#9-left-to-the-builder), what only the owner can answer in
 [§10](#10-questions-for-the-owner).
 
+The project is called **GARField**, the repository `github-actions-runner-box`.
 Short name used below: **runnerbox** (users, paths, CLI). *Builder's call to
 rename; it is not a decision.*
 
