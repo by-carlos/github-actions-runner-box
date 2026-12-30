@@ -2,7 +2,7 @@
 # updater reads one line from the connection, checks the release it names,
 # answers, and runs that release's installer.
 [Unit]
-Description=Runner box update
+Description=GARField update
 After=network-online.target
 Wants=network-online.target
 # A failed one leaves nothing behind; its log is in the journal.

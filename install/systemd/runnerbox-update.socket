@@ -3,7 +3,7 @@
 # runnerbox-update.socket.d/box.conf, sets SocketUser= to ADMIN_USER; without it
 # the socket is root's alone.
 [Unit]
-Description=Runner box update requests
+Description=GARField update requests
 
 [Socket]
 # Not in /run/runnerbox: the controller's user can write there, and could put a
