@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format is
 
 ## [Unreleased]
 
+## [0.4.1]
+
 ### Fixed
 
 - A slot is no longer quarantined because another slot's job deleted a folder
