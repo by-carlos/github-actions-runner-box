@@ -34,7 +34,7 @@ node_exporter_unit() { # <binary> <address>
 	cat <<-EOF
 		# Written by the runner box installer (NODE_EXPORTER=yes, design D15).
 		[Unit]
-		Description=Runner box node_exporter
+		Description=GARField node_exporter
 		After=network-online.target runnerbox-nft.service
 		Wants=network-online.target
 

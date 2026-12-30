@@ -3,7 +3,7 @@
 # with the box's memory cap and timeouts (plan D-31); the values here are the
 # defaults behind it.
 [Unit]
-Description=Runner box slot %i
+Description=GARField slot %i
 # No firewall table, no slot: Requires= and the first ExecStartPre=.
 Requires=runnerbox-nft.service
 After=runnerbox-nft.service network-online.target

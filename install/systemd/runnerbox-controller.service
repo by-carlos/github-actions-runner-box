@@ -1,7 +1,7 @@
 # The runner box controller (design D4). Polls GitHub, hands single-use JIT
 # configurations to ready slots. Paths: plan decision D-21.
 [Unit]
-Description=Runner box controller
+Description=GARField controller
 After=network-online.target runnerbox-nft.service
 Wants=network-online.target
 # Restart=on-failure is for real crashes only; five in ten minutes stops it.

@@ -3,7 +3,7 @@
 # Only a clean run removes it.
 # Started by runnerbox-probe.timer.
 [Unit]
-Description=Runner box outside-layer probes
+Description=GARField outside-layer probes
 After=network-online.target
 Wants=network-online.target
 

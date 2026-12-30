@@ -2,7 +2,7 @@
 # one line from the connection and answers it: a changed setting, which it applies
 # with the installer of the installed release, or a full doctor.
 [Unit]
-Description=Runner box admin request
+Description=GARField admin request
 After=network-online.target
 Wants=network-online.target
 # A failed one leaves nothing behind; its log is in the journal.

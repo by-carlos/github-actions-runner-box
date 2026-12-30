@@ -1,7 +1,7 @@
 # Loads the box's nftables table at boot (design D8 layer 3). The file is
 # rendered by the installer; names and paths: plan decision D-21.
 [Unit]
-Description=Runner box firewall
+Description=GARField firewall
 Documentation=man:nft(8)
 DefaultDependencies=no
 # Before the network, and before sysinit.target, which every ordinary service

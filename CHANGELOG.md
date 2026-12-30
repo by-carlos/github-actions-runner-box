@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format is
 
 ## [Unreleased]
 
+### Changed
+
+- The project is called GARField, and the descriptions of the box's services say
+  so in `systemctl` and the journal. The services keep their `runnerbox` names.
+
 ## [0.4.1]
 
 ### Fixed

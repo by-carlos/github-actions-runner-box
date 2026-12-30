@@ -1,7 +1,7 @@
 # A router reset or a debugging rule is caught within hours, not at the next
 # install (design D8).
 [Unit]
-Description=Runner box outside-layer probes, every six hours
+Description=GARField outside-layer probes, every six hours
 
 # No random delay: it would apply to the boot trigger too, and the box hands out
 # no job from boot until a clean run.
