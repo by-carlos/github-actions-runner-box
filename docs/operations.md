@@ -1,4 +1,4 @@
-# Operating a runner box
+# Operating a GARField runner box
 
 Find your symptom, confirm it, act. The heartbeat's fail ping, `runnerbox
 status` and `runnerbox doctor` point at the sections of this page.

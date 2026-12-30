@@ -1,4 +1,4 @@
-# Install guide
+# GARField install guide
 
 From nothing to a private repository's job running on your box. Replace every
 `<placeholder>`. The addresses shown are documentation addresses.
