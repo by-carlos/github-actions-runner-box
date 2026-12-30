@@ -992,7 +992,9 @@ younger than `QUEUE_ALERT_MINUTES` (default 15).
   `slot-quarantined-long` (a slot stayed quarantined longer than
   `QUARANTINE_ALERT_MINUTES`, default 60), `upgrade-failed` (an upgrade began
   to replace files and did not end well, D10). GitHub
-  outage → `degraded` (no fail). The fail ping carries the link to the
+  outage → `degraded` (no fail). So is a stuck queue while the box's runners
+  wait and none runs a job (`github-not-assigning`), until the oldest job has
+  waited 60 minutes. The fail ping carries the link to the
   matching section of `docs/operations.md`. Silence (box dead) is what the
   service alerts on.
 - **Metrics: pull only** (*decided by the owner 2026-12-19*). Nothing on the

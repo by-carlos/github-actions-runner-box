@@ -19,7 +19,7 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 
-from runnerbox.health import DEGRADED, Health, section
+from runnerbox.health import DEGRADED, NOT_ASSIGNING, Health, section
 
 log = logging.getLogger("runnerbox.heartbeat")
 
@@ -53,6 +53,8 @@ def message(health: Health) -> str:
     lines += [f"warning: {reason.value} {section(reason)}" for reason in health.warnings]
     if health.degraded:
         lines.append(f"{DEGRADED} {section(DEGRADED)}")
+    if health.not_assigning:
+        lines.append(f"{NOT_ASSIGNING} {section(DEGRADED)}")
     return "\n".join(lines) + "\n"
 
 

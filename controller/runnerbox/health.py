@@ -11,7 +11,10 @@ D4 defines it: quarantined, or neither ready nor busy for more than ten
 minutes. A slot that is resetting between two jobs is not.
 
 A GitHub outage is ``degraded``, never a reason to fail by itself; the box's
-own problems still fail during one.
+own problems still fail during one. GitHub can also answer every request and
+still give its queued jobs to no runner: while the box's runners wait and none
+runs a job, a stuck queue is ``degraded`` too, and a fail only after
+``NOT_ASSIGNING_ALERT`` seconds.
 
 ``ANCHORS`` is the reason-to-anchor table of plan decision D-10. The
 heartbeat, ``doctor`` and ``status`` all read it from here.
@@ -47,6 +50,10 @@ class Reason(StrEnum):
 DEGRADED = "degraded"
 DRAIN_STALE = "drain-stale"
 HEARTBEAT_SILENT = "heartbeat-silent"
+NOT_ASSIGNING = "github-not-assigning"
+
+# How old the oldest queued job gets before a queue GitHub is not serving fails.
+NOT_ASSIGNING_ALERT = 60 * 60.0
 
 # Plan decision D-10: reason (or finding) to docs/operations.md anchor.
 ANCHORS: dict[str, str] = {
@@ -77,13 +84,14 @@ class Health:
     failing: tuple[Reason, ...] = ()
     warnings: tuple[Reason, ...] = ()
     degraded: bool = False
+    not_assigning: bool = False  # jobs overdue while the box's runners wait
 
     @property
     def state(self) -> str:
         """``fail``, else ``degraded``, else ``warn``, else ``ok``."""
         if self.failing:
             return "fail"
-        if self.degraded:
+        if self.degraded or self.not_assigning:
             return DEGRADED
         return "warn" if self.warnings else "ok"
 
@@ -125,6 +133,7 @@ def evaluate(
     quarantine_alert: float,
     cutoff: str,
     upgrade_failed: bool = False,
+    runners_ignored: bool = False,
 ) -> Health:
     """The box's health from one cycle.
 
@@ -132,8 +141,11 @@ def evaluate(
     oldest queued matching job (None when there is none, or none was asked
     for), ``cutoff`` the runner's deprecation level (``ok``, ``warn`` or
     ``fail``), and ``upgrade_failed`` whether the box's last upgrade left a marker
-    that means so (``update_state``).
+    that means so (``update_state``). ``runners_ignored`` says that the box's
+    runners have been waiting for a job while jobs stayed queued.
     """
+    overdue = oldest_queued is not None and oldest_queued >= queue_alert
+    stuck_after = max(queue_alert, NOT_ASSIGNING_ALERT) if runners_ignored else queue_alert
     found = {
         Reason.OUTSIDE_LAYER_OPEN: outside_layer,
         Reason.CREDENTIAL_REJECTED: github == Reason.CREDENTIAL_REJECTED,
@@ -144,7 +156,7 @@ def evaluate(
             for slot in slots
         ),
         Reason.DISK_LOW: disk_low,
-        Reason.QUEUE_STUCK: oldest_queued is not None and oldest_queued >= queue_alert,
+        Reason.QUEUE_STUCK: oldest_queued is not None and oldest_queued >= stuck_after,
         Reason.RUNNER_CUTOFF_SOON: cutoff == "fail",
         Reason.UPGRADE_FAILED: upgrade_failed,
     }
@@ -152,4 +164,5 @@ def evaluate(
         failing=tuple(reason for reason, is_found in found.items() if is_found),
         warnings=(Reason.RUNNER_CUTOFF_SOON,) if cutoff == "warn" else (),
         degraded=github == DEGRADED,
+        not_assigning=runners_ignored and overdue,
     )

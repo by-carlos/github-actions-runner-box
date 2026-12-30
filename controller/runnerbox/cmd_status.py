@@ -129,6 +129,9 @@ def health_findings(status: dict) -> list[Finding]:
             reason = str(item["reason"])
             where = section(reason) if reason in ANCHORS else None
             found.append(Finding(level, "health", reason, where))
+    if health.get("not_assigning"):  # an older controller's file has no such key
+        text = "GitHub is not giving queued jobs to the waiting runners"
+        found.append(Finding(WARN, "health", text, section(DEGRADED)))
     if status["last_poll"]["github"] == DEGRADED:
         text = "GitHub was not reachable at the last poll"
         found.append(Finding(WARN, "health", text, section(DEGRADED)))
@@ -208,6 +211,8 @@ def lines(status: dict, now: float, box: str) -> list[str]:
         what = slot["state"]
         if slot.get("orphaned"):  # an older controller's file has no such key
             what += " by a doctor that is gone; run runnerbox doctor as root to reset it"
+        if what == "busy" and (took := slot.get("took_job")) is not None:
+            what += ", running a job" if took else ", waiting for a job"
         out.append(f"slot {slot['slot']}: {what}{lasting}")
     out.append(f"queued jobs: {sum(status['queued'].values())}")
     out.append(f"last poll: {fmt_age(now - poll['at'])} ago, GitHub {poll['github']}")
